@@ -43,6 +43,8 @@ transcripts/
 *.m4a
 *.wav
 *.aac
+# 运行期上传目录（底座上传 + 辅导模块简历）—— 容器内是卷挂载点，本地直跑时落盘
+backend/static/upload/
 
 # ---- 评测集原始简历（脱敏后的期望标注应单独管理）----
 eval/resumes/*.pdf
@@ -95,7 +97,11 @@ htmlcov/
 !frontend/web/build/
 # backend/data/ip2region/ 是 IP 归属地离线库（代码资产，11MB），
 # 漏掉它所有部署的 IP 地域会永久降级为「未知」。
+# 注意：git 不会进入被忽略的目录，故先解禁 backend/data/ 目录本身，
+# 再用 backend/data/* 排除目录内的其他内容（业务敏感数据），
+# 最后只解禁真正需要的 ip2region/ —— 避免整目录解禁把敏感数据带进仓库。
 !backend/data/
+backend/data/*
 !backend/data/ip2region/
 !backend/data/ip2region/ip2region_v4.xdb
 # 底座 compose 参考目录里的数据目录占位文件（上游 git 跟踪）

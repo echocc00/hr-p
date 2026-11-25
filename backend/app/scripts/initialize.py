@@ -15,7 +15,7 @@ from app.modules.system.dept.model import DeptModel
 from app.modules.system.dict.model import DictDataModel, DictTypeModel
 from app.modules.system.menu.model import MenuModel
 from app.modules.system.params.model import ParamsModel
-from app.modules.system.role.model import RoleModel
+from app.modules.system.role.model import RoleMenusModel, RoleModel
 from app.modules.system.user.model import UserModel, UserRolesModel
 from app.modules.system.versions.model import VersionModel
 from app.modules.task.cronjob.node.model import NodeModel
@@ -47,12 +47,37 @@ class InitializeData:
     # 树形模型：JSON 含嵌套 children，需递归创建对象
     _RECURSIVE_TABLES: set[str] = {"sys_menu", "sys_dept"}
 
+    # coach 业务模块（app/plugin/module_coach）的权限串。
+    # 以「按钮权限（type=3）」形式注册：按钮节点不生成前端路由，
+    # 不会在 Web 端出现指向尚未交付页面的空菜单；权限串随角色菜单下发给前端。
+    _COACH_MENU_CATALOG: dict[str, Any] = {
+        "name": "辅导工作台",
+        "route_name": "Coach",
+        "route_path": "/coach",
+        "title": "辅导工作台",
+        "description": "猎头 AI 辅导工作台（业务模块自带权限）",
+    }
+    _COACH_PERMISSION_BUTTONS: list[dict[str, Any]] = [
+        {"name": "案件查询", "permission": "module_coach:case:query", "order": 1},
+        {"name": "案件详情", "permission": "module_coach:case:detail", "order": 2},
+        {"name": "案件新增", "permission": "module_coach:case:create", "order": 3},
+        {"name": "案件编辑", "permission": "module_coach:case:update", "order": 4},
+        {"name": "案件删除", "permission": "module_coach:case:delete", "order": 5},
+        {"name": "案件阶段变更", "permission": "module_coach:case:patch", "order": 6},
+        {"name": "简历查询", "permission": "module_coach:resume:query", "order": 7},
+        {"name": "简历详情", "permission": "module_coach:resume:detail", "order": 8},
+        {"name": "简历上传", "permission": "module_coach:resume:create", "order": 9},
+    ]
+    # 自动获得 coach 权限的管理员角色
+    _COACH_ADMIN_ROLE_CODES: tuple[str, ...] = ("SUPER_ADMIN", "ADMIN")
+
     async def init_db(self) -> None:
         """应用数据库迁移并导入种子数据（迁移成功即证明连接正常，失败时异常上抛）"""
         await self.__apply_migrations()
 
         async with async_db_session() as session, session.begin():
             await self.__init_data(session)
+            await self.__init_coach_menus(session)
 
         # 内置本地存储源的根目录（种子节点 host 指向 static/upload），保证开箱可浏览
         (STATIC_DIR / "upload").mkdir(parents=True, exist_ok=True)
@@ -198,6 +223,86 @@ class InitializeData:
 
         if skipped:
             logger.info(f"⏭️  {len(skipped)} 张表已有数据，跳过初始化：{', '.join(skipped)}")
+
+    async def __init_coach_menus(self, db: AsyncSession) -> None:
+        """注入 coach 业务模块的菜单与权限串（幂等，每次启动执行）。
+
+        业务插件的权限串不在底座 ``sql/sys_menu.json`` 种子数据里，故在此以代码方式注册：
+        ① 目录节点「辅导工作台」（type=1，仅作分组，前端不渲染成可点击页面）；
+        ② 按钮权限节点（type=3，携带 ``module_coach:*`` 权限串）；
+        ③ 把这些节点授权给管理员角色（SUPER_ADMIN / ADMIN）。
+
+        幂等策略：按 ``permission`` / ``route_name`` 判重，已存在则跳过；
+        角色授权按 (role_id, menu_id) 判重，只补不删。
+
+        参数:
+        - db (AsyncSession): 数据库会话（调用方已开启事务）。
+
+        返回:
+        - None
+        """
+        # ① 目录节点
+        catalog = await db.scalar(select(MenuModel).where(MenuModel.route_name == self._COACH_MENU_CATALOG["route_name"]))
+        if catalog is None:
+            catalog = MenuModel(
+                name=self._COACH_MENU_CATALOG["name"],
+                type=1,
+                order=10,
+                permission=None,
+                route_name=self._COACH_MENU_CATALOG["route_name"],
+                route_path=self._COACH_MENU_CATALOG["route_path"],
+                component_path=None,
+                title=self._COACH_MENU_CATALOG["title"],
+                description=self._COACH_MENU_CATALOG["description"],
+            )
+            db.add(catalog)
+            await db.flush()
+
+        # ② 按钮权限节点
+        coach_menus: list[MenuModel] = [catalog]
+        created = 0
+        for item in self._COACH_PERMISSION_BUTTONS:
+            exists = await db.scalar(select(MenuModel).where(MenuModel.permission == item["permission"]))
+            if exists is not None:
+                coach_menus.append(exists)
+                continue
+            menu = MenuModel(
+                name=item["name"],
+                type=3,
+                order=item["order"],
+                permission=item["permission"],
+                parent_id=catalog.id,
+                title=item["name"],
+                description="coach 模块权限",
+            )
+            db.add(menu)
+            coach_menus.append(menu)
+            created += 1
+        if created:
+            await db.flush()
+            logger.info(f"✅️ 已向 sys_menu 写入 coach 模块权限 {created} 条")
+
+        # ③ 授权给管理员角色
+        roles = (
+            await db.execute(select(RoleModel).where(RoleModel.code.in_(self._COACH_ADMIN_ROLE_CODES)))
+        ).scalars().all()
+        granted = 0
+        for role in roles:
+            owned = set(
+                (
+                    await db.execute(
+                        select(RoleMenusModel.menu_id).where(RoleMenusModel.role_id == role.id)
+                    )
+                ).scalars().all()
+            )
+            for menu in coach_menus:
+                if menu.id in owned:
+                    continue
+                db.add(RoleMenusModel(role_id=role.id, menu_id=menu.id))
+                granted += 1
+        if granted:
+            await db.flush()
+            logger.info(f"✅️ 已向 {len(roles)} 个管理员角色授予 coach 模块权限 {granted} 条")
 
     @staticmethod
     async def __create_dict_data_objs(db: AsyncSession, data: list[dict]) -> list[DictDataModel]:

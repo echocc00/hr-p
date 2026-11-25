@@ -150,6 +150,20 @@ APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env \
 > 兜底：`SECRET_KEY` 在 `environment:` 里用了 `${SECRET_KEY:?...}` 断言，
 > 插值源里没有密钥时 compose **直接报错退出**，不会静默用底座内置的默认密钥。
 
+> ⚠️ **断言对「所有」compose 子命令生效**（包括 `down` / `ps` / `logs`）：
+> `${SECRET_KEY:?...}` 是**文件级插值**，compose 在解析整份 compose 文件时就会求值，
+> 与你执行的是哪个子命令无关。所以在**全新克隆、还没准备 env 文件**的机器上，
+> 连 `docker compose down` 都会报「SECRET_KEY 未设置」而失败。
+>
+> 两种处理方式（任选其一）：
+> ① **先备好 env 文件**（推荐）：按 §4 的步骤 0 复制 `.env.development.example` 并填值，
+> 之后 `down` / `ps` 都能正常执行；
+> ② **临时跳过插值**：`APP_ENV_FILE=` 显式置空 + 用 `--env-file` 指向一个含 `SECRET_KEY`
+> 的文件；或直接 `export SECRET_KEY=<任意非空值>` 再执行 `down` —— 断言只校验「非空」，
+> 临时值不会进容器（`down` 不启动容器），但**不要**用它 `up`。
+>
+> 例：`export SECRET_KEY=placeholder && docker compose -f docker/docker-compose.dev.yaml down`
+
 ### 3.1 必须改的项
 
 | 变量 | 说明 | 怎么生成 |
