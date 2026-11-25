@@ -1,0 +1,676 @@
+"""诊断闭环（诊断 → 逐条审核 → 反馈反哺 rubric 候选）集成测试。
+
+守护十条：
+
+1. **诊断产出漏洞清单**：报告带方法论版本 + 指纹，漏洞逐条带证据与出处；
+2. **幂等**：同案件 + 同方法论版本重复诊断不新建报告、不重复调用模型；
+3. **审核即反馈**：猎头把某条判为「不采纳」→ 归因到方法论维度 → 生成**待审候选**；
+4. **G9 硬边界**：AI 产出的候选 ``status`` **恒为 0**（待审），且**不改动任何方法论版本**；
+5. **反馈通道**：``POST /coach/feedback`` 单独记录反馈，候选证据计数累加；
+6. **案件维度可见性**：诊断/反馈/候选都不依赖前端传的 ``case_id`` 授权；
+7. **越权读取被拒**：别人的诊断报告读不到（fail closed）；
+8. **越权审核被拒**：别人的漏洞记录改不了；
+9. **越权反馈被拒**：拿别人的漏洞 id 写反馈会被拒（否则能污染对方的候选计数）；
+10. **客户端可修正 vs 服务端故障**：简历未解析出文本是 4xx；模型自创维度是上游故障（5xx）。
+
+需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.config.setting import settings
+from app.modules.system.menu.model import MenuModel
+from app.modules.system.role.model import RoleMenusModel, RoleModel
+from app.modules.system.user.model import UserModel, UserRolesModel
+from app.plugin.module_coach.diagnosis.model import CoachDiagnosisReportModel
+from app.plugin.module_coach.feedback.model import CoachFeedbackModel, CoachRubricCandidateModel
+from app.plugin.module_coach.resume.schema import ResumeStructure
+from app.utils.password_util import PwdUtil
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("RUN_INTEGRATION") != "1",
+    reason="需要真实 PostgreSQL：设置 RUN_INTEGRATION=1 且 TEST_DB_TYPE=postgres",
+)
+
+# 诊断与反馈的权限串：必须与 initialize.py / controller 的声明逐字一致（裁决 J）
+COACH_PERMISSIONS: tuple[str, ...] = (
+    "module_coach:diagnosis:run",
+    "module_coach:diagnosis:detail",
+    "module_coach:diagnosis:patch",
+    "module_coach:feedback:create",
+    "module_coach:feedback:query",
+)
+
+CONSULTANT_PASSWORD = "Coach123456"
+
+DEFAULT_DIMENSION_KEY = "impact_quantification"
+
+
+def build_minimal_pdf(text: str) -> bytes:
+    """构造一个**最小合法 PDF**（1 页 + Helvetica + 一行文本 + 正确 xref 偏移）。
+
+    为什么不用 ``b"%PDF-1.4\\ntext"``：那份字节流**解析不出文本**
+    （``Stream has ended unexpectedly``）→ ``raw_text`` 为 None →
+    诊断流程第一步就抛「简历尚未解析出文本」，测试会挂在跟诊断逻辑完全无关的地方。
+
+    参数:
+    - text (str): 写进 PDF 的文本（标准字体没有中文字形，用英文/拼音即可）。
+
+    返回:
+    - bytes: 最小合法 PDF 字节流。
+    """
+    content = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET\n".encode("latin-1", "replace")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref_at = len(out)
+    out += b"xref\n0 %d\n" % (len(objs) + 1)
+    out += b"0000000000 65535 f \n"
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref_at)
+    return bytes(out)
+
+
+def asyncio_run(coro):
+    """在同步测试里跑协程（与 pytest-asyncio 的事件循环隔离，避免跨循环复用连接池）。
+
+    参数:
+    - coro: 待执行的协程。
+
+    返回:
+    - 协程的返回值。
+    """
+    return asyncio.run(coro)
+
+
+@asynccontextmanager
+async def _db() -> AsyncIterator[AsyncSession]:
+    """自开一个数据库会话（与应用引擎的连接池隔离）。"""
+    engine = create_async_engine(settings.ASYNC_DB_URI, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session:
+            yield session
+    finally:
+        await engine.dispose()
+
+
+def _login(test_client, username: str, password: str) -> dict[str, str]:
+    """登录并返回认证头。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - username (str): 用户名。
+    - password (str): 口令。
+
+    返回:
+    - dict[str, str]: Authorization 头。
+    """
+    resp = test_client.post("/system/auth/login", data={"username": username, "password": password})
+    assert resp.status_code == 200, f"{username} 登录失败: {resp.text}"
+    return {"Authorization": f"Bearer {resp.json()['data']['access_token']}"}
+
+
+async def _make_consultant(tag: str) -> tuple[str, str]:
+    """建一个「仅本人」数据范围的顾问账号，并授予 coach 诊断/反馈权限串。
+
+    用**专用角色**（不复用 USER 角色）：避免改动其他用例共用的角色授权。
+
+    参数:
+    - tag (str): 标识（用于角色编码与用户名后缀）。
+
+    返回:
+    - tuple[str, str]: (用户名, 口令)。
+    """
+    async with _db() as db:
+        role = RoleModel(code=f"IT_COACH_{tag}", name=f"集成测试顾问{tag}", data_scope=1, status=0)
+        db.add(role)
+        await db.flush()
+        menus = (
+            await db.execute(select(MenuModel).where(MenuModel.permission.in_(list(COACH_PERMISSIONS))))
+        ).scalars().all()
+        assert menus, "coach 诊断/反馈权限串未注入（initialize.py 与 controller 必须逐字一致）"
+        for menu in menus:
+            db.add(RoleMenusModel(role_id=role.id, menu_id=menu.id))
+        username = f"it_coach_{tag}_{uuid.uuid4().hex[:8]}"
+        user = UserModel(
+            username=username,
+            password=await PwdUtil.ahash_password(CONSULTANT_PASSWORD),
+            name="集成测试顾问",
+            is_superuser=False,
+            status=0,
+        )
+        db.add(user)
+        await db.flush()
+        db.add(UserRolesModel(user_id=user.id, role_id=role.id))
+        await db.commit()
+        return username, CONSULTANT_PASSWORD
+
+
+async def _snapshot_candidates() -> list[tuple[int, int, int]]:
+    """读取候选表快照（id, status, evidence_count）。"""
+    async with _db() as db:
+        rows = (
+            await db.execute(
+                select(
+                    CoachRubricCandidateModel.id,
+                    CoachRubricCandidateModel.status,
+                    CoachRubricCandidateModel.evidence_count,
+                )
+            )
+        ).all()
+        return [(int(r.id), int(r.status), int(r.evidence_count or 0)) for r in rows]
+
+
+async def _snapshot_reports() -> list[tuple[int, int, str]]:
+    """读取诊断报告表快照（id, rubric_version, rubric_checksum）。"""
+    async with _db() as db:
+        rows = (
+            await db.execute(
+                select(
+                    CoachDiagnosisReportModel.id,
+                    CoachDiagnosisReportModel.rubric_version,
+                    CoachDiagnosisReportModel.rubric_checksum,
+                )
+            )
+        ).all()
+        return [(int(r.id), int(r.rubric_version), str(r.rubric_checksum or "")) for r in rows]
+
+
+async def _snapshot_feedbacks(target_id: int) -> list[tuple[int, int, int]]:
+    """读取某目标上的反馈快照（id, decision, target_id）。"""
+    async with _db() as db:
+        rows = (
+            await db.execute(
+                select(CoachFeedbackModel.id, CoachFeedbackModel.decision, CoachFeedbackModel.target_id).where(
+                    CoachFeedbackModel.target_id == target_id
+                )
+            )
+        ).all()
+        return [(int(r.id), int(r.decision), int(r.target_id)) for r in rows]
+
+
+def _install_fake_llm(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    findings: list[Any] | None = None,
+    structure: ResumeStructure | None = None,
+) -> dict[str, int]:
+    """安装按 ``schema`` 分派的 LLM 假实现（裁决 F + G）。
+
+    **必须按 schema 分派**：patch 打在 ``LLMClient`` **类**上，
+    ``resume/structure.py`` 的抽取调用同样被 patch 到 → 一次诊断会走两次 ``chat_json``
+    （``ResumeStructure`` 与 ``FindingList``），无条件返回同一个类型会让断言挂在无关地方。
+
+    参数:
+    - monkeypatch: pytest 补丁器。
+    - findings: 诊断返回的漏洞清单；None 表示用默认清单。
+    - structure: 抽取返回的结构化简历；None 表示用默认简历。
+
+    返回:
+    - dict[str, int]: 调用计数（``extract`` / ``diagnose``）。
+    """
+    from app.plugin.module_coach.diagnosis.schema import Finding, FindingList
+
+    calls = {"extract": 0, "diagnose": 0}
+    default_findings = [
+        Finding(
+            dimension_key=DEFAULT_DIMENSION_KEY,
+            severity=2,
+            evidence="responsible for payment system",
+            suggestion="add scale and latency metrics",
+            before_text="responsible for payment system",
+            after_text="responsible for payment system, 1M transactions per day",
+            source_ref="占位：待补方法论出处（猎头本人的方法论手册章节）",
+        )
+    ]
+    default_structure = ResumeStructure(
+        name="Zhang San",
+        summary="backend engineer",
+        experiences=[],
+        education=[],
+        skills=["Python"],
+        projects=[],
+    )
+
+    async def _fake_chat(self, system: str, user: str, schema: type, model_tier: str = "default"):
+        if schema is ResumeStructure:
+            calls["extract"] += 1
+            return structure if structure is not None else default_structure
+        calls["diagnose"] += 1
+        return FindingList(findings=findings if findings is not None else default_findings)
+
+    monkeypatch.setattr("app.plugin.module_coach.diagnosis.service.LLMClient.chat_json", _fake_chat)
+    return calls
+
+
+def _ensure_rubric_published(test_client, auth_headers) -> tuple[int, str]:
+    """确保 resume 场景有生效方法论，返回 ``(version, checksum)``。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 管理员认证头。
+
+    返回:
+    - tuple[int, str]: 方法论版本号与内容指纹。
+    """
+    published = test_client.post(
+        "/coach/rubric/publish",
+        json={"scene": "resume", "file_path": "resume/v1.yaml"},
+        headers=auth_headers,
+    )
+    assert published.status_code == 200, f"发布方法论失败: {published.text}"
+    current = test_client.get("/coach/rubric/current/resume", headers=auth_headers)
+    assert current.status_code == 200, current.text
+    data = current.json()["data"]
+    return int(data["version"]), str(data["checksum"])
+
+
+def _create_case(test_client, auth_headers, name: str) -> int:
+    """建案件并返回 ID。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - name (str): 案件名称。
+
+    返回:
+    - int: 案件 ID。
+    """
+    created = test_client.post("/coach/case/create", json={"name": name}, headers=auth_headers)
+    assert created.status_code in (200, 201), created.text
+    return int(created.json()["data"]["id"])
+
+
+def _upload_resume(test_client, auth_headers, case_id: int, payload: bytes) -> dict[str, Any]:
+    """上传简历并返回上传结果。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - case_id (int): 所属案件 ID。
+    - payload (bytes): 文件字节。
+
+    返回:
+    - dict[str, Any]: 上传响应 data。
+    """
+    resp = test_client.post(
+        "/coach/resume/upload",
+        files={"file": ("cv.pdf", payload, "application/pdf")},
+        data={"case_id": str(case_id)},
+        headers=auth_headers,
+    )
+    assert resp.status_code in (200, 201), resp.text
+    return dict(resp.json()["data"])
+
+
+def _make_case_with_resume(test_client, auth_headers, name: str) -> tuple[int, int]:
+    """建案件 + 上传**能解析出文本**的简历。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - name (str): 案件名称。
+
+    返回:
+    - tuple[int, int]: (案件 ID, 简历 ID)。
+    """
+    case_id = _create_case(test_client, auth_headers, name)
+    data = _upload_resume(
+        test_client,
+        auth_headers,
+        case_id,
+        build_minimal_pdf("Zhang San backend engineer responsible for payment system"),
+    )
+    # 解析失败会让后续诊断挂在「简历尚未解析出文本」这种无关原因上
+    assert data.get("raw_text"), f"最小合法 PDF 必须能解析出文本: {data}"
+    return case_id, int(data["id"])
+
+
+def _run_diagnosis(test_client, auth_headers, case_id: int, resume_id: int) -> dict[str, Any]:
+    """跑一次诊断并返回报告数据。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - case_id (int): 案件 ID。
+    - resume_id (int): 简历 ID。
+
+    返回:
+    - dict[str, Any]: 诊断报告数据。
+    """
+    resp = test_client.post(
+        "/coach/diagnosis/run",
+        json={"case_id": case_id, "resume_id": resume_id},
+        headers=auth_headers,
+    )
+    assert resp.status_code in (200, 201), resp.text
+    return dict(resp.json()["data"])
+
+
+# ============================================================
+# 基础闭环
+# ============================================================
+
+
+def test_diagnosis_run_returns_findings_with_rubric_snapshot(test_client, auth_headers, monkeypatch) -> None:
+    """诊断产出漏洞清单，报告带上方法论版本与内容指纹。"""
+    _install_fake_llm(monkeypatch)
+    version, checksum = _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "诊断闭环")
+
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+
+    assert report["rubric_version"] == version, "报告必须记录当时生效的方法论版本"
+    assert report["rubric_checksum"] == checksum, "报告必须记录方法论内容指纹（只存版本号解释不了按哪版内容判的）"
+    assert report["case_id"] == case_id
+    assert report["resume_id"] == resume_id
+    assert report["model_name"], "报告必须记录实际使用的模型名"
+
+    findings = report["findings"]
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding["dimension_key"] == DEFAULT_DIMENSION_KEY
+    assert finding["severity"] == 2
+    assert finding["evidence"], "每条漏洞必须带证据原文，否则猎头无法审核"
+    assert finding["source_ref"], "每条漏洞必须挂到方法论出处"
+    assert finding["adopt_state"] == 0, "新产出的漏洞处于未审核状态"
+    assert finding["case_id"] == case_id, "漏洞记录必须带案件维度（可见性靠它推导）"
+
+
+def test_diagnose_is_idempotent(test_client, auth_headers, monkeypatch) -> None:
+    """同案件 + 同方法论版本重复诊断不新建报告、不重复调用模型。"""
+    calls = _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "诊断幂等")
+
+    first = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    second = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+
+    assert first["id"] == second["id"], "同案件同版本必须复用同一份报告"
+    # 一次诊断走两次 LLM：抽取（fast）+ 诊断（default）；第二次不应再调模型
+    assert calls["extract"] == 1
+    assert calls["diagnose"] == 1
+
+
+def test_diagnose_rejects_resume_of_other_case(test_client, auth_headers, monkeypatch) -> None:
+    """简历与案件不匹配 → 4xx（客户端可修正）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_a, _ = _make_case_with_resume(test_client, auth_headers, "案件甲")
+    _, resume_b = _make_case_with_resume(test_client, auth_headers, "案件乙")
+
+    resp = test_client.post(
+        "/coach/diagnosis/run",
+        json={"case_id": case_a, "resume_id": resume_b},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, resp.text
+    assert "不匹配" in resp.json()["msg"]
+
+
+def test_diagnose_rejects_unparsed_resume(test_client, auth_headers, monkeypatch) -> None:
+    """简历尚未解析出文本 → 4xx（客户端可修正，不是服务端故障）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id = _create_case(test_client, auth_headers, "未解析简历")
+    data = _upload_resume(test_client, auth_headers, case_id, b"%PDF-1.4\ntext")
+    assert not data.get("raw_text"), "本用例前提：这份字节流解析不出文本"
+
+    resp = test_client.post(
+        "/coach/diagnosis/run",
+        json={"case_id": case_id, "resume_id": int(data["id"])},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, resp.text
+    assert "文本" in resp.json()["msg"]
+
+
+def test_diagnose_rejects_dimension_not_in_rubric(test_client, auth_headers, monkeypatch) -> None:
+    """模型自创维度 → 5xx（上游故障，不是客户端错误）：AI 不得脱离方法论判断。"""
+    from app.plugin.module_coach.diagnosis.schema import Finding
+
+    _install_fake_llm(
+        monkeypatch,
+        findings=[
+            Finding(
+                dimension_key="self_invented_dimension",
+                severity=2,
+                evidence="e",
+                suggestion="s",
+                source_ref="手册 §9",
+            )
+        ],
+    )
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "自创维度")
+
+    resp = test_client.post(
+        "/coach/diagnosis/run",
+        json={"case_id": case_id, "resume_id": resume_id},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 502, resp.text
+
+
+# ============================================================
+# 审核 → 反馈 → 方法论修订候选（G9）
+# ============================================================
+
+
+def test_review_rejection_creates_pending_candidate(test_client, auth_headers, monkeypatch) -> None:
+    """把漏洞判为「不采纳」→ 归因到方法论维度 → 生成**待审**候选（status 恒为 0）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "审核反哺")
+
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    upd = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": "这条岗位不看重"},
+        headers=auth_headers,
+    )
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["data"]["adopt_state"] == 2
+    assert upd.json()["data"]["adopt_note"] == "这条岗位不看重"
+
+    cands = test_client.get("/coach/feedback/candidates", params={"scene": "resume"}, headers=auth_headers)
+    assert cands.status_code == 200, cands.text
+    items = cands.json()["data"]
+    matched = [c for c in items if c["dimension_key"] == DEFAULT_DIMENSION_KEY]
+    assert matched, f"候选清单里应出现该维度: {items}"
+    candidate = matched[0]
+    assert candidate["status"] == 0, "G9：AI 产出的候选只能是待审（status=0）"
+    assert candidate["evidence_count"] >= 1
+    assert candidate["scene"] == "resume"
+
+
+def test_candidate_status_is_always_pending(test_client, auth_headers, monkeypatch) -> None:
+    """G9 硬边界：候选 status 恒为 0（待审），AI 不得自动把候选变成生效方法论。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "G9 边界")
+
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+    test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": "不适用"},
+        headers=auth_headers,
+    )
+
+    rows = asyncio_run(_snapshot_candidates())
+    assert rows, "审核不采纳后应有候选记录"
+    for row in rows:
+        assert row[1] == 0, f"候选 status 必须恒为 0，实际 {row[1]}（G9：AI 不得自动改 rubric）"
+
+
+def test_diagnosis_does_not_touch_rubric_versions(test_client, auth_headers, monkeypatch) -> None:
+    """诊断与审核**不产生也不修改任何方法论版本**（生效只走 RubricService.publish）。"""
+    _install_fake_llm(monkeypatch)
+    version, checksum = _ensure_rubric_published(test_client, auth_headers)
+
+    async def _rubric_versions() -> list[tuple[int, int, str, int]]:
+        """读取方法论版本表快照（id, scene, checksum, status）。"""
+        from app.plugin.module_coach.rubric.model import CoachRubricVersionModel
+
+        async with _db() as db:
+            rows = (
+                await db.execute(
+                    select(
+                        CoachRubricVersionModel.id,
+                        CoachRubricVersionModel.scene,
+                        CoachRubricVersionModel.checksum,
+                        CoachRubricVersionModel.status,
+                    )
+                )
+            ).all()
+            return [(int(r.id), int(r.scene == "resume"), str(r.checksum), int(r.status)) for r in rows]
+
+    before = asyncio_run(_rubric_versions())
+
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "不动方法论")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+    test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": "不适用"},
+        headers=auth_headers,
+    )
+
+    after = asyncio_run(_rubric_versions())
+    assert after == before, "诊断与审核不得改动方法论版本表（AI 不得自动改 rubric）"
+
+    # 报告里存着方法论版本 + 指纹（可解释「当时按哪版判的」）
+    reports = asyncio_run(_snapshot_reports())
+    assert reports, "应有诊断报告"
+    for row in reports:
+        assert row[1] == version
+        assert row[2] == checksum
+
+
+def test_feedback_endpoint_increments_candidate_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """反馈通道独立可用：同维度的多条不采纳反馈累加到同一条候选上。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "反馈累加")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    for i in range(2):
+        resp = test_client.post(
+            "/coach/feedback",
+            json={
+                "target_type": 1,
+                "target_id": finding_id,
+                "decision": 2,
+                "reason": f"第 {i + 1} 次不采纳",
+                "rubric_dim": DEFAULT_DIMENSION_KEY,
+            },
+            headers=auth_headers,
+        )
+        assert resp.status_code in (200, 201), resp.text
+        assert resp.json()["data"]["decision"] == 2
+
+    rows = asyncio_run(_snapshot_candidates())
+    matched = [r for r in rows if r[1] == 0]
+    assert matched, "应有待审候选"
+    assert len(matched) == 1, f"同一维度只应累加到同一条待审候选，实际 {len(matched)} 条"
+    assert matched[0][2] >= 2, "证据计数必须累加（它是这条候选的全部价值）"
+
+    feedbacks = asyncio_run(_snapshot_feedbacks(finding_id))
+    assert len(feedbacks) == 2, "每条反馈都要落库（反馈不丢失）"
+
+
+def test_feedback_rejects_unknown_target(test_client, auth_headers, monkeypatch) -> None:
+    """目标不存在 → 4xx（不能凭空写反馈污染候选计数）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+
+    resp = test_client.post(
+        "/coach/feedback",
+        json={"target_type": 1, "target_id": 99999999, "decision": 2, "reason": "x"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, resp.text
+
+
+# ============================================================
+# 可见性（G8：可见性经案件维度推导）
+# ============================================================
+
+
+def test_other_consultant_cannot_read_or_review_report(test_client, auth_headers, monkeypatch) -> None:
+    """别人的诊断报告读不到、改不了（可见性由案件维度推导，不靠前端传的 case_id）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "越权用例")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    username, password = asyncio_run(_make_consultant("vis"))
+    other = _login(test_client, username, password)
+
+    detail = test_client.get(f"/coach/diagnosis/detail/{report['id']}", headers=other)
+    assert detail.status_code == 400, detail.text
+    assert "无权" in detail.json()["msg"]
+
+    patch = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 1, "adopt_note": "我替他采纳"},
+        headers=other,
+    )
+    assert patch.status_code == 400, patch.text
+
+    feedback = test_client.post(
+        "/coach/feedback",
+        json={"target_type": 1, "target_id": finding_id, "decision": 2, "reason": "污染计数"},
+        headers=other,
+    )
+    assert feedback.status_code == 400, feedback.text
+
+
+def test_consultant_can_review_own_case(test_client, auth_headers, monkeypatch) -> None:
+    """自己名下的案件走完整闭环（可见性不是一刀切拒绝）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+
+    username, password = asyncio_run(_make_consultant("own"))
+    own = _login(test_client, username, password)
+
+    case_id = _create_case(test_client, own, "我自己的案件")
+    data = _upload_resume(
+        test_client,
+        own,
+        case_id,
+        build_minimal_pdf("Zhang San backend engineer responsible for payment system"),
+    )
+    assert data.get("raw_text")
+
+    report = _run_diagnosis(test_client, own, case_id, int(data["id"]))
+    assert report["findings"]
