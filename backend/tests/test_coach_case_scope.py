@@ -34,6 +34,10 @@ from app.plugin.module_coach.resume.model import CoachResumeModel
 from app.plugin.module_coach.resume.service import ResumeService
 from app.utils.password_util import PwdUtil
 
+# 不变式比较需要「完整的可见集」：分页 size 取足够大，并断言未被截断
+# （否则分页截断会让「直接可见集 ⊆ Service 可见集」因失真而假失败 —— 复审 M-1）
+VISIBLE_SET_PAGE_SIZE = 10_000
+
 
 def _consultant_auth(user: UserModel) -> AuthSchema:
     """构造非超管顾问的认证上下文。
@@ -219,7 +223,9 @@ async def test_service_scope_is_superset_of_direct_crud(test_client) -> None:
                 case_service = CaseService(consultant_auth, db)
                 resume_service = ResumeService(consultant_auth, db)
 
-                service_cases = {item.id for item in (await case_service.page(page_no=1, page_size=50)).items}
+                service_page = await case_service.page(page_no=1, page_size=VISIBLE_SET_PAGE_SIZE)
+                assert len(service_page.items) == service_page.total, "案件分页被截断，不变式比较会失真"
+                service_cases = {item.id for item in service_page.items}
                 direct_cases = {obj.id for obj in await CoachCaseCRUD(consultant_auth, db).get_list()}
 
                 assert direct_cases <= service_cases, "直接调 CRUD 的可见集必须是 Service 可见集的子集"
@@ -229,7 +235,9 @@ async def test_service_scope_is_superset_of_direct_crud(test_client) -> None:
                 assert case_b.id in service_cases and case_b.id in direct_cases
                 assert case_c.id not in service_cases, "与顾问无关的案件不应可见"
 
-                service_resumes = {item.id for item in (await resume_service.page(page_no=1, page_size=50)).items}
+                resume_page = await resume_service.page(page_no=1, page_size=VISIBLE_SET_PAGE_SIZE)
+                assert len(resume_page.items) == resume_page.total, "简历分页被截断，不变式比较会失真"
+                service_resumes = {item.id for item in resume_page.items}
                 direct_resumes = {obj.id for obj in await CoachResumeCRUD(consultant_auth, db).get_list()}
 
                 assert direct_resumes <= service_resumes, "直接调 CRUD 的简历可见集必须是 Service 可见集的子集"
@@ -239,6 +247,87 @@ async def test_service_scope_is_superset_of_direct_crud(test_client) -> None:
             finally:
                 await db.execute(delete(CoachResumeModel).where(CoachResumeModel.id.in_([resume_a.id, resume_b.id])))
                 await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name.in_(["inv-A", "inv-B", "inv-C"])))
+                await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id == user.id))
+                await db.execute(delete(UserModel).where(UserModel.id == user.id))
+                await db.commit()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("scenario", ["transfer", "soft_delete"])
+async def test_case_change_hides_resume_via_both_paths(test_client, scenario: str) -> None:
+    """案件转交 / 软删后，其简历经 Service 与直接调 CRUD **都**不可见。
+
+    复审反例（修复轮 2 的漏洞）：简历兜底走的是「上传人维度」
+    （``resume.created_id == 我``），与 Service 的「随案件维度」
+    （``resume.case_id IN (可见案件)``）**不是同一个维度**，不构成子集 ——
+    案件转交或被软删后，直接调用仍能看到该简历，而经 Service 已看不到
+    → ``direct ⊄ Service``，「fail closed」的承诺在简历侧落空。
+
+    修复后的不变式：简历兜底 = 底座条件 AND 所属案件可见
+    → direct ≡ Service 口径的子集。本用例是该不变式的直接回归测试。
+
+    构造：顾问自己上传的简历，挂在「管理员创建、归属该顾问」的案件 A 上；
+    ``transfer`` 场景把 A 转交给管理员，``soft_delete`` 场景把 A 软删除。
+
+    参数:
+    - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
+    - scenario (str): ``transfer``（案件转交他人）/ ``soft_delete``（案件被软删）。
+    """
+    engine = create_async_engine(settings.ASYNC_DB_URI, poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with session_factory() as db:
+            user, admin_id = await _make_consultant(db, f"hidden-{scenario}", "顾问戊")
+
+            # 案件 A：管理员创建、归属该顾问（此时顾问可见）
+            case = CoachCaseModel(name=f"hidden-A-{scenario}", stage=0, created_id=admin_id, owner_id=user.id)
+            db.add(case)
+            await db.flush()
+            # 简历 R：顾问自己上传，挂在案件 A 下
+            resume = CoachResumeModel(
+                case_id=case.id,
+                file_name="h.pdf",
+                storage_path="resumes/h.pdf",
+                file_size=1,
+                mime_type="application/pdf",
+                status=1,
+                raw_text="H",
+                created_id=user.id,
+            )
+            db.add(resume)
+            await db.commit()
+
+            try:
+                auth = _consultant_auth(user)
+                resume_service = ResumeService(auth, db)
+
+                # 前置条件：变更前两侧都能看到该简历（否则本用例会假绿）
+                before_service = {
+                    item.id for item in (await resume_service.page(page_no=1, page_size=VISIBLE_SET_PAGE_SIZE)).items
+                }
+                before_direct = {obj.id for obj in await CoachResumeCRUD(auth, db).get_list()}
+                assert resume.id in before_service, "前置条件：变更前经 Service 应能看到该简历"
+                assert resume.id in before_direct, "前置条件：变更前直接调 CRUD 应能看到该简历"
+
+                # 让案件 A 对该顾问不可见
+                if scenario == "transfer":
+                    case.owner_id = admin_id
+                else:
+                    case.is_deleted = True
+                await db.commit()
+
+                after_service = {
+                    item.id for item in (await resume_service.page(page_no=1, page_size=VISIBLE_SET_PAGE_SIZE)).items
+                }
+                after_direct = {obj.id for obj in await CoachResumeCRUD(auth, db).get_list()}
+
+                assert resume.id not in after_service, f"{scenario} 后经 Service 不应再看到该简历"
+                assert resume.id not in after_direct, f"{scenario} 后直接调 CRUD 也不应再看到该简历（fail closed）"
+                assert after_direct <= after_service, "直接调 CRUD 的可见集必须是 Service 可见集的子集"
+            finally:
+                await db.execute(delete(CoachResumeModel).where(CoachResumeModel.id == resume.id))
+                await db.execute(delete(CoachCaseModel).where(CoachCaseModel.id == case.id))
                 await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id == user.id))
                 await db.execute(delete(UserModel).where(UserModel.id == user.id))
                 await db.commit()
