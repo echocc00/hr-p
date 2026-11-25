@@ -15,7 +15,9 @@
 8. **闸门与权限串口径一致**：持 ``ADMIN`` 角色的非超管用户能发布（与 ``initialize.py`` 的授权矩阵一致）；
 9. **启用中角色过滤**：管理员角色被停用后，其**存量会话**的发布权必须被收回（403）——
    服务层 ``has_admin_role`` 的 ``status = 0`` 谓词是唯一的收回点；
-10. **未发布过版本拒绝参与对比**：磁盘上存在但从未发布的版本不得进 ``/diff``（400）。
+10. **未发布过版本拒绝参与对比**：磁盘上存在但从未发布的版本不得进 ``/diff``（400）；
+11. **同版本号重发布留痕**：内容指纹变了却复用同一版本号 → 必须打显式 warning
+    （覆盖原发布记录，原始内容不保留）。
 
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
@@ -28,8 +30,10 @@ import textwrap
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
+from loguru import logger
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -331,6 +335,19 @@ def _restore_real_resume(test_client, auth_headers: dict[str, str]) -> None:
     assert resp.status_code == 200, f"恢复真实 rubric 资产失败: {resp.text}"
 
 
+class _WarningSink:
+    """临时 loguru sink：收集 WARN 及以上日志文本。"""
+
+    def __init__(self) -> None:
+        self.records: list[str] = []
+
+    def __call__(self, message: Any) -> None:
+        self.records.append(message.record["message"] if hasattr(message, "record") else str(message))
+
+    def text(self) -> str:
+        return "\n".join(self.records)
+
+
 # ============================================================
 # 基础闭环
 # ============================================================
@@ -627,6 +644,38 @@ def test_rubric_publish_allows_non_superuser_with_admin_role(test_client, auth_h
         assert resp.json()["data"]["published_by"] == user_id
     finally:
         asyncio_run(_delete_user(user_id))
+        _restore_real_resume(test_client, auth_headers)
+
+
+def test_rubric_publish_warns_when_same_version_content_changed(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """同一版本号重发布且内容指纹不同 → 必须打一条**显式 warning**。
+
+    库里只存 checksum + 相对路径、**不存内容快照** → 同版本号重发布会
+    **原地覆盖**原发布记录，原始内容不保留。这条「静默覆盖」必须留痕，
+    否则使用者会以为历史内容还在库里。
+
+    注：这里只断言「有告警」，不改成拒绝 —— 拒绝属设计变更，超出本轮范围。
+    """
+    base = _base(test_client)
+    _write(tmp_path, "resume", 1, TMP_V1)
+    sink = _WarningSink()
+    sink_id = logger.add(sink, level="WARNING")
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+            first = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers)
+            assert first.status_code == 200, first.text
+            # 同一版本号、内容改了 → 覆盖原发布记录
+            (tmp_path / "resume" / "v1.yaml").write_text(
+                TMP_V1.replace("临时资产：成果量化", "同版本号改了内容"),
+                encoding="utf-8",
+            )
+            second = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers)
+            assert second.status_code == 200, second.text
+        assert "覆盖原发布记录" in sink.text(), f"同版本号重发布必须打 warning 日志，实际日志：{sink.text()}"
+        assert "resume/v1" in sink.text(), f"告警必须点名场景与版本，实际日志：{sink.text()}"
+    finally:
+        logger.remove(sink_id)
         _restore_real_resume(test_client, auth_headers)
 
 

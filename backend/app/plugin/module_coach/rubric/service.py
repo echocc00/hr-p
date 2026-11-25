@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.enums import RET
 from app.core.base_schema import AuthSchema, PageResultSchema
 from app.core.exceptions import CustomException
+from app.core.logger import logger
 from app.modules.system.role.model import RoleModel
 from app.modules.system.user.model import UserRolesModel
 
@@ -153,11 +154,17 @@ class RubricService:
 
         返回:
         - str: 相对路径（如 ``resume/v1.yaml``）。
+
+        异常:
+        - ValueError: 路径不在方法论根目录内 —— **fail loud**。
+          越界本就不该发生（``publish`` 的路径来自 ``resolve_rubric_file``，必在根目录内）；
+          静默退化成裸文件名会写进一条**不指向任何真实相对路径**的发布记录，
+          读回时解析不到文件 —— 那是「静默降级」地雷，不留兜底。
         """
         try:
             return str(Path(path).resolve().relative_to(self.loader.root.resolve()))
-        except ValueError:
-            return Path(path).name
+        except ValueError as exc:
+            raise ValueError(f"方法论文件路径必须位于方法论目录内：{path}") from exc
 
     async def publish(self, scene: str, file_path: str, published_by: int | None = None) -> RubricOutSchema:
         """发布方法论新版本（并把旧版本置为历史）。
@@ -179,6 +186,12 @@ class RubricService:
         留着只会让后人误以为这里还有第二道防线。
         代价是极端并发下（同一场景首次发布、且两个事务完全同时）仍可能短暂双生效，
         故额外用 ``SELECT ... FOR UPDATE`` 把同一场景的并发发布串行化。
+
+        **同版本号重发布（内容指纹与已发布记录不同）**：会**原地覆盖**原发布记录
+        （``checksum`` / ``file_path`` / ``published_at`` 被改写）——
+        库里只存 checksum + 相对路径、**不存内容快照**，原始内容不保留。
+        此时打一条 **warning** 日志提醒「改方法论请使用新版本号」
+        （只告警、**不拒绝**：拒绝属设计变更，超出本轮范围）。
 
         参数:
         - scene (str): 场景（resume / call）。
@@ -218,6 +231,15 @@ class RubricService:
         ).scalars().all()
 
         target = next((row for row in rows if row.version == snapshot.version), None)
+        if target is not None and target.checksum != checksum:
+            # 同一 scene + 同一 version，但内容指纹不同 → 重发布会**原地覆盖**原发布记录
+            # （库里只存 checksum + 相对路径，**不存内容快照** → 原始内容不保留）。
+            # 这里只告警、**不拒绝**：拒绝属设计变更，超出本轮范围。
+            logger.warning(
+                f"方法论 {scene}/v{snapshot.version} 同一版本号重发布且内容指纹已变"
+                f"（原 {target.checksum} → 新 {checksum}）：将覆盖原发布记录，原始内容不保留。"
+                f"改方法论请使用新版本号。"
+            )
         if target is not None and target.checksum == checksum and target.status == RUBRIC_STATUS_ACTIVE:
             # 幂等：同一份内容重复发布 → 不新增行、不改动生效状态与发布时间
             return self._to_out_schema(target, snapshot)
