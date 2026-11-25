@@ -16,7 +16,9 @@ def _base(test_client) -> str:
     paths = test_client.get("/openapi.json").json()["paths"]
     candidates = sorted(p for p in paths if "/coach/case" in p)
     if not candidates:
-        pytest.skip("coach 模块未注册路由")
+        # 路由没注册 = 接口不存在 = 硬失败，不能静默跳过
+        # （「跳过」会让「路由注册失效」伪装成「测试通过」，掩盖真实故障）。
+        pytest.fail("coach 模块未注册路由")
     for p in candidates:
         if p.endswith("/list"):
             return p[: -len("/list")]

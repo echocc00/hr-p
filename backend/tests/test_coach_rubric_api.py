@@ -1,12 +1,18 @@
 """方法论引擎（rubric）HTTP 接口集成测试。
 
-守护四件事：
+守护八件事：
 
 1. **发布 → 读取闭环**：发布后 ``/current/{scene}`` 能拿到快照、``/list`` 能看到版本；
 2. **生效版本唯一**：发布新版本后旧版本自动置为历史，同一场景下 ``status=1`` 恰好一条；
 3. **幂等**：同一份内容重复发布不产生新行、不改动发布时间；
 4. **G9 边界**：``POST /publish`` 管理员专属 —— 即使普通用户拿到了 ``module_coach:rubric:publish``
-   权限串，也必须被管理员校验拦下（AI 不得自动发布方法论）。
+   权限串，也必须被管理员校验拦下（AI 不得自动发布方法论）；
+5. **路径根目录约束**：越界发布必须被拒（根外合法 YAML / ``..`` 逃逸 / 符号链接 / 同前缀兄弟目录），
+   且拒绝理由必须是「路径越界」而不是「YAML 不合法」；
+6. **checksum 漂移**：已发布版本的文件被绕过发布直接改动后，``/current`` 与 ``/diff`` 必须报错 ——
+   「已发布版本不可悄悄漂移」这条承诺要有牙齿；
+7. **入库路径是相对路径**（G1）：``/list`` 返回的 ``file_path`` 不带宿主机绝对路径；
+8. **闸门与权限串口径一致**：持 ``ADMIN`` 角色的非超管用户能发布（与 ``initialize.py`` 的授权矩阵一致）。
 
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
@@ -28,7 +34,9 @@ from sqlalchemy.pool import NullPool
 from app.config.setting import settings
 from app.modules.system.menu.model import MenuModel
 from app.modules.system.role.model import RoleMenusModel, RoleModel
+from app.modules.system.user.model import UserModel, UserRolesModel
 from app.plugin.module_coach.setting import coach_settings
+from app.utils.password_util import PwdUtil
 
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_INTEGRATION") != "1",
@@ -102,6 +110,22 @@ TMP_V2 = textwrap.dedent("""
 """)
 
 
+TMP_CALL_V1 = textwrap.dedent("""
+    scene: call
+    version: 1
+    dimensions:
+      - key: call_competency
+        name: 提问深度
+        weight: 1.0
+        source_ref: "临时资产：提问深度"
+        criteria:
+          - level: 3
+            desc: 问题直击能力边界
+          - level: 1
+            desc: 只问职责范围
+""")
+
+
 def _base(test_client) -> str:
     """从 OpenAPI 里定位 rubric 路由前缀。
 
@@ -114,7 +138,9 @@ def _base(test_client) -> str:
     paths = test_client.get("/openapi.json").json()["paths"]
     candidates = sorted(p for p in paths if "/coach/rubric" in p)
     if not candidates:
-        pytest.skip("rubric 模块未注册路由")
+        # 路由没注册 = 接口不存在 = 硬失败，不能静默跳过
+        # （「跳过」会让「路由注册失效」伪装成「测试通过」，掩盖真实故障）。
+        pytest.fail("rubric 模块未注册路由")
     for p in candidates:
         if p.endswith("/list"):
             return p[: -len("/list")]
@@ -202,6 +228,49 @@ async def _revoke(role_menus: list[tuple[int, int]]) -> None:
         await db.commit()
 
 
+async def _create_admin_role_user(username: str, role_code: str = "ADMIN") -> int:
+    """建一个「非超管但挂管理员角色」的用户。
+
+    用途：验证服务层闸门与 ``initialize.py`` 的授权矩阵口径一致 ——
+    ``module_coach:rubric:publish`` 授给了 ADMIN + SUPER_ADMIN 两个角色，
+    服务层若只认 ``is_superuser``，就会出现「有权限串却被 403」的矛盾。
+
+    参数:
+    - username (str): 用户名（登录用）。
+    - role_code (str): 挂的角色编码。
+
+    返回:
+    - int: 新建用户 ID。
+    """
+    async with _db() as db:
+        role = await db.scalar(select(RoleModel).where(RoleModel.code == role_code))
+        assert role is not None, f"角色 {role_code} 不存在"
+        user = UserModel(
+            username=username,
+            password=await PwdUtil.ahash_password("123456"),
+            name="非超管管理员",
+            is_superuser=False,
+            status=0,
+        )
+        db.add(user)
+        await db.flush()
+        db.add(UserRolesModel(user_id=user.id, role_id=role.id))
+        await db.commit()
+        return user.id
+
+
+async def _delete_user(user_id: int) -> None:
+    """删除测试用户及其角色关联（保持测试库干净）。
+
+    参数:
+    - user_id (int): 用户 ID。
+    """
+    async with _db() as db:
+        await db.execute(UserRolesModel.__table__.delete().where(UserRolesModel.user_id == user_id))
+        await db.execute(UserModel.__table__.delete().where(UserModel.id == user_id))
+        await db.commit()
+
+
 def _write(root: Path, scene: str, version: int, raw: str) -> Path:
     """在临时方法论根目录下写版本文件。
 
@@ -253,7 +322,11 @@ def test_rubric_publish_current_and_list(test_client, auth_headers) -> None:
 
     listing = test_client.get(f"{base}/list", params={"scene": "resume"}, headers=auth_headers)
     assert listing.status_code == 200, listing.text
+    items = listing.json()["data"]["items"]
     assert listing.json()["data"]["total"] >= 1
+    # G1：入库路径必须是相对路径 —— 容器（/app/rubric）与本地（仓库根 rubric/）绝对路径不同
+    for item in items:
+        assert not item["file_path"].startswith("/"), f"入库路径必须是相对路径，实际 {item['file_path']}"
 
 
 def test_rubric_unknown_scene_returns_error(test_client, auth_headers) -> None:
@@ -265,10 +338,63 @@ def test_rubric_unknown_scene_returns_error(test_client, auth_headers) -> None:
 
 
 def test_rubric_publish_rejects_path_outside_rubric_dir(test_client, auth_headers) -> None:
-    """发布路径必须限定在方法论根目录内（不允许借发布接口读任意文件）。"""
+    """发布路径必须限定在方法论根目录内（不允许借发布接口读任意文件）。
+
+    断言错误文案含「方法论目录内」：只断言 400 无法区分「被路径约束拒绝」与
+    「被 YAML 合法性校验拒绝」——``../../etc/passwd`` 在**没有**路径约束时同样是 400。
+    """
     base = _base(test_client)
     resp = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "../../etc/passwd"}, headers=auth_headers)
     assert resp.status_code == 400, resp.text
+    assert "方法论目录内" in resp.json()["msg"]
+
+
+def test_rubric_publish_rejects_valid_rubric_outside_root(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """根目录外的**合法**方法论文件也必须被拒（排除「因为 YAML 不合法才被拒」的伪通过）。
+
+    这是路径根目录约束最关键的一条守护：根外文件若能被发布，根外 YAML 就会被
+    登记成「生效方法论」（HTTP 200），接口即被证实可被利用。
+    """
+    base = _base(test_client)
+    root = tmp_path / "rubric_root"
+    outside_file = _write(tmp_path / "outside_root", "call", 1, TMP_CALL_V1)
+    with monkeypatch.context() as mp:
+        mp.setattr(coach_settings, "RUBRIC_DIR", root)
+        # ① 绝对路径指向根外；② 用 .. 从根内相对逃逸 —— 两种形态都必须被拒
+        for file_path in (str(outside_file), "../outside_root/call/v1.yaml"):
+            resp = test_client.post(f"{base}/publish", json={"scene": "call", "file_path": file_path}, headers=auth_headers)
+            assert resp.status_code == 400, f"{file_path} 应被路径约束拒绝: {resp.text}"
+            assert "方法论目录内" in resp.json()["msg"], f"{file_path} 的拒绝理由必须是路径越界: {resp.text}"
+
+
+def test_rubric_publish_rejects_symlink_pointing_outside_root(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """根内指向根外的符号链接必须被拒（路径约束要按解析后的真实路径判定）。"""
+    base = _base(test_client)
+    root = tmp_path / "rubric_root"
+    outside_file = _write(tmp_path / "outside_root", "call", 1, TMP_CALL_V1)
+    link = root / "call" / "v1.yaml"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside_file)
+    with monkeypatch.context() as mp:
+        mp.setattr(coach_settings, "RUBRIC_DIR", root)
+        resp = test_client.post(f"{base}/publish", json={"scene": "call", "file_path": "call/v1.yaml"}, headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert "方法论目录内" in resp.json()["msg"]
+
+
+def test_rubric_publish_rejects_sibling_dir_with_same_prefix(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """同前缀兄弟目录（``<root>_evil``）必须被拒 —— 按**路径分量**判定，不是字符串前缀。
+
+    若实现写成 ``str(path).startswith(str(root))``，``<root>_evil/...`` 会被误放行。
+    """
+    base = _base(test_client)
+    root = tmp_path / "rubric"
+    sibling_file = _write(tmp_path / "rubric_evil", "call", 1, TMP_CALL_V1)
+    with monkeypatch.context() as mp:
+        mp.setattr(coach_settings, "RUBRIC_DIR", root)
+        resp = test_client.post(f"{base}/publish", json={"scene": "call", "file_path": str(sibling_file)}, headers=auth_headers)
+    assert resp.status_code == 400, resp.text
+    assert "方法论目录内" in resp.json()["msg"]
 
 
 def test_rubric_publish_rejects_scene_mismatch(test_client, auth_headers) -> None:
@@ -365,6 +491,67 @@ def test_rubric_diff_between_versions(test_client, auth_headers, tmp_path, monke
 
 
 # ============================================================
+# 已发布版本不可悄悄漂移（checksum 守护）
+# ============================================================
+
+
+def test_rubric_current_detects_published_file_drift(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """发布后绕过发布接口直接改磁盘文件 → ``/current`` 必须报错。
+
+    「已发布版本不可悄悄漂移」是 ``rubric/README.md`` 对外承诺的防线，
+    没有这条用例，删掉 checksum 校验也不会有任何测试报警。
+    """
+    base = _base(test_client)
+    _write(tmp_path, "resume", 1, TMP_V1)
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+            published = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers)
+            assert published.status_code == 200, published.text
+
+            # 绕过发布接口，直接改磁盘上的 YAML
+            (tmp_path / "resume" / "v1.yaml").write_text(
+                TMP_V1.replace("临时资产：成果量化", "偷改过的出处"),
+                encoding="utf-8",
+            )
+
+            current = test_client.get(f"{base}/current/resume", headers=auth_headers)
+            assert current.status_code == 400, current.text
+            assert "已变更" in current.json()["msg"]
+    finally:
+        _restore_real_resume(test_client, auth_headers)
+
+
+def test_rubric_diff_detects_published_file_drift(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """版本对比不得展示「发布后被改动过」的磁盘内容（未审批内容不进审计视图）。
+
+    ``/diff`` 若只读盘不比对发布记录，篡改后、**从未被发布/审批**的内容会原样出现在
+    对比结果里，管理员据此评审会误判「这次改了什么」。
+    """
+    base = _base(test_client)
+    _write(tmp_path, "resume", 1, TMP_V1)
+    _write(tmp_path, "resume", 2, TMP_V2)
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+            assert test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers).status_code == 200
+            assert test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v2.yaml"}, headers=auth_headers).status_code == 200
+
+            # 绕过发布接口，篡改已发布的 v1
+            (tmp_path / "resume" / "v1.yaml").write_text(
+                TMP_V1.replace("临时资产：成果量化", "篡改后从未发布"),
+                encoding="utf-8",
+            )
+
+            diff = test_client.get(f"{base}/diff/resume", params={"from_version": 1, "to_version": 2}, headers=auth_headers)
+            assert diff.status_code == 400, diff.text
+            assert "已变更" in diff.json()["msg"]
+            assert "篡改后从未发布" not in diff.text, "漂移内容不得出现在对比结果里"
+    finally:
+        _restore_real_resume(test_client, auth_headers)
+
+
+# ============================================================
 # G9：发布是管理员专属动作
 # ============================================================
 
@@ -383,6 +570,29 @@ def test_rubric_publish_is_admin_only(test_client, auth_headers) -> None:
         assert "仅平台管理员" in resp.json()["msg"]
     finally:
         asyncio_run(_revoke(granted))
+
+
+def test_rubric_publish_allows_non_superuser_with_admin_role(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """持 ADMIN 角色的非超管用户应能发布 —— 闸门口径必须与权限串授予范围一致。
+
+    ``initialize.py`` 把 ``module_coach:rubric:publish`` 授给 ADMIN + SUPER_ADMIN；
+    服务层若只认 ``is_superuser``，将来给非超管挂 ADMIN 角色就会出现
+    「底座放行、服务层 403」两个互相矛盾的答案。
+    """
+    base = _base(test_client)
+    _write(tmp_path, "resume", 1, TMP_V1)
+    user_id = asyncio_run(_create_admin_role_user("rubric_admin_role_user"))
+    try:
+        user_headers = _login(test_client, "rubric_admin_role_user", "123456")
+        with monkeypatch.context() as mp:
+            mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+            resp = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=user_headers)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["data"]["status"] == 1
+        assert resp.json()["data"]["published_by"] == user_id
+    finally:
+        asyncio_run(_delete_user(user_id))
+        _restore_real_resume(test_client, auth_headers)
 
 
 def test_rubric_endpoints_require_permission(test_client) -> None:
