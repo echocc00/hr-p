@@ -208,19 +208,33 @@ scene: resume
 dimensions:
   - key: impact_quantification
     name: 成果量化
-    weight: 0.25
+    weight: 0.6
     criteria:
       - level: 3
         desc: 每段经历含可验证的数字/比例/规模
         evidence_hint: "含数字的 bullet 占比"
+      - level: 2
+        desc: 部分经历含数字
       - level: 1
         desc: 职责描述，无量化结果
     source_ref: "方法论手册 §2.3"
   - key: narrative_consistency
     name: 叙事一致性
-    weight: 0.2
-    criteria: [...]
+    weight: 0.4
+    criteria:
+      - level: 3
+        desc: 经历时间线连续，跳跃有说明
+      - level: 1
+        desc: 时间线存在无法解释的空档
+    source_ref: "方法论手册 §2.4"
 ```
+
+> **硬性约束（loader 会直接拒绝不合规的文件）**：
+> ① **所有维度的 `weight` 之和必须为 1.0**（允许 ±0.01 误差）—— 权重表达「这个维度在你的方法论里占多大分量」，和不为 1 就无法归一化评分；
+> ② 每个维度**必须**有 `source_ref`（指向你的方法论原文出处）与**非空** `criteria`；
+> ③ `criteria` 不能用 `[...]` 省略写法，必须逐条列出 `level` 与 `desc`；
+> ④ 顶层必须有 `scene`（`resume` / `call`）、`version`、`dimensions`。
+> 文件路径约定为 `<scene>/v<version>.yaml`（如 `rubric/resume/v3.yaml`）。
 
 - **来源引用必填**：`source_ref` 指向你的方法论原文，AI 输出每条 finding 必须回引 source_ref → 这保证了「AI 的判断有出处」，也让方法论升级可追溯。
 - **版本化**：rubric 有版本号，诊断报告记录当时用的版本 → 可以做「v2 vs v3 的采纳率对比」，证明方法论升级真的有效。
