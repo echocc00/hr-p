@@ -8,6 +8,7 @@
 权限串（与 ``module_coach:case:detail`` 同一格式）：
 - ``module_coach:feedback:create`` —— 记录反馈（归因到方法论维度）
 - ``module_coach:feedback:query``  —— 查询方法论修订候选（**只提候选，等人审**）
+  **与查询案件维度的反馈列表**（同一权限串：它本来就是「查询反馈类信息」的门控）
 """
 
 from typing import Annotated
@@ -55,3 +56,17 @@ async def get_rubric_candidates_controller(
 ) -> JSONResponse:
     result_dict: list[RubricCandidateOutSchema] = await FeedbackService(auth, db).rubric_candidates(scene=scene)
     return SuccessResponse(data=result_dict, msg="查询方法论修订候选成功")
+
+
+@CoachFeedbackRouter.get(
+    "/list",
+    summary="查询案件维度的审核反馈（含猎头原话）",
+    response_model=ResponseSchema[list[FeedbackOutSchema]],
+)
+async def list_feedback_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:feedback:query"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    case_id: Annotated[int | None, Query(description="案件ID（可空：不填则返回全部可见案件）", ge=1)] = None,
+) -> JSONResponse:
+    result_dict: list[FeedbackOutSchema] = await FeedbackService(auth, db).list_feedbacks(case_id=case_id)
+    return SuccessResponse(data=result_dict, msg="查询审核反馈成功")

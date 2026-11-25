@@ -9,21 +9,30 @@
 **数据权限（G8）**：反馈是**案件的下游数据**，可见性经案件维度推导
 （``coach_feedback.case_id ∈ 可见案件``）；候选是**全局方法论资产**，不套 data_scope
 （理由见 ``feedback/crud.py``）。
+
+**候选表不得承载用户自由文本（裁决 P）**：``coach_rubric_candidate.suggestion``
+只装**系统派生**的说明（维度标识 + 维度名 + 被否次数），**零用户输入** ——
+候选不套 data_scope，猎头自己写的审核备注放进去就等于跨用户泄露。
+猎头的原话只留在 ``coach_feedback.reason``（案件维度、受 scope），
+并由 ``GET /coach/feedback/list`` 让猎头看回自己写下的理由。
 """
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
+from app.core.logger import logger
 
+from ..case.service import CaseService
 from ..diagnosis.crud import CoachDiagnosisFindingCRUD
 from ..diagnosis.model import CoachDiagnosisFindingModel
 from ..diagnosis.schema import DIAGNOSIS_SCENE
 from ..diagnosis.scope import build_case_scoped_condition
 from ..rubric.loader import ensure_supported_scene
+from ..rubric.service import RubricService
 from .crud import CoachFeedbackCRUD, CoachRubricCandidateCRUD
 from .model import CoachFeedbackModel, CoachRubricCandidateModel
 from .schema import (
@@ -35,6 +44,9 @@ from .schema import (
     RubricCandidateCreateSchema,
     RubricCandidateOutSchema,
 )
+
+# 反馈列表的单次返回上限（骨架阶段不做分页，但必须有上限保护，避免无界拉取）
+FEEDBACK_LIST_MAX_ROWS: int = 200
 
 
 class FeedbackService:
@@ -97,11 +109,14 @@ class FeedbackService:
         「不采纳」的反馈会累计到**方法论修订候选**上（同维度累加到同一条），
         但**只生成候选，绝不自动修改 rubric**（G9）。
 
+        **猎头的原话（``reason``）只留在 ``coach_feedback``**（案件维度、受 scope），
+        **绝不**写进全局可见的候选表（裁决 P）：候选的 ``suggestion`` 是**系统派生**文案。
+
         参数:
         - target_type (int): 目标类型（1 诊断漏洞 / 2 沟通记录）。
         - target_id (int): 目标记录 ID。
         - decision (int): 决策（1 采纳 / 2 不采纳 / 3 改写）。
-        - reason (str | None): 反馈理由（不采纳理由会作为候选的证据）。
+        - reason (str | None): 反馈理由（不采纳理由；只留在反馈表，不进候选表）。
         - rubric_dim (str | None): 归因的方法论维度 key；留空则取目标记录自身的维度。
 
         返回:
@@ -140,21 +155,93 @@ class FeedbackService:
             await self._upsert_candidate(
                 scene=DIAGNOSIS_SCENE,
                 dimension_key=dimension_key,
-                reason=reason,
+                dimension_name=await self._dimension_name(dimension_key),
                 source_ref=finding.source_ref,
             )
 
         return FeedbackOutSchema.model_validate(obj)
 
-    async def _upsert_candidate(self, scene: str, dimension_key: str, reason: str | None, source_ref: str | None) -> None:
-        """把一次「不采纳」累加到同一条**待审**候选上。
+    async def _dimension_name(self, dimension_key: str) -> str:
+        """取方法论里的维度名（候选文案用）。
 
-        **计数递增必须原子**：底座 ``CRUDBase.get()`` 是
-        ``select(...).where(...).scalars().first()`` —— **没有行锁**，
-        两个并发反馈都会读到同一个旧值再写回 → **丢一次计数**，
-        而证据计数正是这条候选的全部价值。
-        这里用 ``SELECT ... FOR UPDATE`` 把同一维度的并发反馈串行化
-        （PG 生效，SQLite 自动忽略该子句）。
+        取不到时**退回** ``dimension_key`` 本身：维度名只影响候选文案的**可读性**，
+        拿不到它绝不能连累反馈写入（反馈不丢失优先于文案好看）。
+        """
+        try:
+            snapshot = await RubricService(self.auth, self.db).current(scene=DIAGNOSIS_SCENE)
+        except CustomException as exc:
+            logger.warning(f"取方法论维度名失败（{dimension_key}），候选文案退回用维度 key：{exc.msg}")
+            return dimension_key
+        for dimension in snapshot.dimensions:
+            if dimension.key == dimension_key:
+                return dimension.name
+        return dimension_key
+
+    async def _count_rejected_targets(self, dimension_key: str) -> int:
+        """统计该维度被否过的**不同漏洞**数（按 ``target_id`` 去重）。
+
+        **计数是全局的**：候选描述的是「方法论本身被否了几次」→ 计数**故意不受案件 scope 约束**，
+        与裁决 K-3 同源（候选是全局方法论资产）。**不要**按「其它查询都要套 scope」的习惯加过滤。
+
+        语义（裁决 Q）：「该维度被否过的**不同漏洞**数」——
+        同一条漏洞的多次不采纳（含 PATCH 与 POST 双通道）**只计 1**。
+        重算而非「读旧值 +1」→ 并发下天然幂等，不会丢也不会多。
+
+        参数:
+        - dimension_key (str): 方法论维度 key。
+
+        返回:
+        - int: 证据计数。
+        """
+        count = (
+            await self.db.execute(
+                select(func.count(distinct(CoachFeedbackModel.target_id))).where(
+                    CoachFeedbackModel.target_type == FEEDBACK_TARGET_DIAGNOSIS,
+                    CoachFeedbackModel.decision == DECISION_REJECTED,
+                    CoachFeedbackModel.rubric_dim == dimension_key,
+                    CoachFeedbackModel.is_deleted.is_(False),
+                )
+            )
+        ).scalar_one()
+        return int(count or 0)
+
+    @staticmethod
+    def _build_candidate_suggestion(dimension_key: str, dimension_name: str, evidence_count: int) -> str:
+        """生成候选的**系统派生**文案（**零用户输入**）。
+
+        只允许包含三类信息：方法论维度标识（``dimension_key``）、维度名、被否次数。
+        **不得**出现任何用户输入的任何字符片段（不裁剪、不截断、不脱敏原话）——
+        候选表不套 data_scope，用户原话放进来就是跨用户泄露（裁决 P）。
+
+        参数:
+        - dimension_key (str): 方法论维度 key。
+        - dimension_name (str): 方法论里的维度名（取不到时与 key 相同）。
+        - evidence_count (int): 该维度被否过的不同漏洞数。
+
+        返回:
+        - str: 候选文案（恒非空，且随计数变化）。
+        """
+        if dimension_name and dimension_name != dimension_key:
+            label = f"「{dimension_name}」（{dimension_key}）"
+        else:
+            label = f"「{dimension_key}」"
+        return f"方法论维度{label}的判断被否 {evidence_count} 次，需复核该维度的判定标准"
+
+    async def _upsert_candidate(self, scene: str, dimension_key: str, dimension_name: str, source_ref: str | None) -> None:
+        """把一次「不采纳」归因到同一条**待审**候选上。
+
+        **计数是重算的，不是累加的**（裁决 Q）：``evidence_count`` =
+        「该维度被否过的**不同漏洞**数」（按 ``target_id`` 去重）→
+        同一条漏洞的多次不采纳、或 PATCH + POST 双通道的同一业务动作，**只计 1**。
+        重算同时让并发下的计数**天然幂等**（不再依赖行锁保护读-改-写）。
+
+        **仍然保留** ``SELECT ... FOR UPDATE``：它保护的是「找到哪一条待审候选行」
+        与「行存在时的并发更新落点」，**不是**用来保护计数的。
+        并发下若没有这把锁，后到的事务可能读到**前一个事务尚未提交**的旧快照 → 丢一次计数；
+        有了它，后到的事务会等前一个提交完（READ COMMITTED 下再看到新行）→ 计数不丢。
+
+        ``order_by(CoachRubricCandidateModel.id)``：同维度存在多条待审候选时（H-3 残余风险），
+        落点必须**确定**（审查 M-4）。
 
         残余风险：「行还不存在时并发创建」锁不住不存在的行 —— 与 Task 3
         「同一场景首次发布并发」同类，已在任务报告的未完成项里登记。
@@ -162,7 +249,7 @@ class FeedbackService:
         参数:
         - scene (str): 场景。
         - dimension_key (str): 方法论维度 key。
-        - reason (str | None): 反馈理由（作为候选的建议文案）。
+        - dimension_name (str): 方法论里的维度名（候选文案用）。
         - source_ref (str | None): 方法论出处。
         """
         rows = (
@@ -174,15 +261,20 @@ class FeedbackService:
                     CoachRubricCandidateModel.status == CANDIDATE_STATUS_PENDING,
                     CoachRubricCandidateModel.is_deleted.is_(False),
                 )
+                .order_by(CoachRubricCandidateModel.id)
                 .with_for_update()
             )
         ).scalars().all()
 
+        # 先 flush：让**本次刚插入**的反馈行对本次统计可见（否则计数会少 1）
+        await self.db.flush()
+        count = await self._count_rejected_targets(dimension_key)
+        suggestion = self._build_candidate_suggestion(dimension_key, dimension_name, count)
+
         if rows:
             candidate = rows[0]
-            candidate.evidence_count = (candidate.evidence_count or 0) + 1
-            if reason:
-                candidate.suggestion = reason
+            candidate.evidence_count = count
+            candidate.suggestion = suggestion
             if source_ref:
                 candidate.source_ref = source_ref
             candidate.updated_id = self.auth.user.id if self.auth.user else None
@@ -194,8 +286,8 @@ class FeedbackService:
                 scene=scene,
                 dimension_key=dimension_key,
                 source_ref=source_ref or "",
-                suggestion=reason or "",
-                evidence_count=1,
+                suggestion=suggestion,
+                evidence_count=count,
             )
         )
 
@@ -218,3 +310,50 @@ class FeedbackService:
             order_by=[{"id": "desc"}],
         )
         return [RubricCandidateOutSchema.model_validate(row) for row in rows]
+
+    # ============================================================
+    # 案件维度的反馈列表
+    # ============================================================
+
+    async def list_feedbacks(self, case_id: int | None = None) -> list[FeedbackOutSchema]:
+        """列出**当前用户可见案件**下的审核反馈（含猎头原话 ``reason``）。
+
+        这是候选表**不承载用户自由文本**（裁决 P）之后的**另一半**：
+        猎头原话只留在 ``coach_feedback.reason``（案件维度、受 scope），
+        必须有一个**受 scope 约束**的读出口，否则原话虽然不再跨用户泄露，
+        却也被彻底埋掉（反馈不丢失的另一半）。
+
+        参数:
+        - case_id (int | None): 案件 ID；None 表示返回全部可见案件下的反馈。
+
+        返回:
+        - list[FeedbackOutSchema]: 反馈列表（按 id 倒序，最多 ``FEEDBACK_LIST_MAX_ROWS`` 条）。
+
+        异常:
+        - CustomException: 给了 ``case_id`` 但该案件不存在或不在可见范围内（4xx）。
+        """
+        if case_id is not None:
+            await self._ensure_case_visible(case_id)
+        search = {"case_id": case_id} if case_id is not None else None
+        # 用 page(offset=0, limit=上限) 取**有界**的一批（骨架阶段不做分页，但必须有上限保护）
+        page = await (await self.scoped_feedback_crud()).page(
+            offset=0,
+            limit=FEEDBACK_LIST_MAX_ROWS,
+            order_by=[{"id": "desc"}],
+            search=search,
+            out_schema=FeedbackOutSchema,
+        )
+        return list(page.items)
+
+    async def _ensure_case_visible(self, case_id: int) -> None:
+        """校验案件存在且在当前用户可见范围内。
+
+        参数:
+        - case_id (int): 案件 ID。
+
+        异常:
+        - CustomException: 案件不存在或无权查看时抛出（4xx）。
+        """
+        case_row = await (await CaseService(self.auth, self.db).scoped_crud()).get(id=case_id)
+        if not case_row:
+            raise CustomException(msg="案件不存在或无权查看")

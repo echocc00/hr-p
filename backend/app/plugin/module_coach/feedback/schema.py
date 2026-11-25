@@ -72,13 +72,16 @@ class RubricCandidateCreateSchema(BaseModel):
     """候选入库模型。
 
     ``status`` **恒为 0**（待审）：G9 规定 AI 只能提候选，不能让候选生效。
+
+    ``suggestion`` 只装**系统派生**的说明（维度标识 + 维度名 + 被否次数），
+    **零用户输入**（裁决 P）—— 候选表不套 data_scope，用户原话放进来即跨用户泄露。
     """
 
     scene: str = Field(..., min_length=1, max_length=32, description="场景(resume|call)")
     dimension_key: str = Field(..., min_length=1, max_length=64, description="方法论维度key")
     source_ref: str = Field(default="", max_length=512, description="方法论出处")
-    suggestion: str = Field(default="", description="修订建议")
-    evidence_count: int = Field(default=1, ge=0, description="证据计数(被否次数)")
+    suggestion: str = Field(default="", description="系统派生的修订建议（零用户输入）")
+    evidence_count: int = Field(default=1, ge=0, description="证据计数(该维度被否过的不同漏洞数)")
     status: int = Field(default=CANDIDATE_STATUS_PENDING, description="候选状态(恒为0待审)")
 
     @field_validator("status")
@@ -104,8 +107,8 @@ class RubricCandidateUpdateSchema(BaseModel):
     """候选更新模型。"""
 
     source_ref: str | None = Field(default=None, max_length=512, description="方法论出处")
-    suggestion: str | None = Field(default=None, description="修订建议")
-    evidence_count: int | None = Field(default=None, ge=0, description="证据计数(被否次数)")
+    suggestion: str | None = Field(default=None, description="系统派生的修订建议（零用户输入）")
+    evidence_count: int | None = Field(default=None, ge=0, description="证据计数(该维度被否过的不同漏洞数)")
 
 
 class RubricCandidateOutSchema(BaseSchema):
@@ -116,6 +119,6 @@ class RubricCandidateOutSchema(BaseSchema):
     scene: str = Field(description="场景(resume|call)")
     dimension_key: str = Field(description="方法论维度key")
     source_ref: str = Field(description="方法论出处")
-    suggestion: str = Field(description="修订建议")
-    evidence_count: int = Field(description="证据计数(被否次数)")
+    suggestion: str = Field(description="系统派生的修订建议（零用户输入）")
+    evidence_count: int = Field(description="证据计数(该维度被否过的不同漏洞数)")
     status: int = Field(description="状态(0待审 1已采纳 2已驳回)")

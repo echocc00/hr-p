@@ -39,8 +39,11 @@ class CoachRubricCandidateModel(ModelMixin, UserMixin):
     - ``scene``：场景（resume / call），与 ``coach_rubric_version.scene`` 同一取值域；
     - ``dimension_key``：被否/被质疑的方法论维度 key；
     - ``source_ref``：该维度在方法论里的出处（便于管理员评审时直接翻原文）；
-    - ``suggestion``：修订建议（取最近一次反馈理由）；
-    - ``evidence_count``：**证据计数** —— 该维度被否过几次（这条候选的全部价值）；
+    - ``suggestion``：**系统派生**的修订建议（维度标识 + 维度名 + 被否次数）——
+      **零用户输入**（裁决 P）：本表不套 data_scope，猎头的审核备注放进来即跨用户泄露；
+      猎头原话只留在 ``coach_feedback.reason``（案件维度、受 scope）；
+    - ``evidence_count``：**证据计数** —— 该维度被否过的**不同漏洞**数
+      （按 ``target_id`` 去重，同一漏洞的多次不采纳只计 1；这条候选的全部价值）；
     - ``status``：0 待审 / 1 已采纳 / 2 已驳回。**AI 只能写 0**（G9）。
     """
 
@@ -50,6 +53,6 @@ class CoachRubricCandidateModel(ModelMixin, UserMixin):
     scene: Mapped[str] = mapped_column(String(32), nullable=False, index=True, comment="场景(resume|call)")
     dimension_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True, comment="方法论维度key")
     source_ref: Mapped[str] = mapped_column(String(512), default="", nullable=False, comment="方法论出处")
-    suggestion: Mapped[str] = mapped_column(Text, default="", nullable=False, comment="修订建议")
-    evidence_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="证据计数(被否次数)")
+    suggestion: Mapped[str] = mapped_column(Text, default="", nullable=False, comment="系统派生的修订建议(零用户输入)")
+    evidence_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="证据计数(被否过的不同漏洞数)")
     status: Mapped[int] = mapped_column(Integer, default=0, nullable=False, index=True, comment="状态(0待审 1已采纳 2已驳回)")

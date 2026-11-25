@@ -93,10 +93,12 @@ class DiagnosisService:
     async def diagnose(self, case_id: int, resume_id: int) -> DiagnosisOutSchema:
         """生成简历诊断报告。
 
-        **幂等**：同 ``case_id`` + 同 ``rubric_version`` 已有报告时直接返回，
-        不重复调用模型（版本变了就该重判）。
+        **幂等**：同一**份简历**（``case_id`` + ``resume_id``）+ 同一 ``rubric_version``
+        已有报告时直接返回，不重复调用模型（版本变了就该重判）。
+        幂等键**必须含 ``resume_id``**（裁决 O）：猎头的常态是「一个案件（岗位）多个候选人简历」，
+        幂等键若只到案件级 → 诊断候选人 B 会**静默**拿到候选人 A 的报告（连 LLM 都不再调）。
         幂等查询也必须走 scoped CRUD —— 否则会命中别人的报告，
-        既泄露数据，又让「同案件同版本不新建」这条语义跨用户串味。
+        既泄露数据，又让「同一份简历同一版本不新建」这条语义跨用户串味。
 
         参数:
         - case_id (int): 案件 ID。
@@ -120,7 +122,11 @@ class DiagnosisService:
 
         rubric = await self._current_rubric()
 
-        existing = await (await self.scoped_report_crud()).get(case_id=case_id, rubric_version=rubric.version)
+        existing = await (await self.scoped_report_crud()).get(
+            case_id=case_id,
+            resume_id=resume_id,
+            rubric_version=rubric.version,
+        )
         if existing:
             return await self.report_detail(existing.id)
 
@@ -211,9 +217,16 @@ class DiagnosisService:
     def _overall_score(self, findings: list[Finding], rubric: RubricSnapshot) -> float:
         """按**方法论权重**推导整体得分（0-100）。
 
-        公式：``100 * (1 - Σ_维度 权重_维度 * 该维度最严重漏洞的严重度 / 3)``。
+        公式：``100 * (1 - Σ_维度 相对权重_维度 * 该维度最严重漏洞的严重度 / 3)``。
         权重与维度**全部来自方法论** —— 得分口径不是 AI 自己定的；
         某维度没有漏洞 → 该维度不扣分。
+
+        **权重和 ≠ 1.0 时按权重和归一化**（M-5 的处置：归一化，**不抛错**）：
+        - 归一化让「权重和 ≠ 1.0」从「被 ``max(0.0, ...)`` 钳位**静默掩盖**」
+          变成「显式的**相对权重**语义」；
+        - 真实方法论的权重和是 1.0 → 归一化在正常路径下**不改变结果**；
+        - 归一化后扣分比例天然落在 ``[0, 1]`` → 得分恒在 ``[0, 100]``，
+          末尾的钳位只是**防御性**兜底（不再掩盖任何异常）。
 
         参数:
         - findings (list[Finding]): 漏洞清单。
@@ -225,7 +238,11 @@ class DiagnosisService:
         worst: dict[str, int] = {}
         for finding in findings:
             worst[finding.dimension_key] = max(worst.get(finding.dimension_key, 0), finding.severity)
-        penalty = sum(d.weight * (worst.get(d.key, 0) / 3) for d in rubric.dimensions)
+        weight_sum = sum(d.weight for d in rubric.dimensions)
+        if weight_sum <= 0:
+            # 权重全为 0 的方法论无法定义得分 —— 退回满分（不抛错：得分不是接口正确性的关键路径）
+            return 100.0
+        penalty = sum((d.weight / weight_sum) * (worst.get(d.key, 0) / 3) for d in rubric.dimensions)
         return round(max(0.0, min(100.0, 100.0 * (1.0 - penalty))), 2)
 
     # ============================================================
@@ -265,9 +282,10 @@ class DiagnosisService:
     ) -> FindingOutSchema:
         """逐条审核：写入审核状态，「不采纳」归因到方法论维度并生成修订候选。
 
-        **审核即反馈**：状态发生变化时落一条 ``coach_feedback``（反馈不丢失），
-        不采纳的反馈累计到「方法论修订候选」上 —— 只提候选，绝不自动改 rubric（G9）。
-        状态未变化时不重复落反馈（避免重复提交把证据计数刷上去）。
+        **审核即反馈**：审核状态**与审核备注均未变化**时才不重复落反馈行；
+        **仅修改备注会再落一条反馈**（事件留痕），但候选的证据计数按 ``target_id`` 去重 ——
+        同一漏洞**只计一份证据**（裁决 Q）。
+        不采纳的反馈归因到「方法论修订候选」上 —— 只提候选，绝不自动改 rubric（G9）。
 
         参数:
         - finding_id (int): 漏洞记录 ID。

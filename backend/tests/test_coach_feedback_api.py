@@ -43,6 +43,7 @@ from app.config.setting import settings
 from app.modules.system.menu.model import MenuModel
 from app.modules.system.role.model import RoleMenusModel, RoleModel
 from app.modules.system.user.model import UserModel, UserRolesModel
+from app.plugin.module_coach.case.model import CoachCaseModel
 from app.plugin.module_coach.diagnosis.model import CoachDiagnosisReportModel
 from app.plugin.module_coach.feedback.model import CoachFeedbackModel, CoachRubricCandidateModel
 from app.plugin.module_coach.resume.schema import ResumeStructure
@@ -75,6 +76,9 @@ CONSULTANT_EXTRA_PERMISSIONS: tuple[str, ...] = (
 CONSULTANT_PASSWORD = "Coach123456"
 
 DEFAULT_DIMENSION_KEY = "impact_quantification"
+
+# 另一个**未被任何用例使用过**的方法论维度：用它来断言「采纳不得归因 → 不得凭空造候选」
+OTHER_DIMENSION_KEY = "job_alignment"
 
 # 假模型名：用来验证「报告记录的是实际使用的模型」（模型名来自配置，代码不写死）
 TEST_MODEL_NAME = "coach-test-model"
@@ -272,6 +276,30 @@ async def _candidate_evidence_count(dimension_key: str) -> int:
     """
     rows = await _snapshot_candidates_for_dimension(dimension_key)
     return rows[0][2] if rows else 0
+
+
+async def _user_id_by_username(username: str) -> int:
+    """按用户名取用户 ID。"""
+    async with _db() as db:
+        row = (await db.execute(select(UserModel.id).where(UserModel.username == username))).scalars().first()
+        assert row is not None, f"用户不存在：{username}"
+        return int(row)
+
+
+async def _transfer_case(case_id: int, owner_id: int) -> None:
+    """把案件的**归属顾问**转交给指定用户（``created_id`` 保持不变）。
+
+    为什么直接改库：本骨架**没有案件转交接口**（``CaseUpdateSchema`` 不含 ``owner_id``），
+    而「scoped CRUD 与裸 CRUD 的差异」**只在转交场景下可观测**：
+    底座条件是「创建人维度」，转交后新归属顾问**不是**创建人 ——
+    裸 CRUD 会把ta挡在自己的案子外面，scoped CRUD 则按「归属人」放行。
+    """
+    async with _db() as db:
+        row = await db.get(CoachCaseModel, case_id)
+        assert row is not None, f"案件不存在：{case_id}"
+        row.owner_id = owner_id
+        row.updated_id = owner_id
+        await db.commit()
 
 
 def _assert_no_substring_of(body: str, marker: str, min_len: int = 6) -> None:
@@ -918,12 +946,12 @@ def test_candidate_list_carries_no_user_free_text(test_client, auth_headers, mon
     assert DEFAULT_DIMENSION_KEY in candidate["suggestion"], "候选文案必须带方法论维度标识"
     assert str(candidate["evidence_count"]) in candidate["suggestion"], "候选文案必须随证据计数变化"
 
-    # 文案必须**随计数变化**：再否一次（同维度、不同漏洞）→ 计数 +1 → 文案随之变化
+    # 文案必须**随计数变化**：再否一次（同维度、不同漏洞 → 走 UPDATE 分支）→ 计数 +1 → 文案随之变化
     first_suggestion = candidate["suggestion"]
     _, finding_a2 = _consultant_own_case(test_client, alice, "A 的第二个案件")
     again = test_client.patch(
         f"/coach/diagnosis/finding/{finding_a2}",
-        json={"adopt_state": 2, "adopt_note": "第二条理由"},
+        json={"adopt_state": 2, "adopt_note": SECRET_MARKER},
         headers=alice,
     )
     assert again.status_code == 200, again.text
@@ -944,7 +972,7 @@ def test_feedback_list_returns_own_feedback_and_hides_others(test_client, auth_h
     _install_fake_llm(monkeypatch)
     _ensure_rubric_published(test_client, auth_headers)
 
-    username_a, password_a = asyncio_run(_make_consultant("alice", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    username_a, password_a = asyncio_run(_make_consultant("alice2", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
     alice = _login(test_client, username_a, password_a)
     case_a, finding_a = _consultant_own_case(test_client, alice, "A 的案件")
 
@@ -955,7 +983,7 @@ def test_feedback_list_returns_own_feedback_and_hides_others(test_client, auth_h
     )
     assert rejected.status_code == 200, rejected.text
 
-    username_b, password_b = asyncio_run(_make_consultant("bob", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    username_b, password_b = asyncio_run(_make_consultant("bob2", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
     bob = _login(test_client, username_b, password_b)
 
     # A 看得到自己那条反馈，且原话原样返回（证据不丢）
@@ -1072,14 +1100,32 @@ def test_patch_and_post_double_channel_counts_one_evidence(test_client, auth_hea
 
 
 def test_adoption_does_not_count_evidence(test_client, auth_headers, monkeypatch) -> None:
-    """「采纳」不归因：落一条 ``decision=1`` 的反馈，但候选计数**不变**。"""
-    _install_fake_llm(monkeypatch)
+    """「采纳」不归因：落一条 ``decision=1`` 的反馈，但**既不计数、也不造候选**。
+
+    用一个**未被任何用例用过**的维度来断言「没有候选行」——
+    否则在共享集成库里无法区分「没造候选」与「更新了别人的候选」。
+    """
+    from app.plugin.module_coach.diagnosis.schema import Finding
+
+    _install_fake_llm(
+        monkeypatch,
+        findings=[
+            Finding(
+                dimension_key=OTHER_DIMENSION_KEY,
+                severity=2,
+                evidence="evidence",
+                suggestion="s",
+                source_ref="占位：待补方法论出处（猎头本人的方法论手册章节）",
+            )
+        ],
+    )
     _ensure_rubric_published(test_client, auth_headers)
     case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "采纳不归因")
     report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
     finding_id = report["findings"][0]["id"]
+    assert report["findings"][0]["dimension_key"] == OTHER_DIMENSION_KEY
 
-    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    assert asyncio_run(_snapshot_candidates_for_dimension(OTHER_DIMENSION_KEY)) == [], "本用例前提：该维度尚无候选"
     resp = test_client.patch(
         f"/coach/diagnosis/finding/{finding_id}",
         json={"adopt_state": 1, "adopt_note": "这条判断准确"},
@@ -1090,12 +1136,89 @@ def test_adoption_does_not_count_evidence(test_client, auth_headers, monkeypatch
     feedbacks = asyncio_run(_snapshot_feedbacks(finding_id))
     assert len(feedbacks) == 1, "采纳也要留痕"
     assert feedbacks[0][1] == 1, "采纳的反馈决策是 1"
-    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before, "采纳不得计入证据计数"
+    assert asyncio_run(_snapshot_candidates_for_dimension(OTHER_DIMENSION_KEY)) == [], "采纳不得归因 → 不得凭空造出候选"
 
 
 # ============================================================
 # 修复轮 1：契约守护用例（F-4）
 # ============================================================
+
+
+def test_concurrent_rejections_do_not_lose_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """两个**并发**「不采纳」（不同漏洞）→ 证据计数不丢（各 +1）。
+
+    真并发在**服务层**构造（任务书 §4 的建议口径）：两个**独立**的数据库会话
+    （各自一个 NullPool 引擎 → 不受应用连接池限制）用 ``asyncio.gather`` 并发执行。
+
+    **为什么不用 HTTP 层并发**：测试环境的应用连接池只有 2 个连接
+    （``POOL_SIZE=1`` + ``MAX_OVERFLOW=1``），而每个请求还要**额外**占用 1 个连接
+    写后台操作日志（``OperationLogRoute``）→ 两个并发请求会被**连接池串行化**
+    （实测等待 30s 触发 pool_timeout）→ 测出来的其实是「串行」，**没有区分力**。
+
+    前置条件（刻意）：先用**串行**的一次不采纳把候选行造出来 ——
+    「行还不存在时并发创建」锁不住不存在的行（H-3 残余风险，本轮不修），
+    那样会产生两条候选行、计数分到两条上，测的是另一个问题。
+    """
+    from app.core.base_schema import AuthSchema, CoreUserSchema
+    from app.plugin.module_coach.diagnosis.schema import Finding
+    from app.plugin.module_coach.feedback.schema import DECISION_REJECTED, FEEDBACK_TARGET_DIAGNOSIS
+    from app.plugin.module_coach.feedback.service import FeedbackService
+
+    _install_fake_llm(
+        monkeypatch,
+        findings=[
+            Finding(
+                dimension_key=DEFAULT_DIMENSION_KEY,
+                severity=2,
+                evidence=f"evidence {index}",
+                suggestion="s",
+                source_ref="占位：待补方法论出处（猎头本人的方法论手册章节）",
+            )
+            for index in range(3)
+        ],
+    )
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "并发归因")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_ids = [int(finding["id"]) for finding in report["findings"]]
+    assert len(finding_ids) == 3, "本用例前提：一条报告里有 3 条同维度漏洞"
+
+    # 串行一次 → 造出候选行（后续并发走 UPDATE 分支）
+    first = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_ids[0]}",
+        json={"adopt_state": 2, "adopt_note": "串行那一次"},
+        headers=auth_headers,
+    )
+    assert first.status_code == 200, first.text
+
+    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    assert before >= 1, "本用例前提：串行那一次已经计了 1 份证据"
+
+    # 服务层用的是超管认证（不受 data_scope 约束）——这里只测并发下的计数，不测权限
+    auth = AuthSchema(user=CoreUserSchema(id=1, username="admin", is_superuser=True))
+
+    async def _reject(finding_id: int, note: str) -> None:
+        """在**独立**的数据库会话里否掉一条漏洞（并提交事务）。"""
+        async with _db() as db:
+            await FeedbackService(auth, db).record(
+                target_type=FEEDBACK_TARGET_DIAGNOSIS,
+                target_id=finding_id,
+                decision=DECISION_REJECTED,
+                reason=note,
+            )
+            await db.commit()
+
+    async def _reject_both() -> None:
+        await asyncio.gather(
+            _reject(finding_ids[1], "并发一"),
+            _reject(finding_ids[2], "并发二"),
+        )
+
+    asyncio_run(_reject_both())
+
+    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before + 2, (
+        "两个并发的不采纳各计一份证据，一条都不许丢"
+    )
 
 
 def test_cross_user_cannot_run_diagnosis_on_other_case(test_client, auth_headers, monkeypatch) -> None:
@@ -1195,6 +1318,38 @@ def test_other_consultant_diagnose_creates_own_report(test_client, auth_headers,
     # B 也读不到 A 的报告
     detail = test_client.get(f"/coach/diagnosis/detail/{report_a['id']}", headers=other)
     assert detail.status_code == 400, detail.text
+
+
+def test_transferred_case_owner_can_reuse_report(test_client, auth_headers, monkeypatch) -> None:
+    """案件**转交**后：归属顾问能看到该案件下的简历与报告（幂等命中，不新建报告）。
+
+    这是「可见性经案件维度推导」（裁决 K-0 / K-2）唯一**可观测**的场景：
+    转交后新归属顾问**不是创建人** —— 底座条件（创建人维度）看不见ta，
+    只有「归属人」口径才看得见。因此：
+    - 简历读取若改用**裸 CRUD** → 读不到 → 400（用例挂掉）；
+    - 幂等查询若改用**裸 CRUD** → 读不到别人的报告 → 会**新建第二份**（用例挂掉）。
+
+    ⚠️ 本用例直接改库做转交：本骨架**没有案件转交接口**（``CaseUpdateSchema`` 不含 ``owner_id``）。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+
+    # A 建案件 + 传简历 + 跑诊断（报告由 A 创建）
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "转交案件")
+    report_a = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+
+    # B 是另一个顾问（仅本人数据范围）
+    username_b, password_b = asyncio_run(_make_consultant("transfer", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    bob = _login(test_client, username_b, password_b)
+    bob_id = asyncio_run(_user_id_by_username(username_b))
+
+    # 案件转交给 B（created_id 仍归 A）
+    asyncio_run(_transfer_case(case_id, owner_id=bob_id))
+
+    # B 用自己的 token 跑诊断：简历可见（案件归属 B）→ 命中 A 的报告（幂等）→ 不新建
+    report_b = _run_diagnosis(test_client, bob, case_id, resume_id)
+    assert report_b["id"] == report_a["id"], "案件转交后，归属顾问必须命中已有报告（不得新建第二份）"
+    assert report_b["findings"], "转交后归属顾问必须能看到漏洞清单"
 
 
 def test_candidate_status_stays_pending_when_candidate_already_exists(test_client, auth_headers, monkeypatch) -> None:

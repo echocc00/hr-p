@@ -5,6 +5,12 @@
 
 提示词里同时给出：维度 key、名称、权重、**方法论出处**与各档位标准 ——
 模型只需要在**给定维度**里做「多严重」的判断，判断依据由方法论提供。
+
+**必须显式声明 ``severity`` 的方向（裁决 R）**：rubric 的档位写作 ``level N``
+（N 越大越**符合标准**），而漏洞的 ``severity`` 是**越大越严重** —— 两者方向相反。
+而 ``LLMClient.chat_json`` 只发 ``response_format={"type":"json_object"}``，
+**pydantic 的字段描述到不了模型** → 方向只能靠提示词字符串声明，
+否则模型会把 level 的档位直觉套到 severity 上 → 严重度系统性反转 → 得分反向。
 """
 
 from __future__ import annotations
@@ -39,7 +45,8 @@ def build_diagnosis_prompt(rubric: RubricSnapshot, resume: ResumeStructure, raw_
         "1. 只能使用给定维度，不得自创维度；\n"
         "2. 每条结论必须给出简历中的证据原文（evidence）；\n"
         "3. 每条结论的 source_ref 必须原样取自该维度的『方法论出处』；\n"
-        "4. severity 取 1-3；\n"
+        "4. severity 表示问题的严重程度，数值越大问题越严重（1 轻微 / 2 一般 / 3 严重）；\n"
+        "   注意它与评判标准的 level 方向相反（level 越大表示越符合标准）；\n"
         "5. 只输出 JSON，不要解释。\n\n"
         f"评判维度（方法论版本 v{rubric.version}）：\n{dims}\n\n"
         f"结构化简历：\n{resume.model_dump_json(indent=2)}\n\n"
