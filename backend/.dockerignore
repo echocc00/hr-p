@@ -22,5 +22,7 @@ logs/
 *.sqlite3
 
 # 本地数据与上传
-data/
+# 注意：不要排除 data/ —— 底座的 backend/data/ip2region/ 是 IP 归属地离线库
+# （代码资产，上游 git 跟踪），排除后容器内 IP 地域会永久降级为「未知」。
+# 运行期上传走 static/upload/ 与命名卷，已单独排除。
 static/upload/

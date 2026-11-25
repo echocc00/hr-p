@@ -86,8 +86,15 @@ services:
     image: hrp-backend:0.0.1-scaffold
     container_name: hrp-backend
     restart: unless-stopped
-    # env_file 提供密钥、项目级配置（底座 setting.py 读取的变量名）
-    env_file: [.env.development]
+    # 应用环境变量的来源。用长语法 + 插值路径，好处是生产可以把文件放在仓库外：
+    #   APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env ... up -d
+    # 优先级（决定容器里最终拿到什么值）：
+    #   environment: > env_file: > 镜像自带 ENV
+    #   --env-file / 进程环境变量 **只参与 ${} 插值**，不会注入容器。
+    # 因此生产必须让 --env-file 与 APP_ENV_FILE 指向同一个文件（见迁移手册 §3.0.1）。
+    env_file:
+      - path: ${APP_ENV_FILE:-.env.development}
+        required: true
     environment:
       TZ: Asia/Shanghai
       ENVIRONMENT: ${ENVIRONMENT:-dev}
@@ -105,8 +112,12 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_DB_NAME: "1"
+      # 密钥走插值源：插值源缺失时 compose 直接报错退出（: ? 断言），
+      # 而不是静默沿用 env_file 里的旧密钥（这正是生产最危险的静默失败）
+      SECRET_KEY: "${SECRET_KEY:?错误: 请在 env 文件中设置 SECRET_KEY（openssl rand -hex 32）}"
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
       # G6：上传目录走卷挂载，容器内路径固定，不写死宿主机路径
-      UPLOAD_FILE_PATH: /app/data/upload
+      UPLOAD_FILE_PATH: /app/data/uploads
     ports:
       - "${HTTP_PORT:-8001}:8001"
     depends_on:
@@ -117,8 +128,11 @@ services:
     volumes:
       # 方法论资产（rubric/*.yaml）：只读挂载，不烘进镜像，便于热更与版本化
       - ../rubric:/app/rubric:ro
-      # 文件存储走命名卷，容器内路径固定为 /app/data
-      - hrp-uploads:/app/data
+      # 文件存储走命名卷，容器内路径固定为 /app/data/uploads。
+      # 注意：挂在 /app/data/uploads 而不是 /app/data 本身 ——
+      # 命名卷会**遮住**镜像内的同名目录，挂 /app/data 会把镜像里的
+      # /app/data/ip2region（IP 归属地离线库）一起遮没，导致 IP 地域永久降级。
+      - hrp-uploads:/app/data/uploads
       # 底座内置本地存储源（种子数据 host=static/upload）同样落在这张卷里
       - hrp-uploads:/app/static/upload
     healthcheck:

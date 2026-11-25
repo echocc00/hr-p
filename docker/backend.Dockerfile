@@ -39,10 +39,12 @@ RUN pip install --no-cache-dir \
 COPY . /app/
 
 # 以非 root 用户运行；
-# /app/data 与 /app/static/upload 是卷挂载点，预先建好并授权，
+# /app/data/uploads 与 /app/static/upload 是卷挂载点，预先建好并授权，
 # 命名卷首次挂载时会继承镜像内的属主（非 root 也能写）。
+# 注意：/app/data 下还有底座的 IP 归属地离线库（/app/data/ip2region），
+# 属于代码资产，**不要**把卷挂在 /app/data 本身，否则会把它遮掉。
 RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
- && mkdir -p /app/logs /app/static/upload /app/data/upload \
+ && mkdir -p /app/logs /app/static/upload /app/data/uploads \
  && chown -R app:app /app
 USER app
 

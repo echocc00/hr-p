@@ -14,7 +14,7 @@
 | compose 文件 | `docker/docker-compose.dev.yaml` | 同文件（或复制一份 prod 版） | 否 |
 | 镜像 tag | `postgres:16-alpine` / `redis:7-alpine` / `python:3.12-slim` / `node:22-alpine` / `nginx:1.27-alpine` | 同 tag | 否（G5 不允许改成 `latest`） |
 | 数据库类型 | PostgreSQL 16 | PostgreSQL 16 | 否 |
-| 容器内路径 | `/app`、`/app/data`、`/app/rubric` | 同 | 否（G2） |
+| 容器内路径 | `/app`、`/app/data/uploads`、`/app/rubric` | 同 | 否（G2） |
 | 数据库地址 | `postgres:5432`（compose 服务名） | 同（服务名在容器网络内不变） | 否 |
 | 宿主机端口 | `8001` / `9527` | 同（生产建议只绑 `127.0.0.1`，前置 nginx） | 建议改 |
 | 密钥 | `docker/.env.development` | 生产 `.env`（**另生成**） | **必须改** |
@@ -97,11 +97,58 @@ ports:
 
 ## 3. 环境变量：生产必须改的项
 
-生产环境文件建议放 `/etc/hr-p/.env`（**不在代码目录里**），并显式指定：
+生产环境文件建议放 `/etc/hr-p/.env`（**不在代码目录里**）。
+
+### 3.0 两个机制的区别（先看这个，否则 §4 的命令一定跑不通）
+
+本项目的 compose 同时用了两种「把变量喂给 compose」的方式，它们**不是一回事**：
+
+| 机制 | 作用 | 本项目用在哪 |
+|---|---|---|
+| `--env-file <文件>` / 进程环境变量 | **只参与 `${}` 插值**：把文件里的值填进 compose 文件里的 `${VAR}` | `POSTGRES_*`、`SECRET_KEY`、`DATABASE_*` 等 |
+| `env_file:`（服务级） | 把文件里的**每一行变成容器里的环境变量** | 应用配置（`TITLE` / `LITELLM_*` / `RUBRIC_DIR` / `PROD_CORS_ORIGINS` 等） |
+
+**容器里最终生效的优先级（高 → 低）**：
+
+```
+environment:  >  env_file:  >  镜像自带的 ENV
+```
+
+`--env-file` 不在这条链上 —— 它**不会**把变量注入容器，只影响插值结果。
+
+### 3.0.1 因此：两个机制必须指向同一个文件
+
+compose 里 `env_file` 的路径是可配置的：
+
+```yaml
+env_file:
+  - path: ${APP_ENV_FILE:-.env.development}
+    required: true
+```
+
+- 本地开发：`APP_ENV_FILE` 不设 → 默认用 `docker/.env.development`；
+  同时 `scripts/setup-local.sh` 会建 `docker/.env -> .env.development` 软链，
+  compose 默认用 `docker/.env` 做插值 —— **两者本来就是同一个文件**，天然一致。
+- 生产：必须**同时**指定两个：
 
 ```bash
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env \
+  -f docker/docker-compose.dev.yaml up -d
 ```
+
+> ⚠️ **只给 `--env-file` 不给 `APP_ENV_FILE` 会出事**：
+> 此时 `env_file` 仍指向仓库内的 `.env.development`，
+> 容器会拿到**开发机的 `TITLE` / `LITELLM_*` / `RUBRIC_DIR` 等应用配置**。
+> 密钥类变量因为在 `environment:` 里（来自插值源）不会出错，
+> 但 LLM 网关配置会静默取到开发机的空值。
+>
+> ⚠️ **反向也不对**：为了绕过「env file not found」而把
+> `docker/.env.example` 复制成 `docker/.env.development` 填上开发机密钥，
+> 再用 `--env-file` 传生产文件 —— 这种「两个文件」的做法会让容器混用两套配置。
+> **正确做法只有一条：两个机制指向同一个文件。**
+>
+> 兜底：`SECRET_KEY` 在 `environment:` 里用了 `${SECRET_KEY:?...}` 断言，
+> 插值源里没有密钥时 compose **直接报错退出**，不会静默用底座内置的默认密钥。
 
 ### 3.1 必须改的项
 
@@ -109,12 +156,13 @@ docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d
 |---|---|---|
 | `SECRET_KEY` | JWT 签名密钥，**绝不能沿用开发机那份** | `openssl rand -hex 32` |
 | `DATA_ENCRYPTION_KEY` | 落库敏感数据（存储源口令等）的加密主密钥 | `openssl rand -hex 32` |
-| `POSTGRES_PASSWORD` / `DATABASE_PASSWORD` | 数据库口令，两处必须一致 | 随机串 |
+| `POSTGRES_PASSWORD` / `DATABASE_PASSWORD` | 数据库口令，两处必须一致（同一份文件里改） | 随机串 |
 | `PROD_CORS_ORIGINS` | 生产跨域白名单，逗号分隔。**留空 = 拒绝全部跨域**（同源部署不受影响） | `https://admin.你的域名.com` |
 | `ALLOW_LOCALHOST_HOSTS` | 生产建议 `false`（收敛 Host 头校验范围） | `false` |
 | `ENVIRONMENT` | 生产用 `prod` | `prod` |
 | `DEBUG` | 生产必须 `false` | `false` |
 | `LOGGER_LEVEL` | 生产建议 `INFO` | `INFO` |
+| `TITLE` | 文档标题，不改会显示底座默认的 `🎉 FastapiAdmin 🎉` | `猎头 AI 辅导工作台` |
 | `RUBRIC_DIR` | 方法论目录的容器内路径，卷挂载点 | `/app/rubric` |
 | `LITELLM_BASE_URL` / `LLM_MODEL` | LLM 网关地址与模型名 | 按你的网关填 |
 
@@ -130,16 +178,26 @@ docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d
 
 ### 3.3 生产环境的 env_file 拆分建议
 
-开发栈为了简单，用同一份 `.env.development` 给所有服务（`env_file: [.env.development]`），
-因此数据库容器里也会带 `SECRET_KEY`。**生产不要这样**：
+开发栈为了简单，让 `backend` 服务用 `env_file` 读整份应用配置。
+**生产建议拆成两份**（本仓库尚未提供这两个文件，部署时按需自建）：
 
 - 基础设施（`postgres` / `redis`）用 `env_file: [.env.infrastructure]`，
   只含 `POSTGRES_*` / `REDIS_*`；
 - 应用（`backend` / `frontend`）用 `env_file: [.env.app]`，含 `SECRET_KEY` 等。
 
+拆分后，`--env-file` 仍指向包含 `POSTGRES_*` 与 `SECRET_KEY` 的那份插值文件，
+`APP_ENV_FILE` 指向应用那份 —— 此时两者内容不同是**有意为之**，
+但 §3.0.1 的「同一文件」原则只适用于**未拆分**的默认形态。
+拆分时请自行确认密钥类变量仍然只来自生产文件。
+
+
 ---
 
 ## 4. 启动步骤（顺序）
+
+> 下文每条命令都带两个环境变量参数，是为了满足 §3.0.1 的「同一个文件」原则：
+> `APP_ENV_FILE=` 决定 `env_file:` 读哪个文件，`--env-file` 决定 `${}` 插值取哪个文件。
+> 嫌长可以先 `export APP_ENV_FILE=/etc/hr-p/.env`，再把 `--env-file /etc/hr-p/.env` 也写全。
 
 ```bash
 cd /opt/hr-p
@@ -148,21 +206,25 @@ cd /opt/hr-p
 sudo mkdir -p /etc/hr-p
 sudo cp docker/.env.development.example /etc/hr-p/.env
 sudo chmod 600 /etc/hr-p/.env
-sudo vi /etc/hr-p/.env       # 按 §3.1 改
+sudo vi /etc/hr-p/.env       # 按 §3.1 改（含 SECRET_KEY）
+
+# 0.1) 确认变量名没写错、密钥已就位（compose 会做断言，缺 SECRET_KEY 直接报错）
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env \
+  -f docker/docker-compose.dev.yaml config > /dev/null && echo "env OK"
 
 # 1) 先单独起数据库与 Redis，确认健康（compose 的 depends_on 会等 healthy）
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d postgres redis
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml ps
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d postgres redis
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml ps
 # 期望 postgres / redis 都是 healthy
 
 # 2) 起后端（首次会自动建表 + 灌种子数据；表结构由模型 create_tables 引导）
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d backend
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml logs -f backend
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d backend
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml logs -f backend
 # 期望看到：postgres 连接初始化完成 / Redis 连接初始化完成 / 定时任务调度器已启动
 
 # 3) 起前端（构建镜像较慢，第一次约 3-8 分钟）
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d frontend
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml ps
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d frontend
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml ps
 # 期望 4 个服务全部 Up (healthy)
 
 # 4) 冒烟验证
@@ -353,6 +415,9 @@ After=docker.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/hr-p
+# 注意：systemd 的 ExecStart 不支持「VAR=value 命令」这种前缀写法，
+# 环境变量要用 Environment= 单独声明（见 §3.0.1）
+Environment=APP_ENV_FILE=/etc/hr-p/.env
 ExecStart=/usr/bin/docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d
 ExecStop=/usr/bin/docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml down
 TimeoutStartSec=0
@@ -378,8 +443,8 @@ sudo systemctl enable --now hrp
 cd /opt/hr-p
 git log --oneline -5
 git checkout <上一个稳定 tag>       # 例如 v0.0.1-scaffold
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d --build
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml ps
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d --build
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml ps
 ```
 
 > 回滚 tag 时**不要动数据卷**（`hrp-pgdata` / `hrp-uploads`），
@@ -390,25 +455,25 @@ docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml ps
 数据库不自动回滚。有备份时：
 
 ```bash
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml stop backend
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml stop backend
 docker exec hrp-postgres dropdb -U hrp --if-exists hrp
 docker exec hrp-postgres createdb -U hrp hrp
 docker cp ./backup/hrp-20261125-0317.dump hrp-postgres:/tmp/hrp.dump
 docker exec hrp-postgres pg_restore -U hrp -d hrp --clean --if-exists --no-owner /tmp/hrp.dump
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d backend
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml up -d backend
 ```
 
 ### 8.3 紧急止血
 
 ```bash
 # 只停后端，前端继续可用（减少影响面）
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml stop backend
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml stop backend
 
 # 全停但保留数据
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml down
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml down
 
 # 全停并清空数据卷（**不可逆**，仅限确定要重来的场景）
-docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml down -v
+APP_ENV_FILE=/etc/hr-p/.env docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml down -v
 ```
 
 ### 8.4 回滚判据
@@ -428,7 +493,16 @@ docker compose --env-file /etc/hr-p/.env -f docker/docker-compose.dev.yaml down 
 - [ ] `curl /api/v1/monitor/health/check` 返回 `db_status=1` 且 `redis_status=1`
 - [ ] `curl http://127.0.0.1:9527/` 返回 200，页面能正常登录
 - [ ] `SECRET_KEY` / `DATA_ENCRYPTION_KEY` 与开发机**不同**，且已备份
+- [ ] 容器里的密钥确实来自生产文件（**防「只给 `--env-file` 忘了 `APP_ENV_FILE`」**）：
+      ```bash
+      docker exec hrp-backend printenv SECRET_KEY | head -c 8   # 与 /etc/hr-p/.env 里的前缀一致
+      docker exec hrp-backend printenv TITLE                   # 应为「猎头 AI 辅导工作台」而非底座默认值
+      ```
 - [ ] `PROD_CORS_ORIGINS` 已填生产域名，`ALLOW_LOCALHOST_HOSTS=false`
 - [ ] `pg_dump` 备份跑通，且**在另一台机器上 `pg_restore` 验证过**
 - [ ] 种子账号默认口令已修改
 - [ ] `/app/rubric` 挂载的是生产方法论目录，且容器内可读
+- [ ] IP 归属地离线库在镜像里（缺失只会静默降级为「未知」，不报错）：
+      ```bash
+      docker exec hrp-backend ls -l /app/data/ip2region/ip2region_v4.xdb
+      ```

@@ -1,3 +1,10 @@
+# ============================================================================
+# hr-p .gitignore
+#
+# 规则顺序有意义：git 采用「最后一条匹配生效」，所以所有 `!` 例外必须放在
+# 被它们推翻的忽略规则**之后**（统一放在文末「例外」区）。
+# ============================================================================
+
 # ---- Python ----
 __pycache__/
 *.py[cod]
@@ -25,15 +32,6 @@ build/
 *.pem
 *.key
 secrets/
-
-# 例外：以下文件不含密钥，允许入库（模板与前端公开配置）
-# docker/.env.development 与 backend/env/.env.dev 是真实文件（含密钥），仍被上面的规则排除
-!docker/.env.development.example
-!backend/env/.env.dev.example
-# 前端 Vite 配置：只有 VITE_* 公开变量，构建后会打进浏览器产物，本就没有密钥
-!frontend/web/.env
-!frontend/web/.env.development
-!frontend/web/.env.production
 
 # ---- 业务敏感数据（简历、录音、转写）----
 # 这些是个人敏感信息，一律不入库；评测样本请用脱敏后的人工标注文件
@@ -73,3 +71,33 @@ tmp/
 .temp/
 .coverage.*
 htmlcov/
+
+
+# ============================================================================
+# 例外（必须放在最后：git 最后一条匹配生效）
+# ============================================================================
+
+# ---- 环境变量模板与前端公开配置（不含密钥）----
+# docker/.env.development 与 backend/env/.env.dev 是真实文件（含密钥），仍被上面的规则排除
+!docker/.env.development.example
+!backend/env/.env.dev.example
+# 前端 Vite 配置：只有 VITE_* 公开变量，构建后会打进浏览器产物，本就没有密钥
+!frontend/web/.env
+!frontend/web/.env.development
+!frontend/web/.env.production
+# 前端 Vite 参考模板（底座自带，后续开发要看）
+!frontend/web/.env.development.example
+!frontend/web/.env.production.example
+
+# ---- 底座的**源码目录**不能被「产物规则」误伤 ----
+# frontend/web/build/ 是 vite 插件源码目录（vite.config.ts 引用 ./build/vitePluginStart），
+# 不是构建产物；漏掉它新克隆的仓库就起不来（vite 报 Could not resolve）。
+!frontend/web/build/
+# backend/data/ip2region/ 是 IP 归属地离线库（代码资产，11MB），
+# 漏掉它所有部署的 IP 地域会永久降级为「未知」。
+!backend/data/
+!backend/data/ip2region/
+!backend/data/ip2region/ip2region_v4.xdb
+# 底座 compose 参考目录里的数据目录占位文件（上游 git 跟踪）
+!docker/fastapiadmin/mysql/data/
+!docker/fastapiadmin/redis/data/
