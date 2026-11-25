@@ -125,7 +125,6 @@ class DiagnosisService:
         existing = await (await self.scoped_report_crud()).get(
             case_id=case_id,
             resume_id=resume_id,
-            rubric_version=rubric.version,
         )
         if existing:
             return await self.report_detail(existing.id)

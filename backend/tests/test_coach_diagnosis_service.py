@@ -20,6 +20,13 @@
 6. **``_overall_score`` 的口径**：无漏洞 100.0；只扣有漏洞的维度；得分恒在 [0, 100]；
    权重和 ≠ 1.0 时按权重和**归一化**（M-5 的处置选择）。
 7. **``_align_to_rubric`` 的出处单一事实源**：模型回写的 ``source_ref`` 必须被方法论原值覆盖。
+
+**修复轮 2 补的守护**（Task 5 独立复审：M20 那段 ``weight_sum <= 0`` 兜底**不可达**，
+写不出能杀死它的行为用例 —— 只能把「不可达」这件事本身钉住）：
+
+8. **权重恒 > 0、维度清单非空**：``RubricDimension.weight`` 有 ``gt=0`` 约束且
+   ``RubricSnapshot.dimensions`` 至少一条 → 权重和恒 > 0 → 那个兜底分支永远走不到。
+   一旦放开约束，本用例立刻失败 → 那时才需要给该分支补行为用例。
 """
 
 from __future__ import annotations
@@ -327,3 +334,33 @@ def test_align_to_rubric_takes_source_ref_from_methodology() -> None:
     assert len(aligned) == 1
     assert aligned[0].source_ref == "手册 §1", "出处必须取方法论里的值"
     assert aligned[0].source_ref != "FAKE_MODEL_REF", "不得采信模型回写的出处"
+
+
+def test_rubric_weight_is_strictly_positive_and_dimensions_not_empty() -> None:
+    """权重恒 **> 0**、维度至少一条 → ``_overall_score`` 的 ``weight_sum <= 0`` 分支**不可达**。
+
+    这是 M20（把那段兜底分支改成 ``return 0.0``）**写不出行为用例**的原因：
+    权重和恒 > 0 → 那个分支永远走不到 → 任何针对它的用例都只能是假通过。
+
+    本用例是那段分支的「存在性证明」：一旦将来放开权重下限
+    （``gt=0`` → ``ge=0``）或允许空维度清单，本用例会立刻失败 →
+    那时必须给那个分支补一条真正的行为用例（并把 M20 重新纳入变异电池）。
+    """
+    with pytest.raises(ValidationError):
+        RubricDimension(
+            key="k",
+            name="维度K",
+            weight=0,
+            source_ref="手册 §1",
+            criteria=[RubricCriterion(level=1, desc="x")],
+        )
+    with pytest.raises(ValidationError):
+        RubricDimension(
+            key="k",
+            name="维度K",
+            weight=-0.1,
+            source_ref="手册 §1",
+            criteria=[RubricCriterion(level=1, desc="x")],
+        )
+    with pytest.raises(ValidationError):
+        RubricSnapshot(scene="resume", version=1, dimensions=[])

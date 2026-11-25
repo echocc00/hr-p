@@ -22,6 +22,19 @@
 15. **越权 ``/run`` / ``target_type=2`` / 维度不一致** 三条契约守护；
 16. **G9 UPDATE 分支自造前置条件**：不依赖用例执行顺序。
 
+**修复轮 2 补的守护**（Task 5 独立复审：21 个变异 / 11 个存活 —— 生产代码是对的，
+缺的是「用例没把契约钉住」）：
+
+17. **C-1 采纳不计数**：采纳（decision=1）不得计入证据计数；
+18. **C-2 维度隔离**：维度 X 的计数只算 X 自己的不采纳；
+19. **C-3 软删除不计数**：被软删除的反馈不再代表「一次否决」；
+20. **C-4 非诊断类不计数**：``target_type != 1`` 的反馈不得计入；
+21. **C-5 精确 +1**：一次不采纳后计数恰好 +1；
+22. **C-6 落点确定**：同维度多条待审候选时，计数落到 id 最小的那一条；
+23. **C-7 列表按案件过滤**：给了 ``case_id`` 只返回该案件；
+24. **C-8 列表条数有上限**：单次最多 200 条；
+25. **C-9 换版重判**：方法论版本变了必须新建诊断报告。
+
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
 
@@ -44,7 +57,7 @@ from app.modules.system.menu.model import MenuModel
 from app.modules.system.role.model import RoleMenusModel, RoleModel
 from app.modules.system.user.model import UserModel, UserRolesModel
 from app.plugin.module_coach.case.model import CoachCaseModel
-from app.plugin.module_coach.diagnosis.model import CoachDiagnosisReportModel
+from app.plugin.module_coach.diagnosis.model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
 from app.plugin.module_coach.feedback.model import CoachFeedbackModel, CoachRubricCandidateModel
 from app.plugin.module_coach.resume.schema import ResumeStructure
 from app.utils.password_util import PwdUtil
@@ -1388,3 +1401,517 @@ def test_candidate_status_stays_pending_when_candidate_already_exists(test_clien
     assert [row[0] for row in after_rows] == [row[0] for row in before_rows], "候选行 id 必须不变（证明走的是 UPDATE 分支）"
     for row in after_rows:
         assert row[1] == 0, f"候选 status 必须恒为 0，实际 {row[1]}（G9：AI 不得自动改 rubric）"
+
+
+# ============================================================
+# 修复轮 2：9 条契约的守护用例（C-1 ~ C-9）
+#
+# 背景：Task 5 修复轮 1 的**生产代码是对的**，但独立复审打出 21 个变异、11 个存活 ——
+# 控制器逐条读过代码，代码本身全都正确，**缺的全是「用例没把这条契约钉住」**。
+# 本块把 9 条契约用行为用例钉死（用例表达的是「行为应该是什么」，不是「怎么杀掉某个变异」）。
+#
+# 为什么这些用例用「**只有本轮在用的维度 key**」：
+# 证据计数是**全局**的（候选是全局方法论资产，不按案件/用户隔离），集成库又是所有用例共享的
+# → 既有断言只能用**增量**。用一个别的用例碰不到的维度，就能把断言变成**绝对值**：
+# 既确定，又能直接说明「多算了哪一条 / 少算了哪一条」。
+#
+# 为什么可以直接改库造数：这些用例守的是「反馈 → 证据计数」「反馈列表」的**查询契约**，
+# 需要「方法论里没有的维度」来把计数与其它用例彻底隔开 —— 而维度 key 必须落在方法论里
+# 才能过诊断的 ``_align_to_rubric`` 校验，所以只能直接插（``_insert_finding``）。
+# ============================================================
+
+# 本轮用例独占的维度 key（不在方法论文件里 → 与其它用例的数据零交集）
+IT_DIM_ADOPTED = "it_round2_c1_adopted_not_counted"
+IT_DIM_X = "it_round2_c2_dim_x"
+IT_DIM_Y = "it_round2_c2_dim_y"
+IT_DIM_SOFT_DELETED = "it_round2_c3_soft_deleted"
+IT_DIM_NON_DIAGNOSIS = "it_round2_c4_non_diagnosis"
+IT_DIM_EXACT_ONE = "it_round2_c5_exact_plus_one"
+IT_DIM_LOWEST_ID = "it_round2_c6_lowest_id"
+IT_DIM_BULK = "it_round2_c8_bulk_rows"
+
+# 反馈列表单次返回上限（与服务层常量一致，见 ``feedback/service.py``）
+FEEDBACK_LIST_MAX_ROWS = 200
+
+
+async def _insert_finding(case_id: int, report_id: int, dimension_key: str) -> int:
+    """直接插入一条诊断漏洞记录（**不经过模型**），返回漏洞 ID。
+
+    为什么直接改库：维度 key 必须落在方法论里才能过诊断的 ``_align_to_rubric`` 校验，
+    而本轮用例需要「方法论里没有的维度」才能把证据计数与其它用例彻底隔开。
+
+    参数:
+    - case_id (int): 所属案件 ID（**可见性**靠它推导 → 必须是当前用户可见的案件）。
+    - report_id (int): 所属报告 ID。
+    - dimension_key (str): 方法论维度 key。
+
+    返回:
+    - int: 新建的漏洞记录 ID。
+    """
+    async with _db() as db:
+        row = CoachDiagnosisFindingModel(
+            case_id=case_id,
+            report_id=report_id,
+            dimension_key=dimension_key,
+            severity=2,
+            evidence="round2 evidence",
+            suggestion="round2 suggestion",
+            before_text="round2 before",
+            after_text="round2 after",
+            source_ref="",
+            adopt_state=0,
+        )
+        db.add(row)
+        await db.commit()
+        return int(row.id)
+
+
+async def _insert_feedback_row(
+    *,
+    case_id: int,
+    target_id: int,
+    target_type: int = 1,
+    decision: int = 2,
+    rubric_dim: str | None = None,
+) -> int:
+    """直接插入一条反馈行（造出「业务路径到不了、但库里存在」的数据），返回反馈 ID。
+
+    参数:
+    - case_id (int): 所属案件 ID。
+    - target_id (int): 目标记录 ID。
+    - target_type (int): 目标类型（1 诊断漏洞 / 2 沟通记录）。
+    - decision (int): 决策（1 采纳 / 2 不采纳 / 3 改写）。
+    - rubric_dim (str | None): 归因维度 key。
+
+    返回:
+    - int: 新建的反馈行 ID。
+    """
+    async with _db() as db:
+        row = CoachFeedbackModel(
+            case_id=case_id,
+            target_type=target_type,
+            target_id=target_id,
+            decision=decision,
+            reason="round2 直接造行",
+            rubric_dim=rubric_dim,
+        )
+        db.add(row)
+        await db.commit()
+        return int(row.id)
+
+
+async def _soft_delete_feedback(feedback_id: int) -> None:
+    """走底座 CRUD 的**真实软删除路径**（置 ``is_deleted=True``），不直接改库。
+
+    参数:
+    - feedback_id (int): 反馈行 ID。
+    """
+    from app.core.base_schema import AuthSchema, CoreUserSchema
+    from app.plugin.module_coach.feedback.crud import CoachFeedbackCRUD
+
+    auth = AuthSchema(user=CoreUserSchema(id=1, username="admin", is_superuser=True))
+    async with _db() as db:
+        await CoachFeedbackCRUD(auth, db).delete([feedback_id])
+        await db.commit()
+
+
+async def _feedback_is_deleted(feedback_id: int) -> bool:
+    """读某条反馈行的软删除标记。
+
+    参数:
+    - feedback_id (int): 反馈行 ID。
+
+    返回:
+    - bool: 是否已软删除。
+    """
+    async with _db() as db:
+        row = await db.get(CoachFeedbackModel, feedback_id)
+        assert row is not None, f"反馈行不存在：{feedback_id}"
+        return bool(row.is_deleted)
+
+
+async def _insert_pending_candidates(dimension_key: str) -> tuple[int, int]:
+    """造两条**待审**候选（同 scene、同维度），返回 ``(id 较大者, id 较小者)``。
+
+    ⚠️ 为什么要显式指定 id：契约要求「落点确定在 id 最小的那一条」。
+    若两条候选的 id 顺序与**物理插入顺序**一致，那么「按 id 排序取第一条」与
+    「不排序取第一条」落点相同 → 用例对「去掉 order_by」这个变异**没有区分力**。
+    这里让 **id 最小的那条最后插入** → 两种取法落在**不同的行**上，用例才有区分力。
+
+    同时把主键序列推到最大值之后：显式插 id 不会推进序列，不推的话迟早撞主键。
+
+    参数:
+    - dimension_key (str): 方法论维度 key。
+
+    返回:
+    - tuple[int, int]: (id 较大者, id 较小者)。
+    """
+    from sqlalchemy import text
+
+    async with _db() as db:
+        hi = CoachRubricCandidateModel(
+            id=900000001,
+            scene="resume",
+            dimension_key=dimension_key,
+            source_ref="",
+            suggestion="id 较大的一条",
+            evidence_count=4242,
+            status=0,
+        )
+        db.add(hi)
+        await db.commit()
+        lo = CoachRubricCandidateModel(
+            id=900000000,
+            scene="resume",
+            dimension_key=dimension_key,
+            source_ref="",
+            suggestion="id 最小的一条（契约要求的落点）",
+            evidence_count=4243,
+            status=0,
+        )
+        db.add(lo)
+        await db.commit()
+
+        sequence = (
+            await db.execute(text("SELECT pg_get_serial_sequence('coach_rubric_candidate', 'id')"))
+        ).scalar()
+        assert sequence, "找不到 coach_rubric_candidate 的主键序列（显式插 id 后必须推进序列，否则后面会撞主键）"
+        await db.execute(
+            text(f"SELECT setval('{sequence}', (SELECT MAX(id) FROM coach_rubric_candidate))")
+        )
+        await db.commit()
+        return int(hi.id), int(lo.id)
+
+
+async def _insert_feedback_rows(case_id: int, count: int, rubric_dim: str) -> int:
+    """批量插入反馈行（同一个可见案件），返回插入条数。
+
+    参数:
+    - case_id (int): 所属案件 ID。
+    - count (int): 插入条数。
+    - rubric_dim (str): 归因维度 key。
+
+    返回:
+    - int: 实际插入条数。
+    """
+    async with _db() as db:
+        db.add_all(
+            [
+                CoachFeedbackModel(
+                    case_id=case_id,
+                    target_type=1,
+                    target_id=900000000 + index,
+                    decision=2,
+                    reason="round2 批量造行",
+                    rubric_dim=rubric_dim,
+                )
+                for index in range(count)
+            ]
+        )
+        await db.commit()
+        return count
+
+
+def _reject(test_client, auth_headers, finding_id: int, note: str = "不适用") -> None:
+    """把一条漏洞判为「不采纳」（走审核 → 反馈 → 归因的完整链路）。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - finding_id (int): 漏洞记录 ID。
+    - note (str): 审核备注。
+    """
+    resp = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": note},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+
+
+def test_adopted_feedback_is_not_counted_as_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """C-1：采纳的反馈**不得**计入证据计数（只有「不采纳」才算一份证据）。
+
+    契约：一条漏洞被**采纳**也会落一条 ``decision=1`` 的反馈行（事件留痕），
+    但采纳**不得**计入任何维度的证据计数；只有 ``decision=2``（不采纳）才计。
+
+    序列缺一不可：先**采纳** A（同维度 → 落一条 decision=1 的反馈行），
+    再**不采纳** B（**同维度**）→ 触发重算 → 该维度的计数必须是 **1**（只有 B）。
+    只断言「采纳那一刻计数不变」是**不够**的：采纳时压根没触发重算，
+    「去掉 decision 过滤」这个变异照样能活下来。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C1 采纳不计数")
+    report_id = int(_run_diagnosis(test_client, auth_headers, case_id, resume_id)["id"])
+
+    finding_a = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_ADOPTED))
+    finding_b = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_ADOPTED))
+
+    # 采纳 A → 落一条 decision=1 的反馈行（留痕），但不归因、不计数
+    adopted = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_a}",
+        json={"adopt_state": 1, "adopt_note": "这条判断准确"},
+        headers=auth_headers,
+    )
+    assert adopted.status_code == 200, adopted.text
+    feedbacks_a = asyncio_run(_snapshot_feedbacks(finding_a))
+    assert len(feedbacks_a) == 1, "采纳也要留痕（反馈不丢失）"
+    assert feedbacks_a[0][1] == 1, "采纳的反馈决策是 1"
+
+    # 不采纳 B（同维度）→ 触发重算
+    _reject(test_client, auth_headers, finding_b, "这条不适用")
+
+    count = asyncio_run(_candidate_evidence_count(IT_DIM_ADOPTED))
+    assert count == 1, f"证据计数只能统计「不采纳」的反馈，实际 {count}（采纳的那条被误算进来了）"
+
+
+def test_evidence_count_only_counts_rejections_of_the_same_dimension(
+    test_client, auth_headers, monkeypatch
+) -> None:
+    """C-2：维度 X 的证据计数只算 ``rubric_dim == X`` 的不采纳；别的维度不得计入 X。
+
+    前置条件刻意做成**两个维度、条数不同**（X 否 2 条、Y 否 1 条）：
+    只钉一个维度 → 「去掉维度过滤」这个变异看不出来（单维度的数字对得上）；
+    两个维度条数相同 → 两边数字相等 → 同样看不出来。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C2 维度隔离")
+    report_id = int(_run_diagnosis(test_client, auth_headers, case_id, resume_id)["id"])
+
+    x1 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_X))
+    x2 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_X))
+    y1 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_Y))
+
+    _reject(test_client, auth_headers, x1, "X 的第一条")
+    _reject(test_client, auth_headers, x2, "X 的第二条")
+    _reject(test_client, auth_headers, y1, "Y 的唯一一条")
+
+    count_x = asyncio_run(_candidate_evidence_count(IT_DIM_X))
+    count_y = asyncio_run(_candidate_evidence_count(IT_DIM_Y))
+    assert count_x == 2, f"维度 X 只该算自己被否的 2 条，实际 {count_x}"
+    assert count_y == 1, f"维度 Y 只该算自己被否的 1 条，实际 {count_y}"
+    assert count_x != count_y, "两个维度的计数必须各自独立（去掉维度过滤会让它们混成同一个数）"
+
+
+def test_soft_deleted_feedback_is_not_counted_as_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """C-3：被软删除的反馈行不再代表「一次否决」→ 不得计入证据计数。
+
+    序列：否掉 F1（计数 1）→ 把 F1 的反馈行**软删除** → 再否掉 F2（触发重算）
+    → 计数必须仍是 **1**（F1 那条已经不算数了），不是 2。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C3 软删除")
+    report_id = int(_run_diagnosis(test_client, auth_headers, case_id, resume_id)["id"])
+
+    finding_1 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_SOFT_DELETED))
+    finding_2 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_SOFT_DELETED))
+
+    _reject(test_client, auth_headers, finding_1, "第一条不采纳")
+    feedbacks = asyncio_run(_snapshot_feedbacks(finding_1))
+    assert len(feedbacks) == 1, "不采纳必须留痕"
+    assert asyncio_run(_candidate_evidence_count(IT_DIM_SOFT_DELETED)) == 1
+
+    # 走底座 CRUD 的真实软删除路径
+    asyncio_run(_soft_delete_feedback(feedbacks[0][0]))
+    assert asyncio_run(_feedback_is_deleted(feedbacks[0][0])), "本用例前提：反馈行已被软删除"
+
+    # 再否一条 → 触发重算：软删除的那条不再算数
+    _reject(test_client, auth_headers, finding_2, "第二条不采纳")
+
+    count = asyncio_run(_candidate_evidence_count(IT_DIM_SOFT_DELETED))
+    assert count == 1, f"软删除的反馈不得计入证据计数，实际 {count}（被删的那条还在算）"
+
+
+def test_non_diagnosis_feedback_is_not_counted_as_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """C-4：非诊断类反馈（``target_type != 1``）不计入证据计数。
+
+    ``record()`` 当前拒绝 ``target_type=2``（本版本只支持对诊断漏洞提交反馈），
+    所以这条契约**只能直接钉住查询条件**：库里存在一条 ``target_type=2`` 的反馈行时，
+    证据计数**不得**把它算进去。
+
+    ⚠️ 造的这条行的 ``target_id`` 必须是一个**不会与真实漏洞撞号**的 id ——
+    计数按 ``target_id`` 去重，撞号了就算不出差别（会变成假通过）。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C4 目标类型")
+    report_id = int(_run_diagnosis(test_client, auth_headers, case_id, resume_id)["id"])
+
+    finding_1 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_NON_DIAGNOSIS))
+    finding_2 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_NON_DIAGNOSIS))
+
+    _reject(test_client, auth_headers, finding_1, "第一条不采纳")
+    assert asyncio_run(_candidate_evidence_count(IT_DIM_NON_DIAGNOSIS)) == 1
+
+    # 库里塞一条「沟通类」反馈（target_type=2）：业务路径到不了，但查询条件必须挡住它
+    non_diagnosis_id = asyncio_run(
+        _insert_feedback_row(
+            case_id=case_id,
+            target_id=987654321,
+            target_type=2,
+            decision=2,
+            rubric_dim=IT_DIM_NON_DIAGNOSIS,
+        )
+    )
+    assert non_diagnosis_id > 0
+
+    # 再否一条 → 触发重算：那条 target_type=2 的行不得被算进来
+    _reject(test_client, auth_headers, finding_2, "第二条不采纳")
+
+    count = asyncio_run(_candidate_evidence_count(IT_DIM_NON_DIAGNOSIS))
+    assert count == 2, f"只有诊断类反馈才算证据，实际 {count}（非诊断类的反馈被算进去了）"
+
+
+def test_rejection_is_counted_in_evidence_count_exactly_once(test_client, auth_headers, monkeypatch) -> None:
+    """C-5：一次「不采纳」之后，候选的证据计数必须**恰好 +1**（不能少 1）。
+
+    断言写成**精确值**（基线 +1 / +2），不能只断言「≥1」或「比基线大」：
+    「少算 1」这类变异恰恰是「比基线大」抓不住的。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C5 精确 +1")
+    report_id = int(_run_diagnosis(test_client, auth_headers, case_id, resume_id)["id"])
+
+    finding_1 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_EXACT_ONE))
+    finding_2 = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_EXACT_ONE))
+
+    before = asyncio_run(_candidate_evidence_count(IT_DIM_EXACT_ONE))
+    assert before == 0, "本用例前提：该维度还没有任何反馈"
+
+    _reject(test_client, auth_headers, finding_1, "第一次不采纳")
+    after_first = asyncio_run(_candidate_evidence_count(IT_DIM_EXACT_ONE))
+    assert after_first == before + 1, f"一次不采纳必须恰好计 1 份证据，实际 {after_first}"
+
+    _reject(test_client, auth_headers, finding_2, "第二次不采纳")
+    after_second = asyncio_run(_candidate_evidence_count(IT_DIM_EXACT_ONE))
+    assert after_second == before + 2, f"两次不采纳必须恰好计 2 份证据，实际 {after_second}"
+
+
+def test_evidence_count_lands_on_the_lowest_id_pending_candidate(
+    test_client, auth_headers, monkeypatch
+) -> None:
+    """C-6：同一维度存在**多条**待审候选时，证据计数必须累加到 **id 最小**的那一条。
+
+    契约：``(scene, dimension_key, status=0)`` 有多条待审候选时，落点必须**确定**
+    （实现按 ``order_by(id)`` 取第一条），且**其余候选的计数不变**。
+
+    前置条件由 ``_insert_pending_candidates`` 造：两条待审候选，**id 最小的那条最后插入**
+    → 「按 id 排序取第一条」与「不排序取第一条」落在**不同的行**上，
+    这样「去掉 order_by」这个变异才会被本用例发现。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C6 落点确定")
+    report_id = int(_run_diagnosis(test_client, auth_headers, case_id, resume_id)["id"])
+
+    hi_id, lo_id = asyncio_run(_insert_pending_candidates(IT_DIM_LOWEST_ID))
+    finding_id = asyncio_run(_insert_finding(case_id, report_id, IT_DIM_LOWEST_ID))
+
+    _reject(test_client, auth_headers, finding_id, "触发一次归因")
+
+    rows = asyncio_run(_snapshot_candidates_for_dimension(IT_DIM_LOWEST_ID))
+    by_id = {row[0]: row[2] for row in rows}
+    assert lo_id in by_id and hi_id in by_id, f"本用例前提：两条待审候选都要在：{rows}"
+    assert by_id[lo_id] == 1, f"证据计数必须落到 id 最小的那条（{lo_id}），实际 {by_id[lo_id]}"
+    assert by_id[hi_id] == 4242, f"其余候选的计数不得变，实际 {by_id[hi_id]}"
+
+
+def test_feedback_list_filters_by_case_id(test_client, auth_headers, monkeypatch) -> None:
+    """C-7：``GET /coach/feedback/list`` 给了 ``case_id`` 时**只返回该案件**的反馈。
+
+    前置条件：同一个顾问名下建**两个都可见**的案件，各写一条反馈。
+    「不可见案件 → 4xx」那条既有用例走的是 ``_ensure_case_visible``，杀不掉这个变异。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+
+    username, password = asyncio_run(
+        _make_consultant("c7list", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS)
+    )
+    consultant = _login(test_client, username, password)
+    case_a, finding_a = _consultant_own_case(test_client, consultant, "C7 案件甲")
+    case_b, finding_b = _consultant_own_case(test_client, consultant, "C7 案件乙")
+    assert case_a != case_b
+
+    rejected_a = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_a}",
+        json={"adopt_state": 2, "adopt_note": "案件甲的不采纳"},
+        headers=consultant,
+    )
+    assert rejected_a.status_code == 200, rejected_a.text
+    rejected_b = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_b}",
+        json={"adopt_state": 2, "adopt_note": "案件乙的不采纳"},
+        headers=consultant,
+    )
+    assert rejected_b.status_code == 200, rejected_b.text
+
+    resp = test_client.get("/coach/feedback/list", params={"case_id": case_a}, headers=consultant)
+    assert resp.status_code == 200, resp.text
+    rows = resp.json()["data"]
+    assert rows, "本案件自己的反馈必须在列表里"
+    assert all(row["case_id"] == case_a for row in rows), "给了 case_id 就只能返回该案件的反馈"
+    assert all(row["target_id"] != finding_b for row in rows), "另一个案件的反馈不得混进来"
+
+
+def test_feedback_list_returns_at_most_max_rows(test_client, auth_headers, monkeypatch) -> None:
+    """C-8：反馈列表单次返回的条数**有上限**（``FEEDBACK_LIST_MAX_ROWS`` = 200）。
+
+    造 > 200 条反馈（同一个可见案件），断言返回条数 ≤ 200：
+    ``list_feedbacks`` 走 ``page(offset=0, limit=上限)`` → **SQL 层 LIMIT**。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C8 条数上限")
+
+    inserted = asyncio_run(_insert_feedback_rows(case_id, 250, IT_DIM_BULK))
+    assert inserted > FEEDBACK_LIST_MAX_ROWS, "本用例前提：造的条数必须超过上限"
+
+    resp = test_client.get("/coach/feedback/list", params={"case_id": case_id}, headers=auth_headers)
+    assert resp.status_code == 200, resp.text
+    rows = resp.json()["data"]
+    assert len(rows) <= FEEDBACK_LIST_MAX_ROWS, f"单次最多返回 {FEEDBACK_LIST_MAX_ROWS} 条，实际 {len(rows)}"
+    assert len(rows) == FEEDBACK_LIST_MAX_ROWS, "上限之内应当取满（否则这条断言测不出上限失效）"
+
+
+def test_new_rubric_version_forces_a_new_diagnosis_report(test_client, auth_headers, monkeypatch) -> None:
+    """C-9：方法论**换版**后，同一份简历必须**重新诊断**（新建报告，而不是返回旧版本那份）。
+
+    幂等键 = ``(case_id, resume_id, rubric_version)``：少了 ``rubric_version``，
+    换版后就会静默返回旧版本的那份报告（模型压根不再调）。
+
+    为什么用「控制方法论快照」而不是真的再发布一版：发布是**全局**动作 →
+    会改掉同库其它用例的版本假设。这里只替换诊断读到的**快照版本号**
+    （其余内容不变），精确控制幂等键里的 ``rubric_version`` 这一个变量，
+    且不留下任何全局副作用。
+    """
+    from app.plugin.module_coach.diagnosis.service import DiagnosisService
+    from app.plugin.module_coach.rubric.loader import RubricLoader
+    from app.plugin.module_coach.rubric.schema import RubricSnapshot
+
+    calls = _install_fake_llm(monkeypatch)
+    version, _ = _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "C9 换版重判")
+
+    first = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    assert first["rubric_version"] == version, "本用例前提：第一份报告用的是当前版本"
+
+    # 方法论换版：诊断读到的方法论快照换成**新版本号**（内容不变）
+    snapshot = RubricLoader().load("resume", version)
+    newer = snapshot.model_copy(update={"version": snapshot.version + 1})
+
+    async def _fake_current_rubric(self) -> RubricSnapshot:
+        """替换诊断读方法论的口子：返回**新版本**的快照。"""
+        return newer
+
+    monkeypatch.setattr(DiagnosisService, "_current_rubric", _fake_current_rubric)
+
+    second = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+
+    assert second["id"] != first["id"], "方法论换版后必须重新诊断（新建报告），不得返回旧版本那一份"
+    assert second["rubric_version"] == version + 1, "新报告必须记新的方法论版本号"
+    assert calls["diagnose"] == 2, "换版后必须真的再判一次（不得被幂等短路）"
