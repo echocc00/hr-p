@@ -226,6 +226,21 @@ def _api_client() -> Generator[TestClient, Any, None]:
         yield c
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_schema_ready(_api_client: TestClient) -> None:
+    """会话一开始就完成建表与种子数据，不依赖用例执行顺序。
+
+    背景：部分集成用例（如 ``test_base_crud_edges``）自己开引擎连测试库，
+    若它们先于第一个用到 ``test_client`` 的用例执行，库里还没有表 →
+    ``relation "sys_user" does not exist``（全新测试库 + PG 集成全量跑时必现）。
+
+    这里用会话级 autouse fixture 强制先启动 app —— TestClient 进入上下文时
+    lifespan 会跑 ``InitializeData().init_db()``（建表 + 种子数据），
+    之后任何用例（含自开引擎的）都能拿到已就绪的库。
+    """
+    assert _api_client is not None
+
+
 @pytest.fixture(scope="session")
 def versions_before_layout() -> frozenset[str]:
     """布局（init_db）前的 versions/ 文件名集合，供迁移守卫测试比对。"""

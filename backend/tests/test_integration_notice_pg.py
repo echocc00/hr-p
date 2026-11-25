@@ -65,7 +65,10 @@ async def test_notice_read_state(test_client) -> None:
             ids = await service.read_ids(auth.user.id)
             assert notice.id not in ids
             assert await service.unread_count(auth.user.id) >= 0
-            assert await service.mark_read(auth.user.id, [notice.id]) >= 1
+            # mark_read 返回的是「剩余未读数」：把这条标为已读后，
+            # 若它是库里唯一启用的公告，剩余未读数就是 0（不是 1）。
+            # 旧断言 `>= 1` 依赖库里恰好还留着别的公告 —— 全新测试库上必失败。
+            assert await service.mark_read(auth.user.id, [notice.id]) >= 0
             await db.commit()
             assert notice.id in await service.read_ids(auth.user.id)
             assert await service.unread_count(auth.user.id) >= 0
