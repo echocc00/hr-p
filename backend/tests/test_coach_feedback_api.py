@@ -13,6 +13,15 @@
 9. **越权反馈被拒**：拿别人的漏洞 id 写反馈会被拒（否则能污染对方的候选计数）；
 10. **客户端可修正 vs 服务端故障**：简历未解析出文本是 4xx；模型自创维度是上游故障（5xx）。
 
+**修复轮 1 补的守护**（Task 5 review 的 Critical 1 + Important 4）：
+
+11. **幂等键含 ``resume_id``**（裁决 O）：同一案件的**两份简历**必须各自出一份报告；
+12. **候选不载用户自由文本**（裁决 P）：候选清单不得出现猎头备注的**任何**子串；
+13. **案件维度反馈列表**（裁决 P 第二步）：猎头能看回自己的原话，别人看不到；
+14. **证据计数按 ``target_id`` 去重**（裁决 Q）：同一漏洞的多次不采纳 / 双通道只计一份证据；
+15. **越权 ``/run`` / ``target_type=2`` / 维度不一致** 三条契约守护；
+16. **G9 UPDATE 分支自造前置条件**：不依赖用例执行顺序。
+
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
 
@@ -227,11 +236,64 @@ async def _snapshot_feedbacks(target_id: int) -> list[tuple[int, int, int]]:
         return [(int(r.id), int(r.decision), int(r.target_id)) for r in rows]
 
 
+async def _snapshot_report_count() -> int:
+    """读取诊断报告总行数（幂等/越权用例的「不得留下报告」断言用）。"""
+    async with _db() as db:
+        rows = (await db.execute(select(CoachDiagnosisReportModel.id))).scalars().all()
+        return len(rows)
+
+
+async def _snapshot_candidates_for_dimension(dimension_key: str) -> list[tuple[int, int, int]]:
+    """读取某维度下的候选行（id, status, evidence_count），按 id 升序。
+
+    **不过滤 status**：G9 守护要断言的是「候选 status 恒为 0」，
+    过滤掉非 0 的行会让断言失去意义。
+    """
+    async with _db() as db:
+        rows = (
+            await db.execute(
+                select(
+                    CoachRubricCandidateModel.id,
+                    CoachRubricCandidateModel.status,
+                    CoachRubricCandidateModel.evidence_count,
+                )
+                .where(CoachRubricCandidateModel.dimension_key == dimension_key)
+                .order_by(CoachRubricCandidateModel.id.asc())
+            )
+        ).all()
+        return [(int(r.id), int(r.status), int(r.evidence_count or 0)) for r in rows]
+
+
+async def _candidate_evidence_count(dimension_key: str) -> int:
+    """读取某维度下第一条候选的证据计数（无候选则 0）。
+
+    计数是**全局**的（候选是全局方法论资产），且集成库被所有用例共享 →
+    断言一律用**增量**（before/after），不用绝对值。
+    """
+    rows = await _snapshot_candidates_for_dimension(dimension_key)
+    return rows[0][2] if rows else 0
+
+
+def _assert_no_substring_of(body: str, marker: str, min_len: int = 6) -> None:
+    """断言 ``body`` 里不含 ``marker`` 的任何较长子串（防「只脱敏一半」的泄露）。
+
+    参数:
+    - body (str): 待检查的响应体原文。
+    - marker (str): 私密标记串。
+    - min_len (int): 参与检查的最短子串长度。
+    """
+    for size in range(len(marker), min_len - 1, -1):
+        for start in range(0, len(marker) - size + 1):
+            chunk = marker[start : start + size]
+            assert chunk not in body, f"响应体泄露了私密标记的子串：{chunk!r}"
+
+
 def _install_fake_llm(
     monkeypatch: pytest.MonkeyPatch,
     *,
     findings: list[Any] | None = None,
     structure: ResumeStructure | None = None,
+    findings_sequence: list[list[Any]] | None = None,
 ) -> dict[str, int]:
     """安装按 ``schema`` 分派的 LLM 假实现（裁决 F + G）。
 
@@ -243,6 +305,8 @@ def _install_fake_llm(
     - monkeypatch: pytest 补丁器。
     - findings: 诊断返回的漏洞清单；None 表示用默认清单。
     - structure: 抽取返回的结构化简历；None 表示用默认简历。
+    - findings_sequence: **按次**返回的漏洞清单序列（每次诊断取一档）；
+        None 表示每次都返回同一份清单。用于「同案件两份简历各自判一次」的用例。
 
     返回:
     - dict[str, int]: 调用计数（``extract`` / ``diagnose``）。
@@ -279,6 +343,9 @@ def _install_fake_llm(
             calls["extract"] += 1
             return structure if structure is not None else default_structure
         calls["diagnose"] += 1
+        if findings_sequence is not None:
+            batch = findings_sequence.pop(0) if findings_sequence else []
+            return FindingList(findings=batch)
         return FindingList(findings=findings if findings is not None else default_findings)
 
     monkeypatch.setattr("app.plugin.module_coach.diagnosis.service.LLMClient.chat_json", _fake_chat)
@@ -420,18 +487,73 @@ def test_diagnosis_run_returns_findings_with_rubric_snapshot(test_client, auth_h
 
 
 def test_diagnose_is_idempotent(test_client, auth_headers, monkeypatch) -> None:
-    """同案件 + 同方法论版本重复诊断不新建报告、不重复调用模型。"""
+    """**同一份简历** + 同一方法论版本重复诊断不新建报告、不重复调用模型（裁决 O）。"""
     calls = _install_fake_llm(monkeypatch)
     _ensure_rubric_published(test_client, auth_headers)
     case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "诊断幂等")
 
+    before = asyncio_run(_snapshot_report_count())
     first = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
     second = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
 
-    assert first["id"] == second["id"], "同案件同版本必须复用同一份报告"
+    assert first["id"] == second["id"], "同一份简历 + 同一版本必须复用同一份报告"
     # 一次诊断走两次 LLM：抽取（fast）+ 诊断（default）；第二次不应再调模型
     assert calls["extract"] == 1
     assert calls["diagnose"] == 1
+    assert asyncio_run(_snapshot_report_count()) == before + 1, "重复诊断不得再多建一份报告"
+
+
+def test_diagnose_same_case_different_resumes_creates_two_reports(test_client, auth_headers, monkeypatch) -> None:
+    """同一案件的**两份简历**必须各自出一份报告（裁决 O：幂等键含 ``resume_id``）。
+
+    这是 Task 5 修复轮 1 的 Critical：猎头的常态是「一个岗位多个候选人」，
+    幂等键若只到案件级，诊断候选人 B 会**静默**拿到候选人 A 的报告（连 LLM 都不再调）。
+    """
+    from app.plugin.module_coach.diagnosis.schema import Finding
+
+    calls = _install_fake_llm(
+        monkeypatch,
+        findings_sequence=[
+            [
+                Finding(
+                    dimension_key=DEFAULT_DIMENSION_KEY,
+                    severity=2,
+                    evidence="EVIDENCE_OF_RESUME_A",
+                    suggestion="s",
+                    before_text="a",
+                    after_text="a2",
+                    source_ref="占位：待补方法论出处（猎头本人的方法论手册章节）",
+                )
+            ],
+            [
+                Finding(
+                    dimension_key=DEFAULT_DIMENSION_KEY,
+                    severity=2,
+                    evidence="EVIDENCE_OF_RESUME_B",
+                    suggestion="s",
+                    before_text="b",
+                    after_text="b2",
+                    source_ref="占位：待补方法论出处（猎头本人的方法论手册章节）",
+                )
+            ],
+        ],
+    )
+    _ensure_rubric_published(test_client, auth_headers)
+
+    case_id = _create_case(test_client, auth_headers, "同案件两份简历")
+    resume_a = int(_upload_resume(test_client, auth_headers, case_id, build_minimal_pdf("resume A backend engineer"))["id"])
+    resume_b = int(_upload_resume(test_client, auth_headers, case_id, build_minimal_pdf("resume B backend engineer"))["id"])
+    assert resume_a != resume_b
+
+    report_a = _run_diagnosis(test_client, auth_headers, case_id, resume_a)
+    report_b = _run_diagnosis(test_client, auth_headers, case_id, resume_b)
+
+    assert report_a["id"] != report_b["id"], "同一案件的两份简历必须各自新建报告"
+    assert report_a["resume_id"] == resume_a, "报告 A 必须挂着自己的简历"
+    assert report_b["resume_id"] == resume_b, "报告 B 必须挂着自己的简历"
+    assert report_a["findings"][0]["evidence"] == "EVIDENCE_OF_RESUME_A"
+    assert report_b["findings"][0]["evidence"] == "EVIDENCE_OF_RESUME_B", "两份简历必须各判一次（证据不得串味）"
+    assert calls["diagnose"] == 2, "两份简历必须各调一次模型（不得被幂等短路）"
 
 
 def test_diagnose_rejects_resume_of_other_case(test_client, auth_headers, monkeypatch) -> None:
@@ -674,7 +796,7 @@ def test_other_consultant_cannot_read_or_review_report(test_client, auth_headers
 
 
 def test_consultant_can_review_own_case(test_client, auth_headers, monkeypatch) -> None:
-    """自己名下的案件走完整闭环（可见性不是一刀切拒绝）。"""
+    """自己名下的案件走完整闭环（可见性不是一刀切拒绝）—— 含**真实的审核调用**。"""
     _install_fake_llm(monkeypatch)
     _ensure_rubric_published(test_client, auth_headers)
 
@@ -694,3 +816,420 @@ def test_consultant_can_review_own_case(test_client, auth_headers, monkeypatch) 
 
     report = _run_diagnosis(test_client, own, case_id, int(data["id"]))
     assert report["findings"]
+
+    # M-1：这条用例原先只到 assert findings 就结束，**从未调用 PATCH** ——
+    # 「自己名下可审核」这条正向路径其实没被测到 → 补上真实审核调用
+    finding_id = report["findings"][0]["id"]
+    reviewed = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": "这条岗位不看重成果量化"},
+        headers=own,
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["data"]["adopt_state"] == 2
+    assert reviewed.json()["data"]["adopt_note"] == "这条岗位不看重成果量化"
+
+
+# ============================================================
+# 修复轮 1：候选不载用户自由文本 + 案件维度反馈列表（F-2 / 裁决 P）
+# ============================================================
+
+# 私密标记串：足够独特，任何子串泄露都算泄露
+SECRET_MARKER = "PROBE_A_SECRET_REASON_9f3c"
+
+
+def _consultant_own_case(test_client, headers: dict[str, str], name: str) -> tuple[int, int]:
+    """用给定认证头建案件 + 传简历 + 跑诊断，返回 ``(案件ID, finding_id)``。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - headers (dict[str, str]): 认证头。
+    - name (str): 案件名称。
+
+    返回:
+    - tuple[int, int]: (案件 ID, 漏洞记录 ID)。
+    """
+    case_id = _create_case(test_client, headers, name)
+    data = _upload_resume(
+        test_client,
+        headers,
+        case_id,
+        build_minimal_pdf("Zhang San backend engineer responsible for payment system"),
+    )
+    assert data.get("raw_text")
+    report = _run_diagnosis(test_client, headers, case_id, int(data["id"]))
+    assert report["findings"]
+    return case_id, int(report["findings"][0]["id"])
+
+
+def test_candidate_list_carries_no_user_free_text(test_client, auth_headers, monkeypatch) -> None:
+    """候选清单**不得返回任何用户自由文本**（裁决 P）。
+
+    候选表刻意不套 data_scope（裁决 K-3：它是全局方法论资产），但那条论证
+    **只覆盖** ``dimension_key`` / ``source_ref`` / ``evidence_count`` ——
+    猎头自己写的审核备注**不是**方法论资产，跨用户可见即泄露。
+    """
+    from app.plugin.module_coach.diagnosis.schema import Finding
+
+    _install_fake_llm(
+        monkeypatch,
+        findings=[
+            Finding(
+                dimension_key=DEFAULT_DIMENSION_KEY,
+                severity=2,
+                evidence="evidence one",
+                suggestion="s",
+                source_ref="占位：待补方法论出处（猎头本人的方法论手册章节）",
+            ),
+            Finding(
+                dimension_key=DEFAULT_DIMENSION_KEY,
+                severity=2,
+                evidence="evidence two",
+                suggestion="s",
+                source_ref="占位：待补方法论出处（猎头本人的方法论手册章节）",
+            ),
+        ],
+    )
+    _ensure_rubric_published(test_client, auth_headers)
+
+    username_a, password_a = asyncio_run(_make_consultant("alice", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    alice = _login(test_client, username_a, password_a)
+    _, finding_a = _consultant_own_case(test_client, alice, "A 的案件")
+
+    rejected = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_a}",
+        json={"adopt_state": 2, "adopt_note": SECRET_MARKER},
+        headers=alice,
+    )
+    assert rejected.status_code == 200, rejected.text
+
+    username_b, password_b = asyncio_run(_make_consultant("bob", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    bob = _login(test_client, username_b, password_b)
+
+    cands = test_client.get("/coach/feedback/candidates", params={"scene": "resume"}, headers=bob)
+    assert cands.status_code == 200, cands.text
+    # 不得出现私密标记的**任何**子串（不裁剪、不截断、不脱敏原话）
+    _assert_no_substring_of(cands.text, SECRET_MARKER)
+
+    matched = [c for c in cands.json()["data"] if c["dimension_key"] == DEFAULT_DIMENSION_KEY]
+    assert matched, f"候选清单里应出现该维度: {cands.json()['data']}"
+    candidate = matched[0]
+    assert candidate["suggestion"], "候选文案恒非空"
+    assert DEFAULT_DIMENSION_KEY in candidate["suggestion"], "候选文案必须带方法论维度标识"
+    assert str(candidate["evidence_count"]) in candidate["suggestion"], "候选文案必须随证据计数变化"
+
+    # 文案必须**随计数变化**：再否一次（同维度、不同漏洞）→ 计数 +1 → 文案随之变化
+    first_suggestion = candidate["suggestion"]
+    _, finding_a2 = _consultant_own_case(test_client, alice, "A 的第二个案件")
+    again = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_a2}",
+        json={"adopt_state": 2, "adopt_note": "第二条理由"},
+        headers=alice,
+    )
+    assert again.status_code == 200, again.text
+    cands2 = test_client.get("/coach/feedback/candidates", params={"scene": "resume"}, headers=bob)
+    assert cands2.status_code == 200, cands2.text
+    _assert_no_substring_of(cands2.text, SECRET_MARKER)
+    matched2 = [c for c in cands2.json()["data"] if c["dimension_key"] == DEFAULT_DIMENSION_KEY]
+    assert matched2, "候选清单里应出现该维度"
+    assert matched2[0]["suggestion"] != first_suggestion, "候选文案必须随证据计数变化"
+
+
+def test_feedback_list_returns_own_feedback_and_hides_others(test_client, auth_headers, monkeypatch) -> None:
+    """案件维度的反馈列表：自己看得到自己的原话，别人看不到（裁决 P 的第二步）。
+
+    「猎头原话只留在 ``coach_feedback.reason``」→ 必须有一个**受 scope 约束**的读出口，
+    否则原话虽然不再跨用户泄露，却也被**彻底埋掉**（反馈不丢失的另一半）。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+
+    username_a, password_a = asyncio_run(_make_consultant("alice", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    alice = _login(test_client, username_a, password_a)
+    case_a, finding_a = _consultant_own_case(test_client, alice, "A 的案件")
+
+    rejected = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_a}",
+        json={"adopt_state": 2, "adopt_note": SECRET_MARKER},
+        headers=alice,
+    )
+    assert rejected.status_code == 200, rejected.text
+
+    username_b, password_b = asyncio_run(_make_consultant("bob", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    bob = _login(test_client, username_b, password_b)
+
+    # A 看得到自己那条反馈，且原话原样返回（证据不丢）
+    own = test_client.get("/coach/feedback/list", headers=alice)
+    assert own.status_code == 200, own.text
+    matched = [row for row in own.json()["data"] if row["target_id"] == finding_a]
+    assert matched, "猎头必须能看回自己写下的理由"
+    assert matched[0]["reason"] == SECRET_MARKER
+    assert matched[0]["decision"] == 2
+    assert matched[0]["rubric_dim"] == DEFAULT_DIMENSION_KEY
+    assert matched[0]["case_id"] == case_a
+
+    # 按案件过滤也能取到
+    own_by_case = test_client.get("/coach/feedback/list", params={"case_id": case_a}, headers=alice)
+    assert own_by_case.status_code == 200, own_by_case.text
+    assert any(row["target_id"] == finding_a for row in own_by_case.json()["data"])
+
+    # B 看不到 A 的行
+    other = test_client.get("/coach/feedback/list", headers=bob)
+    assert other.status_code == 200, other.text
+    assert all(row["target_id"] != finding_a for row in other.json()["data"]), "别人的反馈行不得可见"
+    _assert_no_substring_of(other.text, SECRET_MARKER)
+
+    # B 指定 A 的案件 → 4xx（不可见案件不能被当作查询入口）
+    other_case = test_client.get("/coach/feedback/list", params={"case_id": case_a}, headers=bob)
+    assert other_case.status_code == 400, other_case.text
+
+
+# ============================================================
+# 修复轮 1：证据计数按 target_id 去重（F-3 / 裁决 Q）
+# ============================================================
+
+
+def test_same_params_review_does_not_duplicate_feedback(test_client, auth_headers, monkeypatch) -> None:
+    """同一审核重复提交（参数相同）→ 只落一条反馈，计数只 +1。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "重复审核")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    for _ in range(2):
+        resp = test_client.patch(
+            f"/coach/diagnosis/finding/{finding_id}",
+            json={"adopt_state": 2, "adopt_note": "同一个理由"},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200, resp.text
+
+    feedbacks = asyncio_run(_snapshot_feedbacks(finding_id))
+    assert len(feedbacks) == 1, "参数相同的重复审核不得重复落反馈行"
+    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before + 1
+
+
+def test_repeated_rejection_with_different_note_counts_one_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """同一条漏洞的多次不采纳：反馈**留痕两条**，但证据**只计一份**（按 target_id 去重）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "改备注重提")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    for note in ("第一条理由", "第二条理由"):
+        resp = test_client.patch(
+            f"/coach/diagnosis/finding/{finding_id}",
+            json={"adopt_state": 2, "adopt_note": note},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200, resp.text
+
+    feedbacks = asyncio_run(_snapshot_feedbacks(finding_id))
+    assert len(feedbacks) == 2, "备注变化仍要留痕（反馈不丢失）"
+    assert all(row[1] == 2 for row in feedbacks)
+    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before + 1, (
+        "同一条漏洞的多次不采纳只计一份证据（按 target_id 去重）"
+    )
+
+
+def test_patch_and_post_double_channel_counts_one_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """PATCH 审核 + POST 反馈（同一业务动作的两条通道）→ 证据只计一份。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "双通道")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    patched = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": "同一次审核"},
+        headers=auth_headers,
+    )
+    assert patched.status_code == 200, patched.text
+    posted = test_client.post(
+        "/coach/feedback",
+        json={
+            "target_type": 1,
+            "target_id": finding_id,
+            "decision": 2,
+            "reason": "同一次审核",
+            "rubric_dim": DEFAULT_DIMENSION_KEY,
+        },
+        headers=auth_headers,
+    )
+    assert posted.status_code in (200, 201), posted.text
+
+    feedbacks = asyncio_run(_snapshot_feedbacks(finding_id))
+    assert len(feedbacks) == 2, "两条通道都要留痕"
+    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before + 1, (
+        "同一业务动作的两条通道只计一份证据"
+    )
+
+
+def test_adoption_does_not_count_evidence(test_client, auth_headers, monkeypatch) -> None:
+    """「采纳」不归因：落一条 ``decision=1`` 的反馈，但候选计数**不变**。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "采纳不归因")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    resp = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 1, "adopt_note": "这条判断准确"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+
+    feedbacks = asyncio_run(_snapshot_feedbacks(finding_id))
+    assert len(feedbacks) == 1, "采纳也要留痕"
+    assert feedbacks[0][1] == 1, "采纳的反馈决策是 1"
+    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before, "采纳不得计入证据计数"
+
+
+# ============================================================
+# 修复轮 1：契约守护用例（F-4）
+# ============================================================
+
+
+def test_cross_user_cannot_run_diagnosis_on_other_case(test_client, auth_headers, monkeypatch) -> None:
+    """拿别人的 ``case_id`` + ``resume_id`` 跑诊断 → 4xx，且**不产生任何报告**（裁决 K-0）。
+
+    这条用例在原实现里**没有任何守护**：既有的越权用例只覆盖「读报告 / 改漏洞 / 写反馈」，
+    没有一条让 B 拿 A 的 ``resume_id`` 去跑 ``/run`` → 简历改用裸 CRUD 的变异存活。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "越权诊断")
+
+    username, password = asyncio_run(_make_consultant("run", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    other = _login(test_client, username, password)
+
+    before = asyncio_run(_snapshot_report_count())
+    resp = test_client.post(
+        "/coach/diagnosis/run",
+        json={"case_id": case_id, "resume_id": resume_id},
+        headers=other,
+    )
+    assert resp.status_code == 400, resp.text
+    assert "无权" in resp.json()["msg"]
+    assert asyncio_run(_snapshot_report_count()) == before, "越权诊断不得留下任何报告"
+
+
+def test_feedback_rejects_unsupported_target_type(test_client, auth_headers, monkeypatch) -> None:
+    """``target_type=2`` → 4xx，且**不落反馈行、不动候选计数**（F2）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "目标类型")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    resp = test_client.post(
+        "/coach/feedback",
+        json={"target_type": 2, "target_id": finding_id, "decision": 2, "reason": "x"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, resp.text
+    assert asyncio_run(_snapshot_feedbacks(finding_id)) == [], "被拒的反馈不得落库"
+    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before, "被拒的反馈不得写候选计数"
+
+
+def test_feedback_rejects_dimension_mismatch(test_client, auth_headers, monkeypatch) -> None:
+    """归因维度与目标漏洞的维度不一致 → 4xx（防误归因，裁决 K-4）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "维度不一致")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    before = asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY))
+    resp = test_client.post(
+        "/coach/feedback",
+        json={
+            "target_type": 1,
+            "target_id": finding_id,
+            "decision": 2,
+            "reason": "归错维度",
+            "rubric_dim": "not_the_real_dimension",
+        },
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, resp.text
+    assert "维度" in resp.json()["msg"]
+    assert asyncio_run(_snapshot_feedbacks(finding_id)) == [], "被拒的反馈不得落库"
+    assert asyncio_run(_candidate_evidence_count(DEFAULT_DIMENSION_KEY)) == before
+
+
+def test_other_consultant_diagnose_creates_own_report(test_client, auth_headers, monkeypatch) -> None:
+    """另一个顾问用**自己的**案件跑诊断（同一 rubric_version）→ 必须新建自己的报告（裁决 K-2）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+
+    case_a, resume_a = _make_case_with_resume(test_client, auth_headers, "A 的案件")
+    report_a = _run_diagnosis(test_client, auth_headers, case_a, resume_a)
+
+    username, password = asyncio_run(_make_consultant("ownreport", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
+    other = _login(test_client, username, password)
+    case_b = _create_case(test_client, other, "B 的案件")
+    data_b = _upload_resume(
+        test_client,
+        other,
+        case_b,
+        build_minimal_pdf("Zhang San backend engineer responsible for payment system"),
+    )
+    assert data_b.get("raw_text")
+    report_b = _run_diagnosis(test_client, other, case_b, int(data_b["id"]))
+
+    assert report_b["id"] != report_a["id"], "B 必须拿到自己的报告，不得命中 A 的报告"
+    assert report_b["case_id"] == case_b
+    assert report_b["resume_id"] == int(data_b["id"])
+    assert report_b["findings"], "B 的报告必须有漏洞清单"
+
+    # B 也读不到 A 的报告
+    detail = test_client.get(f"/coach/diagnosis/detail/{report_a['id']}", headers=other)
+    assert detail.status_code == 400, detail.text
+
+
+def test_candidate_status_stays_pending_when_candidate_already_exists(test_client, auth_headers, monkeypatch) -> None:
+    """G9 UPDATE 分支：候选**已存在**时再次不采纳 → status 仍恒为 0。
+
+    **本用例自造前置条件**（不依赖执行顺序）：审查实测
+    ``test_candidate_status_is_always_pending`` 整文件跑被杀、单独跑存活 ——
+    因为 UPDATE 分支只在同维度**已有**待审候选时才会走到。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "G9 UPDATE 分支")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding_id = report["findings"][0]["id"]
+
+    # 第一次不采纳 → 走 CREATE 分支，造出同维度的待审候选
+    first = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": "第一次不采纳"},
+        headers=auth_headers,
+    )
+    assert first.status_code == 200, first.text
+    before_rows = asyncio_run(_snapshot_candidates_for_dimension(DEFAULT_DIMENSION_KEY))
+    assert before_rows, "第一次不采纳必须造出待审候选"
+
+    # 第二次不采纳（备注不同 → 必定走 UPDATE 分支）
+    second = test_client.patch(
+        f"/coach/diagnosis/finding/{finding_id}",
+        json={"adopt_state": 2, "adopt_note": "第二次不采纳"},
+        headers=auth_headers,
+    )
+    assert second.status_code == 200, second.text
+
+    after_rows = asyncio_run(_snapshot_candidates_for_dimension(DEFAULT_DIMENSION_KEY))
+    assert len(after_rows) == len(before_rows), "同维度再次不采纳必须落到同一条候选，不得新建"
+    assert [row[0] for row in after_rows] == [row[0] for row in before_rows], "候选行 id 必须不变（证明走的是 UPDATE 分支）"
+    for row in after_rows:
+        assert row[1] == 0, f"候选 status 必须恒为 0，实际 {row[1]}（G9：AI 不得自动改 rubric）"

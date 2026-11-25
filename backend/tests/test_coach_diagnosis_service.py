@@ -11,6 +11,15 @@
    ``resume/structure.py`` 的抽取调用同样被 patch 到 → fake **必须按 ``schema`` 分派**，
    否则第 1 次抽取会拿到 ``FindingList``，断言会挂在跟真实原因无关的地方；
 4. **G9 硬边界**：AI 只能提「待审」候选（``status`` 恒为 0），不得自动改 rubric。
+
+**修复轮 1 补的守护**（Task 5 review 的 Important 5）：
+
+5. **severity 方向必须在提示词里声明**（裁决 R）：rubric 档位是「level 越大越符合标准」，
+   severity 是「越大越严重」—— 方向相反；而 ``chat_json`` 只发 ``response_format=json_object``，
+   pydantic 的字段描述到不了模型 → 方向只能靠提示词字符串声明。
+6. **``_overall_score`` 的口径**：无漏洞 100.0；只扣有漏洞的维度；得分恒在 [0, 100]；
+   权重和 ≠ 1.0 时按权重和**归一化**（M-5 的处置选择）。
+7. **``_align_to_rubric`` 的出处单一事实源**：模型回写的 ``source_ref`` 必须被方法论原值覆盖。
 """
 
 from __future__ import annotations
@@ -22,6 +31,7 @@ from pydantic import ValidationError
 
 from app.plugin.module_coach.diagnosis.prompt import build_diagnosis_prompt
 from app.plugin.module_coach.diagnosis.schema import Finding, FindingList
+from app.plugin.module_coach.diagnosis.service import DiagnosisService
 from app.plugin.module_coach.feedback.schema import (
     CANDIDATE_STATUS_PENDING,
     RubricCandidateCreateSchema,
@@ -177,3 +187,143 @@ def test_rubric_candidate_status_is_always_pending() -> None:
             evidence_count=1,
             status=1,
         )
+
+
+# ============================================================
+# 修复轮 1：提示词方向声明 + 得分口径 + 出处单一事实源
+# ============================================================
+
+
+def _service() -> DiagnosisService:
+    """构造一个不依赖数据库的诊断服务实例（只测纯函数，不碰 auth/db）。"""
+    return DiagnosisService.__new__(DiagnosisService)
+
+
+def test_prompt_declares_severity_direction() -> None:
+    """severity「越大越严重」的方向必须写进提示词（裁决 R）。
+
+    理由：rubric 的档位是「level 越大越符合标准」，而 severity 是「越大越严重」——
+    两者**方向相反**；而 ``LLMClient.chat_json`` 只发 ``response_format={"type":"json_object"}``，
+    pydantic 的字段描述（含「严重度 1轻微 2一般 3严重」）**根本不会到达模型** →
+    方向只能靠提示词字符串声明，否则模型会把 level 的档位直觉套到 severity 上，
+    导致严重度系统性反转、``overall_score`` 反向。
+
+    断言写成「能找到说明 severity 越大越严重的片段」，**不**钉某个英文字面量。
+    """
+    prompt = build_diagnosis_prompt(_snapshot(), ResumeStructure(name="张三"), "原文")
+
+    severity_rule = "\n".join(line for line in prompt.splitlines() if "severity" in line or "相反" in line)
+    assert severity_rule, "提示词必须出现 severity 相关规则"
+    assert "越大" in severity_rule, "severity 的方向（越大越严重）必须在提示词里写明"
+    assert "严重" in severity_rule, "severity 的档位含义（严重）必须在提示词里写明"
+    assert "相反" in severity_rule, "必须说明 severity 与评判标准 level 的方向相反"
+
+
+def test_overall_score_is_100_without_findings() -> None:
+    """没有漏洞 → 满分 100.0（得分口径的边界）。"""
+    assert _service()._overall_score([], _snapshot()) == 100.0
+
+
+def test_overall_score_deducts_only_the_affected_dimension() -> None:
+    """只有出现漏洞的维度扣分；某维度无漏洞 → 该维度不扣分。
+
+    ``_snapshot()`` 的权重是 0.6 + 0.4 = 1.0（真实方法论路径），
+    单维度 ``severity=3`` → ``100 * (1 - w * 3/3)`` = ``100 * (1 - 0.6)`` = 40.0。
+    """
+    rubric = _snapshot()
+    findings = [
+        Finding(
+            dimension_key="impact_quantification",
+            severity=3,
+            evidence="e",
+            suggestion="s",
+            source_ref="手册 §1",
+        )
+    ]
+    assert _service()._overall_score(findings, rubric) == 40.0
+
+    # 另一个维度（叙事一致性）没有漏洞 → 不扣分；给它加上漏洞后分数必须更低
+    with_both = findings + [
+        Finding(
+            dimension_key="narrative_consistency",
+            severity=3,
+            evidence="e2",
+            suggestion="s2",
+            source_ref="手册 §2",
+        )
+    ]
+    assert _service()._overall_score(with_both, rubric) < 40.0
+
+
+def test_overall_score_is_clamped_into_valid_range() -> None:
+    """极端场景（所有维度都被判最严重）→ 得分 0.0，且得分恒落在 [0, 100]。"""
+    rubric = _snapshot()
+    findings = [
+        Finding(dimension_key=key, severity=3, evidence="e", suggestion="s", source_ref="r")
+        for key in ("impact_quantification", "narrative_consistency")
+    ]
+    score = _service()._overall_score(findings, rubric)
+    assert score == 0.0, "扣分打到 100% 时得分必须是 0"
+    assert 0.0 <= score <= 100.0, "得分必须恒在 [0, 100]"
+
+
+def test_overall_score_normalizes_weight_sum() -> None:
+    """权重和 ≠ 1.0 时按权重和**归一化**（M-5 的处置：归一化，不抛错）。
+
+    为什么选归一化而不是抛错：① 得分口径必须**全定义**（方法论资产异常不该把
+    「算分」变成抛错路径）；② 真实方法论权重和为 1.0，归一化在正常路径下**不改变结果**；
+    ③ 归一化把「权重和 ≠ 1.0」从「被钳位静默掩盖」变成「显式的相对权重语义」。
+    """
+    rubric = RubricSnapshot(
+        scene="resume",
+        version=1,
+        dimensions=[
+            RubricDimension(
+                key="a",
+                name="维度A",
+                weight=0.4,
+                source_ref="手册 §1",
+                criteria=[RubricCriterion(level=1, desc="x")],
+            ),
+            RubricDimension(
+                key="b",
+                name="维度B",
+                weight=0.4,
+                source_ref="手册 §2",
+                criteria=[RubricCriterion(level=1, desc="y")],
+            ),
+        ],
+    )
+    findings = [
+        Finding(
+            dimension_key="a",
+            severity=3,
+            evidence="e",
+            suggestion="s",
+            source_ref="手册 §1",
+        )
+    ]
+    # 归一化后 a 的相对权重 = 0.4 / 0.8 = 0.5 → 100 * (1 - 0.5 * 3/3) = 50.0
+    assert _service()._overall_score(findings, rubric) == 50.0
+
+
+def test_align_to_rubric_takes_source_ref_from_methodology() -> None:
+    """出处以方法论为**单一事实源**：模型回写的 ``source_ref`` 一律被方法论原值覆盖。
+
+    没有这条断言，「模型回写的出处恰好与方法论相同」的假数据会让契约**测不出来**。
+    """
+    result = FindingList(
+        findings=[
+            Finding(
+                dimension_key="impact_quantification",
+                severity=2,
+                evidence="e",
+                suggestion="s",
+                source_ref="FAKE_MODEL_REF",
+            )
+        ]
+    )
+    aligned = _service()._align_to_rubric(result, _snapshot())
+    assert len(aligned) == 1
+    assert aligned[0].source_ref == "手册 §1", "出处必须取方法论里的值"
+    assert aligned[0].source_ref != "FAKE_MODEL_REF", "不得采信模型回写的出处"
