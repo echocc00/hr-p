@@ -25,6 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.enums import RET
 from app.core.base_schema import AuthSchema, PageResultSchema
 from app.core.exceptions import CustomException
+from app.modules.system.role.model import RoleModel
+from app.modules.system.user.model import UserRolesModel
 
 from .crud import CoachRubricVersionCRUD
 from .loader import RubricLoader, ensure_supported_scene
@@ -38,6 +40,10 @@ from .schema import (
     RubricSnapshot,
     RubricVersionOutSchema,
 )
+
+# 平台管理员角色码：与 initialize.py 的授权矩阵保持一致
+# （module_coach:rubric:publish 授给 ADMIN + SUPER_ADMIN 两个角色）
+ADMIN_ROLE_CODES: frozenset[str] = frozenset({"ADMIN", "SUPER_ADMIN"})
 
 
 class RubricService:
@@ -74,18 +80,46 @@ class RubricService:
     # 发布
     # ============================================================
 
-    def ensure_admin(self) -> None:
+    async def ensure_admin(self) -> None:
         """G9：发布方法论是**平台管理员专属**动作。
 
         AI 只能提候选，方法论的生效版本必须由人显式发布 ——
         否则「AI 改了自己的评判依据」，方法论资产就不可信了。
 
+        放行口径：**持 ADMIN / SUPER_ADMIN 角色** 或 **是超管**。
+        与 ``initialize.py`` 的授权矩阵一致（publish 权限串授给这两个角色）——
+        权限串与实际能力不能给出两个互相矛盾的答案
+        （否则给非超管挂 ADMIN 角色后，底座放行而服务层 403）。
+
         异常:
-        - CustomException: 当前用户不是平台管理员时抛出（403）。
+        - CustomException: 当前用户既非管理员角色、也非超管时抛出（403）。
         """
         user = self.auth.user
-        if not user or not user.is_superuser:
+        if not user or not user.id:
             raise CustomException(msg="仅平台管理员可发布方法论版本", code=RET.FORBIDDEN.code)
+        if user.is_superuser:
+            return
+        if await self.has_admin_role(user.id):
+            return
+        raise CustomException(msg="仅平台管理员可发布方法论版本", code=RET.FORBIDDEN.code)
+
+    async def has_admin_role(self, user_id: int) -> bool:
+        """判断用户是否持有**启用中**的管理员角色。
+
+        参数:
+        - user_id (int): 用户 ID。
+
+        返回:
+        - bool: 持有 ADMIN / SUPER_ADMIN 角色返回 True；否则 False。
+        """
+        codes = (
+            await self.db.execute(
+                select(RoleModel.code)
+                .join(UserRolesModel, UserRolesModel.role_id == RoleModel.id)
+                .where(UserRolesModel.user_id == user_id, RoleModel.status == 0)
+            )
+        ).scalars().all()
+        return bool(ADMIN_ROLE_CODES.intersection(codes))
 
     def resolve_rubric_file(self, file_path: str) -> Path:
         """把请求里的文件路径解析成方法论根目录内的真实文件。
@@ -134,12 +168,15 @@ class RubricService:
         ③ 同一场景同一版本的**幂等**处理：内容指纹相同且已生效 → 直接返回，不新增行、
            不改动发布时间；
         ④ 事务内「先置 0 再置 1」：旧生效版本置为历史，新版本置为生效；
-        ⑤ flush 后校验该场景下 ``status=1`` 的行数 == 1（软约束，见下方说明）。
+        ⑤ flush 落库（置 0 与置 1 在**同一事务**内完成，要么都成、要么都回滚）。
 
         关于「同一场景 status=1 唯一」的实现取舍（裁决 H）：
         **没有**使用 PostgreSQL 部分唯一索引（``WHERE status=1``）—— 那会绑定方言，
-        底座是 MySQL/PG 双支持。改用「事务内先置 0 再置 1 + 行数校验」的软约束：
-        两次写都在同一事务里，要么都成、要么都回滚；行数校验兜住异常路径。
+        底座是 MySQL/PG 双支持。改用「事务内先置 0 再置 1」的软约束。
+        **生效版本唯一性只由这一步保证**：置 0 循环把该场景下所有 ``status=1`` 的行
+        （目标行除外）改成历史，目标行随后置 1 —— 落库后 ``status=1`` 必然恰好一行。
+        此处**不再**做第二次行数校验：在置 0 之后那个计数恒为 1，是不可达的死代码，
+        留着只会让后人误以为这里还有第二道防线。
         代价是极端并发下（同一场景首次发布、且两个事务完全同时）仍可能短暂双生效，
         故额外用 ``SELECT ... FOR UPDATE`` 把同一场景的并发发布串行化。
 
@@ -152,10 +189,10 @@ class RubricService:
         - RubricOutSchema: 发布结果（版本记录 + 该版本的方法论维度）。
 
         异常:
-        - CustomException: 非管理员、路径越界、文件不存在/非法、场景不一致、生效版本数异常。
+        - CustomException: 非管理员、路径越界、文件不存在/非法、场景不一致、文件名版本号与内容版本号不一致。
         """
         ensure_supported_scene(scene)
-        self.ensure_admin()
+        await self.ensure_admin()
 
         path = self.resolve_rubric_file(file_path)
         snapshot = self.loader.load_path(path)
@@ -216,10 +253,9 @@ class RubricService:
             target.updated_id = user_id
         await self.db.flush()
 
-        # ③ 软约束校验：同一场景下生效版本必须恰好一条（不满足 → 抛错回滚事务）
-        active_count = await self.crud().count(scene=scene, status=RUBRIC_STATUS_ACTIVE)
-        if active_count != 1:
-            raise CustomException(msg=f"发布失败：场景 {scene} 的生效版本数为 {active_count}，应为 1")
+        # 生效版本唯一性到此为止：上面的置 0 循环 + 置 1 在同一事务内完成，
+        # 落库后该场景的 status=1 必然恰好一行 —— 此处不再做第二次行数校验
+        # （那个计数在置 0 之后恒为 1，是不可达的死代码）。
 
         return self._to_out_schema(target, snapshot)
 
@@ -280,8 +316,37 @@ class RubricService:
             out_schema=RubricVersionOutSchema,
         )
 
+    async def load_published(self, scene: str, version: int) -> RubricSnapshot:
+        """加载「**已发布**」版本的快照，并校验磁盘文件未被发布后偷改。
+
+        版本对比是**审计视图**：它必须展示「发布过的内容」。
+        若只读盘不比对发布记录，发布后被直接改动的文件会把**从未发布/审批**的内容
+        原样带进对比结果 —— 管理员据此评审会误判「这次改了什么」。
+
+        参数:
+        - scene (str): 场景（resume / call）。
+        - version (int): 版本号。
+
+        返回:
+        - RubricSnapshot: 该版本发布时的方法论快照。
+
+        异常:
+        - CustomException: 版本未发布过、文件缺失/非法、或文件内容与发布记录不一致（漂移）。
+        """
+        row = await self.crud().get(scene=scene, version=version)
+        if row is None:
+            raise CustomException(msg=f"方法论版本 {version} 未发布过，无法参与版本对比")
+        path = self.resolve_rubric_file(row.file_path)
+        snapshot = self.loader.load_path(path)
+        if snapshot.checksum != row.checksum:
+            raise CustomException(msg=f"方法论文件内容已变更（{row.file_path}），该版本在发布后被改动过，请重新发布后再对比")
+        return snapshot
+
     async def diff(self, scene: str, from_version: int, to_version: int) -> RubricDiffSchema:
         """对比两个方法论版本。
+
+        两个版本都按**发布记录**加载（``load_published``）：磁盘文件在发布后被改动过
+        一律报错，避免把未审批的内容带进审计视图。
 
         参数:
         - scene (str): 场景（resume / call）。
@@ -292,11 +357,11 @@ class RubricService:
         - RubricDiffSchema: 差异（新增 / 删除 / 变化 / 未变化的维度）。
 
         异常:
-        - CustomException: 场景不支持或任一版本文件缺失/非法。
+        - CustomException: 场景不支持、版本未发布过，或任一版本文件缺失/非法/已漂移。
         """
         ensure_supported_scene(scene)
-        before = self.loader.load(scene, from_version)
-        after = self.loader.load(scene, to_version)
+        before = await self.load_published(scene, from_version)
+        after = await self.load_published(scene, to_version)
 
         before_map = {dim.key: dim for dim in before.dimensions}
         after_map = {dim.key: dim for dim in after.dimensions}

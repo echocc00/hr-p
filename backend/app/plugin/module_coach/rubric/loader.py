@@ -98,6 +98,8 @@ def parse_rubric_yaml(raw: str, source_name: str) -> RubricSnapshot:
         except (TypeError, ValueError) as exc:
             raise CustomException(msg=f"方法论维度 {dim.get('key')} 的 weight 不是数字（{source_name}）") from exc
         if not dim.get("source_ref"):
+            # 第二道防线：schema 的 ``Field(..., min_length=1)`` 已兜底空值，
+            # 这条显式校验是为**报错文案**而设（指名哪个维度缺出处）—— 别当成可删的重复逻辑。
             raise CustomException(msg=f"方法论维度 {dim.get('key')} 缺少 source_ref（{source_name}）")
         if not dim.get("criteria"):
             raise CustomException(msg=f"方法论维度 {dim.get('key')} 缺少评判标准 criteria（{source_name}）")
