@@ -1,0 +1,66 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# ---- Node ----
+node_modules/
+dist/
+build/
+.vite/
+*.local
+.pnpm-store/
+
+# ---- 环境与密钥（绝对不能提交）----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ---- 业务敏感数据（简历、录音、转写）----
+# 这些是个人敏感信息，一律不入库；评测样本请用脱敏后的人工标注文件
+data/
+uploads/
+recordings/
+transcripts/
+*.mp3
+*.m4a
+*.wav
+*.aac
+
+# ---- 评测集原始简历（脱敏后的期望标注应单独管理）----
+eval/resumes/*.pdf
+eval/resumes/*.docx
+eval/resumes/*.doc
+
+# ---- 数据库 ----
+*.sqlite
+*.sqlite3
+*.db
+pgdata/
+mysql_data/
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# ---- 日志 ----
+logs/
+*.log
+
+# ---- 临时 ----
+tmp/
+.temp/
+.coverage.*
+htmlcov/
