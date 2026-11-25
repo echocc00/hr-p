@@ -23,7 +23,8 @@ provider key —— 密钥边界就破了。底座 ``app/modules/ai/chat/service
 未启用前不得用本链路处理真实简历（直连分支更是连网关都没有）。
 
 应用侧只保证**不往外发敏感信息**：失败消息与日志**不回显**模型原始输出、
-**不回显**网关响应体（两者都可能带密钥 / 简历原文）；排查靠网关自己的日志。
+**不回显**网关响应体（两者都可能带密钥 / 简历原文）、**不回显**调用方传入的
+模型档位值（可能是 PII）；排查靠网关自己的日志。
 
 **失败摘要的构成（硬约束）**：失败摘要只由 pydantic 错误的**字段路径 + 错误类型**构成，
 且字段路径经**与 schema 无关的白名单过滤**—— 模型输出、校验器消息、模型返回的键名
@@ -132,9 +133,6 @@ _SECRET_QUERY_SUFFIXES: tuple[str, ...] = (
     "_jwt",
     "-jwt",
 )
-
-# 未知档位时回显入参的长度上限（档位名是调用方传的，超长入参原样回显会把内容带进错误消息）
-_MODEL_TIER_ECHO_LIMIT = 64
 
 # loc 的「安全段」白名单：只放行像标识符的段（schema 字段名）与整数下标；
 # 其余（模型返回的键名、中文、含数字串、超长段……）一律替换成 <?>。
@@ -311,24 +309,6 @@ def _describe_llm_failure(exc: Exception) -> str:
     return type(exc).__name__
 
 
-def _tier_echo(model_tier: Any) -> str:
-    """把未知档位的入参回显截断到合理长度。
-
-    档位名是**调用方自己传的**（4xx 语义），但原样回显超长入参等于把内容
-    整段带进错误消息与日志 → 截断到 :data:`_MODEL_TIER_ECHO_LIMIT` 字符。
-
-    参数:
-    - model_tier (Any): 调用方传入的档位名。
-
-    返回:
-    - str: 截断后的回显文本（超长时以 ``…`` 结尾）。
-    """
-    text = str(model_tier or "").strip()
-    if len(text) <= _MODEL_TIER_ECHO_LIMIT:
-        return text
-    return text[:_MODEL_TIER_ECHO_LIMIT] + "…"
-
-
 def _extract_message_content(response: Any) -> str:
     """从 OpenAI 兼容响应里取出 ``choices[0].message.content``。
 
@@ -409,10 +389,12 @@ class LLMClient:
 
         异常:
         - CustomException: 档位不在支持列表里（不静默换成别的模型 —— 成本治理要显式）。
+          消息**不回显传入的原始档位值**（裁决 L）—— 入参可能含 PII，
+          而「截断」拦不住 18 位身份证号（只有 18 个字符）；消息里只保留支持档位清单。
         """
         tier = str(model_tier or "").strip().lower()
         if tier not in SUPPORTED_MODEL_TIERS:
-            raise CustomException(msg=f"未知的模型档位：{_tier_echo(model_tier)}（支持：{'、'.join(sorted(SUPPORTED_MODEL_TIERS))}）")
+            raise CustomException(msg=f"未知的模型档位（支持：{'、'.join(sorted(SUPPORTED_MODEL_TIERS))}）")
         if tier == MODEL_TIER_FAST:
             return _first_non_empty(coach_settings.LLM_MODEL_FAST, coach_settings.LLM_MODEL, settings.OPENAI_MODEL)
         return _first_non_empty(coach_settings.LLM_MODEL, settings.OPENAI_MODEL)
