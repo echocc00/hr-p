@@ -4,6 +4,6 @@
 name = "coach"
 title = "辅导工作台"
 version = "0.1.0"
-description = "猎头 AI 辅导工作台业务模块：辅导案件主档与简历上传解析。"
+description = "猎头 AI 辅导工作台业务模块：辅导案件主档、简历上传解析与方法论引擎（rubric 版本与快照）。"
 optional = true
-tags = ["coach", "case", "resume"]
+tags = ["coach", "case", "resume", "rubric"]

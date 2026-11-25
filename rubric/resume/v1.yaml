@@ -1,0 +1,37 @@
+scene: resume
+version: 1
+dimensions:
+  - key: impact_quantification
+    name: 成果量化
+    weight: 0.4
+    source_ref: "占位：待补方法论出处（猎头本人的方法论手册章节）"
+    criteria:
+      - level: 3
+        desc: 每段经历都含可验证的数字或比例
+        evidence_hint: "含数字的 bullet 占比 > 80%"
+      - level: 2
+        desc: 部分经历含数字
+      - level: 1
+        desc: 全部为职责描述，无量化结果
+  - key: narrative_consistency
+    name: 叙事一致性
+    weight: 0.3
+    source_ref: "占位：待补方法论出处（猎头本人的方法论手册章节）"
+    criteria:
+      - level: 3
+        desc: 经历时间线连续，跳跃有说明
+      - level: 2
+        desc: 时间线有小跳跃但可解释
+      - level: 1
+        desc: 时间线存在无法解释的空档
+  - key: job_alignment
+    name: 岗位对齐
+    weight: 0.3
+    source_ref: "占位：待补方法论出处（猎头本人的方法论手册章节）"
+    criteria:
+      - level: 3
+        desc: 简历核心卖点与 JD 首要要求一一对应
+      - level: 2
+        desc: 卖点与 JD 有交集但不完整
+      - level: 1
+        desc: 与 JD 要求的关键词几乎无交集

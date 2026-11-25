@@ -83,7 +83,7 @@ TMP_V2 = textwrap.dedent("""
             desc: 全部为职责描述
       - key: narrative_consistency
         name: 叙事一致性
-        weight: 0.3
+        weight: 0.4
         source_ref: "临时资产：叙事一致性"
         criteria:
           - level: 3
@@ -92,7 +92,7 @@ TMP_V2 = textwrap.dedent("""
             desc: 时间线存在空档
       - key: job_alignment
         name: 岗位对齐
-        weight: 0.2
+        weight: 0.1
         source_ref: "临时资产：岗位对齐"
         criteria:
           - level: 3
@@ -279,6 +279,17 @@ def test_rubric_publish_rejects_scene_mismatch(test_client, auth_headers) -> Non
     assert "resume" in resp.json()["msg"]
 
 
+def test_rubric_publish_rejects_file_name_version_mismatch(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """文件名版本号与内容版本号对不上必须拒绝发布（否则发布记录的版本与资产脱节）。"""
+    base = _base(test_client)
+    _write(tmp_path, "resume", 5, TMP_V1)  # 文件名 v5.yaml，内容里写的是 version: 1
+    with monkeypatch.context() as mp:
+        mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+        resp = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v5.yaml"}, headers=auth_headers)
+        assert resp.status_code == 400, resp.text
+        assert "版本号不一致" in resp.json()["msg"]
+
+
 # ============================================================
 # 版本治理：生效唯一 / 幂等 / diff
 # ============================================================
@@ -289,30 +300,32 @@ def test_rubric_publish_keeps_single_active_version(test_client, auth_headers, t
     base = _base(test_client)
     _write(tmp_path, "resume", 1, TMP_V1)
     _write(tmp_path, "resume", 2, TMP_V2)
-    with monkeypatch.context() as mp:
-        mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
-        first = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers)
-        assert first.status_code == 200, first.text
-        assert first.json()["data"]["status"] == 1
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+            first = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers)
+            assert first.status_code == 200, first.text
+            assert first.json()["data"]["status"] == 1
 
-        second = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v2.yaml"}, headers=auth_headers)
-        assert second.status_code == 200, second.text
-        assert second.json()["data"]["version"] == 2
-        assert second.json()["data"]["status"] == 1
+            second = test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v2.yaml"}, headers=auth_headers)
+            assert second.status_code == 200, second.text
+            assert second.json()["data"]["version"] == 2
+            assert second.json()["data"]["status"] == 1
 
-        listing = test_client.get(f"{base}/list", params={"scene": "resume", "page_size": 100}, headers=auth_headers)
-        assert listing.status_code == 200, listing.text
-        items = listing.json()["data"]["items"]
-        by_version = {item["version"]: item for item in items}
-        assert by_version[1]["status"] == 0, "旧版本应自动置为历史"
-        assert by_version[2]["status"] == 1
-        assert sum(1 for item in items if item["status"] == 1) == 1, "同一场景下生效版本必须唯一"
+            listing = test_client.get(f"{base}/list", params={"scene": "resume", "page_size": 100}, headers=auth_headers)
+            assert listing.status_code == 200, listing.text
+            items = listing.json()["data"]["items"]
+            by_version = {item["version"]: item for item in items}
+            assert by_version[1]["status"] == 0, "旧版本应自动置为历史"
+            assert by_version[2]["status"] == 1
+            assert sum(1 for item in items if item["status"] == 1) == 1, "同一场景下生效版本必须唯一"
 
-        current = test_client.get(f"{base}/current/resume", headers=auth_headers)
-        assert current.status_code == 200, current.text
-        assert current.json()["data"]["version"] == 2
-
-    _restore_real_resume(test_client, auth_headers)
+            current = test_client.get(f"{base}/current/resume", headers=auth_headers)
+            assert current.status_code == 200, current.text
+            assert current.json()["data"]["version"] == 2
+    finally:
+        # 无论断言是否通过，都把 resume 场景恢复成仓库根的真实资产，避免污染后续用例
+        _restore_real_resume(test_client, auth_headers)
 
 
 def test_rubric_publish_is_idempotent(test_client, auth_headers) -> None:
@@ -331,24 +344,24 @@ def test_rubric_diff_between_versions(test_client, auth_headers, tmp_path, monke
     base = _base(test_client)
     _write(tmp_path, "resume", 1, TMP_V1)
     _write(tmp_path, "resume", 2, TMP_V2)
-    with monkeypatch.context() as mp:
-        mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
-        assert test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers).status_code == 200
-        assert test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v2.yaml"}, headers=auth_headers).status_code == 200
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+            assert test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=auth_headers).status_code == 200
+            assert test_client.post(f"{base}/publish", json={"scene": "resume", "file_path": "resume/v2.yaml"}, headers=auth_headers).status_code == 200
 
-        diff = test_client.get(f"{base}/diff/resume", params={"from_version": 1, "to_version": 2}, headers=auth_headers)
-        assert diff.status_code == 200, diff.text
-        data = diff.json()["data"]
-        assert data["scene"] == "resume"
-        assert data["from_version"] == 1 and data["to_version"] == 2
-        assert "job_alignment" in data["added"]
-        assert "impact_quantification" in data["changed"]
-        assert [c["key"] for c in data["changed"]] == ["impact_quantification"]
-        assert data["changed"][0]["weight_before"] == 0.6
-        assert data["changed"][0]["weight_after"] == 0.5
-        assert "narrative_consistency" in data["unchanged"]
-
-    _restore_real_resume(test_client, auth_headers)
+            diff = test_client.get(f"{base}/diff/resume", params={"from_version": 1, "to_version": 2}, headers=auth_headers)
+            assert diff.status_code == 200, diff.text
+            data = diff.json()["data"]
+            assert data["scene"] == "resume"
+            assert data["from_version"] == 1 and data["to_version"] == 2
+            assert "job_alignment" in data["added"]
+            assert [c["key"] for c in data["changed"]] == ["impact_quantification"]
+            assert data["changed"][0]["weight_before"] == 0.6
+            assert data["changed"][0]["weight_after"] == 0.5
+            assert "narrative_consistency" in data["unchanged"]
+    finally:
+        _restore_real_resume(test_client, auth_headers)
 
 
 # ============================================================

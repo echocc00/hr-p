@@ -46,21 +46,22 @@ VALID_RUBRIC = textwrap.dedent("""
 """)
 
 
-def _write_rubric(root: Path, scene: str, version: int, raw: str) -> Path:
+def _write_rubric(root: Path, scene: str, version: int, raw: str | None = None) -> Path:
     """在临时方法论根目录下写一个版本文件。
 
     参数:
     - root (Path): 方法论根目录。
     - scene (str): 场景目录名。
     - version (int): 版本号。
-    - raw (str): YAML 文本。
+    - raw (str | None): YAML 文本；None 表示用 VALID_RUBRIC 并把版本号改成 version。
 
     返回:
     - Path: 写入的文件路径。
     """
     path = root / scene / f"v{version}.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(raw, encoding="utf-8")
+    content = raw if raw is not None else VALID_RUBRIC.replace("version: 1", f"version: {version}")
+    path.write_text(content, encoding="utf-8")
     return path
 
 
@@ -313,16 +314,16 @@ def test_repo_root_is_above_backend_dir() -> None:
 
 def test_loader_list_versions_sorted(tmp_path: Path) -> None:
     """版本枚举按版本号升序。"""
-    _write_rubric(tmp_path, "resume", 2, VALID_RUBRIC)
-    _write_rubric(tmp_path, "resume", 10, VALID_RUBRIC)
-    _write_rubric(tmp_path, "resume", 1, VALID_RUBRIC)
+    _write_rubric(tmp_path, "resume", 2)
+    _write_rubric(tmp_path, "resume", 10)
+    _write_rubric(tmp_path, "resume", 1)
     versions = RubricLoader(root=tmp_path).list_versions("resume")
     assert [v for v, _ in versions] == [1, 2, 10]
 
 
 def test_loader_load_returns_snapshot_with_checksum(tmp_path: Path) -> None:
     """加载返回带内容指纹的快照。"""
-    path = _write_rubric(tmp_path, "resume", 1, VALID_RUBRIC)
+    path = _write_rubric(tmp_path, "resume", 1)
     snap = RubricLoader(root=tmp_path).load("resume", 1)
     assert snap.scene == "resume"
     assert snap.version == 1
@@ -332,10 +333,18 @@ def test_loader_load_returns_snapshot_with_checksum(tmp_path: Path) -> None:
 
 def test_loader_load_without_version_picks_latest(tmp_path: Path) -> None:
     """不指定版本时取磁盘上最大版本。"""
-    _write_rubric(tmp_path, "resume", 1, VALID_RUBRIC)
-    _write_rubric(tmp_path, "resume", 3, VALID_RUBRIC)
+    _write_rubric(tmp_path, "resume", 1)
+    _write_rubric(tmp_path, "resume", 3)
     snap = RubricLoader(root=tmp_path).load("resume")
     assert snap.version == 3
+
+
+def test_loader_rejects_version_mismatch_between_file_name_and_content(tmp_path: Path) -> None:
+    """文件名版本号与内容里的 version 对不上必须报错（否则方法论版本会串）。"""
+    _write_rubric(tmp_path, "resume", 9, raw=VALID_RUBRIC)
+    with pytest.raises(CustomException) as exc:
+        RubricLoader(root=tmp_path).load("resume", 9)
+    assert "resume/v9.yaml" in str(exc.value)
 
 
 def test_loader_load_missing_file_raises_with_filename(tmp_path: Path) -> None:
@@ -371,7 +380,15 @@ def test_checksum_of_is_sha256_prefix16(tmp_path: Path) -> None:
     assert RubricLoader.checksum_of(path) == expected
 
 
-def test_loader_list_versions_unknown_scene_returns_empty(tmp_path: Path) -> None:
+def test_version_of_parses_file_name(tmp_path: Path) -> None:
+    """文件名版本号解析：v3.yaml → 3；不带版本号的命名 → None。"""
+    assert RubricLoader.version_of(tmp_path / "v3.yaml") == 3
+    assert RubricLoader.version_of(tmp_path / "v12.yaml") == 12
+    assert RubricLoader.version_of(tmp_path / "method.yaml") is None
+    assert RubricLoader.version_of(tmp_path / "vX.yaml") is None
+
+
+def test_loader_list_versions_unknown_scene_raises(tmp_path: Path) -> None:
     """未知场景直接报错，不返回空列表（避免上层把「场景写错」当成「没有方法论」）。"""
     with pytest.raises(CustomException):
         RubricLoader(root=tmp_path).list_versions("nonexistent")

@@ -43,6 +43,7 @@ dependencies = [
     "cos-python-sdk-v5==1.9.44",
     "pypdf==7.1.1",                           # PDF 纯文本抽取（简历解析）
     "python-docx==1.2.0",                     # DOCX 纯文本抽取（简历解析）
+    "pyyaml==6.0.3",                          # 方法论 YAML 解析（rubric 方法论引擎；显式声明，不靠 agno 的传递依赖）
 ]
 
 # 数据库驱动按需安装：uv sync --extra mysql / --extra postgres / --extra sqlite

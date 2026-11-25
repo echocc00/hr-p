@@ -1,0 +1,39 @@
+scene: call
+version: 1
+dimensions:
+  - key: coverage
+    name: 沟通覆盖度
+    weight: 0.4
+    source_ref: "占位：待补方法论出处（猎头本人的方法论手册章节）"
+    criteria:
+      - level: 3
+        desc: 关键信息点全部问到，且有追问
+        evidence_hint: "必问清单命中率 = 100%"
+      - level: 2
+        desc: 问到大部分关键信息点
+      - level: 1
+        desc: 只聊到寒暄与表面信息
+  - key: concern_discovery
+    name: 顾虑挖掘
+    weight: 0.3
+    source_ref: "占位：待补方法论出处（猎头本人的方法论手册章节）"
+    criteria:
+      - level: 3
+        desc: 主动挖出并确认了求职者的真实顾虑
+        evidence_hint: "顾虑清单有证据支撑且经求职者确认"
+      - level: 2
+        desc: 提到顾虑但未深入确认
+      - level: 1
+        desc: 未触及求职者的顾虑
+  - key: intent_signal
+    name: 意向判断
+    weight: 0.3
+    source_ref: "占位：待补方法论出处（猎头本人的方法论手册章节）"
+    criteria:
+      - level: 3
+        desc: 意向强度有行为证据（时间投入、决策链、竞品对比）
+        evidence_hint: "至少一条可验证的行为信号"
+      - level: 2
+        desc: 意向表态明确但缺行为证据
+      - level: 1
+        desc: 意向表态模糊或自相矛盾

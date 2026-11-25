@@ -1,0 +1,84 @@
+"""方法论引擎的 HTTP 路由（前缀 ``/rubric``）。
+
+底座动态路由发现（``app/core/discover.py``）会把本模块的 router 挂到 ``/coach/rubric``。
+
+⚠️ 底座会把 controller 模块里**顶层定义的所有 APIRouter 实例**都注册进去，
+所以本模块**只定义一个** router 变量（``CoachRubricRouter``），不要另起无关的 router。
+
+权限串（与 ``module_example:demo:detail`` 同一格式）：
+- ``module_coach:rubric:query``  —— 版本清单（列表语义）
+- ``module_coach:rubric:detail`` —— 当前生效快照（内容语义，返回完整维度与档位）
+- ``module_coach:rubric:publish``—— 发布新版本（**再叠加**平台管理员专属校验，G9）
+- ``module_coach:rubric:diff``   —— 版本对比
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Body, Depends, Path, Query, Security
+from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.response import ResponseSchema, SuccessResponse
+from app.core.base_schema import AuthSchema, PageResultSchema, PaginationQueryParam
+from app.core.dependencies import AuthPermission, db_getter
+from app.core.router_class import OperationLogRoute
+
+from .schema import RubricDiffSchema, RubricOutSchema, RubricPublishSchema, RubricSnapshot, RubricVersionOutSchema
+from .service import RubricService
+
+CoachRubricRouter = APIRouter(route_class=OperationLogRoute, prefix="/rubric", tags=["方法论引擎"])
+
+
+@CoachRubricRouter.get("/current/{scene}", summary="获取当前生效的方法论快照", response_model=ResponseSchema[RubricSnapshot])
+async def get_rubric_current_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:detail"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    scene: Annotated[str, Path(description="场景(resume|call)")],
+) -> JSONResponse:
+    result_dict: RubricSnapshot = await RubricService(auth, db).current(scene)
+    return SuccessResponse(data=result_dict, msg="获取当前方法论成功")
+
+
+@CoachRubricRouter.get("/list", summary="分页查询方法论版本", response_model=ResponseSchema[PageResultSchema[RubricVersionOutSchema]])
+async def get_rubric_list_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:query"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    page: Annotated[PaginationQueryParam, Depends()],
+    scene: Annotated[str | None, Query(description="场景过滤(resume|call)，为空则不限场景")] = None,
+) -> JSONResponse:
+    # 底座 PaginationQueryParam 的默认值是 [{"id": "asc"}]（全站统一默认）；
+    # 方法论版本列表默认按版本号倒序（新的在前），只有客户端显式指定排序时才用客户端的。
+    order_by = None if page.order_by == [{"id": "asc"}] else page.order_by
+    result_dict: PageResultSchema[RubricVersionOutSchema] = await RubricService(auth, db).list_versions(
+        scene=scene,
+        page_no=page.page_no,
+        page_size=page.page_size,
+        order_by=order_by,
+    )
+    return SuccessResponse(data=result_dict, msg="查询方法论版本列表成功")
+
+
+@CoachRubricRouter.post("/publish", summary="发布方法论版本（仅平台管理员）", response_model=ResponseSchema[RubricOutSchema])
+async def publish_rubric_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:publish"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    data: Annotated[RubricPublishSchema, Body(description="发布参数")],
+) -> JSONResponse:
+    result_dict: RubricOutSchema = await RubricService(auth, db).publish(
+        scene=data.scene,
+        file_path=data.file_path,
+        published_by=auth.user.id if auth.user else None,
+    )
+    return SuccessResponse(data=result_dict, msg="发布方法论版本成功")
+
+
+@CoachRubricRouter.get("/diff/{scene}", summary="对比两个方法论版本", response_model=ResponseSchema[RubricDiffSchema])
+async def get_rubric_diff_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:diff"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    scene: Annotated[str, Path(description="场景(resume|call)")],
+    from_version: Annotated[int, Query(description="基准版本号", ge=1)],
+    to_version: Annotated[int, Query(description="目标版本号", ge=1)],
+) -> JSONResponse:
+    result_dict: RubricDiffSchema = await RubricService(auth, db).diff(scene=scene, from_version=from_version, to_version=to_version)
+    return SuccessResponse(data=result_dict, msg="对比方法论版本成功")

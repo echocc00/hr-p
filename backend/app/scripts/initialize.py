@@ -75,6 +75,11 @@ class InitializeData:
         {"name": "简历查询", "permission": "module_coach:resume:query", "order": 7},
         {"name": "简历详情", "permission": "module_coach:resume:detail", "order": 8},
         {"name": "简历上传", "permission": "module_coach:resume:create", "order": 9},
+        # 方法论引擎：发布权限另叠加「平台管理员专属」校验（G9：AI 不得自动发布方法论）
+        {"name": "方法论查询", "permission": "module_coach:rubric:query", "order": 10},
+        {"name": "方法论详情", "permission": "module_coach:rubric:detail", "order": 11},
+        {"name": "方法论发布", "permission": "module_coach:rubric:publish", "order": 12},
+        {"name": "方法论版本对比", "permission": "module_coach:rubric:diff", "order": 13},
     ]
     # 自动获得 coach 权限的管理员角色
     _COACH_ADMIN_ROLE_CODES: tuple[str, ...] = ("SUPER_ADMIN", "ADMIN")
