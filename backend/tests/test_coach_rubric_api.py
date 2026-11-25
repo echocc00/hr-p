@@ -1,6 +1,6 @@
 """方法论引擎（rubric）HTTP 接口集成测试。
 
-守护八件事：
+守护十件事：
 
 1. **发布 → 读取闭环**：发布后 ``/current/{scene}`` 能拿到快照、``/list`` 能看到版本；
 2. **生效版本唯一**：发布新版本后旧版本自动置为历史，同一场景下 ``status=1`` 恰好一条；
@@ -12,7 +12,10 @@
 6. **checksum 漂移**：已发布版本的文件被绕过发布直接改动后，``/current`` 与 ``/diff`` 必须报错 ——
    「已发布版本不可悄悄漂移」这条承诺要有牙齿；
 7. **入库路径是相对路径**（G1）：``/list`` 返回的 ``file_path`` 不带宿主机绝对路径；
-8. **闸门与权限串口径一致**：持 ``ADMIN`` 角色的非超管用户能发布（与 ``initialize.py`` 的授权矩阵一致）。
+8. **闸门与权限串口径一致**：持 ``ADMIN`` 角色的非超管用户能发布（与 ``initialize.py`` 的授权矩阵一致）；
+9. **启用中角色过滤**：管理员角色被停用后，其**存量会话**的发布权必须被收回（403）——
+   服务层 ``has_admin_role`` 的 ``status = 0`` 谓词是唯一的收回点；
+10. **未发布过版本拒绝参与对比**：磁盘上存在但从未发布的版本不得进 ``/diff``（400）。
 
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
@@ -27,7 +30,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -118,6 +121,23 @@ TMP_CALL_V1 = textwrap.dedent("""
         name: 提问深度
         weight: 1.0
         source_ref: "临时资产：提问深度"
+        criteria:
+          - level: 3
+            desc: 问题直击能力边界
+          - level: 1
+            desc: 只问职责范围
+""")
+
+# 一份**从未发布过**的磁盘文件（只在磁盘写，不发布）：用于钉住
+# 「未发布过的版本不得参与版本对比」这条语义。
+TMP_CALL_V3 = textwrap.dedent("""
+    scene: call
+    version: 3
+    dimensions:
+      - key: call_competency
+        name: 提问深度
+        weight: 1.0
+        source_ref: "临时资产：从未发布过的版本"
         criteria:
           - level: 3
             desc: 问题直击能力边界
@@ -268,6 +288,21 @@ async def _delete_user(user_id: int) -> None:
     async with _db() as db:
         await db.execute(UserRolesModel.__table__.delete().where(UserRolesModel.user_id == user_id))
         await db.execute(UserModel.__table__.delete().where(UserModel.id == user_id))
+        await db.commit()
+
+
+async def _set_role_status(role_code: str, status: int) -> None:
+    """把指定角色的启用状态置为给定值（0=启用，1=停用）。
+
+    ⚠️ 角色状态是**全局**的 —— 调用方必须在 ``finally`` 里复原成 0，
+    否则会污染同库后续用例（角色一停用，所有依赖该角色的用户都会被收回权限）。
+
+    参数:
+    - role_code (str): 角色编码。
+    - status (int): 目标状态（0=启用，1=停用）。
+    """
+    async with _db() as db:
+        await db.execute(update(RoleModel).where(RoleModel.code == role_code).values(status=status))
         await db.commit()
 
 
@@ -593,6 +628,54 @@ def test_rubric_publish_allows_non_superuser_with_admin_role(test_client, auth_h
     finally:
         asyncio_run(_delete_user(user_id))
         _restore_real_resume(test_client, auth_headers)
+
+
+def test_rubric_publish_rejects_disabled_admin_role(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """管理员角色被**停用**后，其**存量会话**的发布权必须被收回（403）。
+
+    底座 ``AuthPermission`` 只按**登录时**算好的权限串放行（会话内冻结），
+    底座**不复验角色状态**、也没有「角色变更 → 会话失效」的逻辑 ——
+    服务层 ``has_admin_role`` 的「启用中」过滤是**唯一**的收回点。
+
+    关键细节：角色停用发生在**登录之后**，请求用的是**停用前**拿到的同一个 token ——
+    只有这样才能证明「会话内不重新核验权限」时，服务层仍能收回发布权。
+    """
+    base = _base(test_client)
+    _write(tmp_path, "resume", 1, TMP_V1)
+    user_id = asyncio_run(_create_admin_role_user("rubric_disabled_role_user"))
+    try:
+        user_headers = _login(test_client, "rubric_disabled_role_user", "123456")
+        # 停用 ADMIN 角色 —— 状态是全局的，finally 里必须复原
+        asyncio_run(_set_role_status("ADMIN", 1))
+        with monkeypatch.context() as mp:
+            mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+            resp = test_client.post(
+                f"{base}/publish", json={"scene": "resume", "file_path": "resume/v1.yaml"}, headers=user_headers
+            )
+        assert resp.status_code == 403, resp.text
+        assert "仅平台管理员" in resp.json()["msg"], f"拒绝理由必须是「非平台管理员」: {resp.text}"
+    finally:
+        # 角色状态是全局的：必须复原成 0，否则污染同库后续用例
+        asyncio_run(_set_role_status("ADMIN", 0))
+        asyncio_run(_delete_user(user_id))
+        _restore_real_resume(test_client, auth_headers)
+
+
+def test_rubric_diff_rejects_unpublished_version(test_client, auth_headers, tmp_path, monkeypatch) -> None:
+    """**从未发布过**的版本不得参与版本对比（400）。
+
+    版本对比是**审计视图**：它必须展示「发布过的内容」。
+    若回退成直接读盘，磁盘上从未发布/审批的内容会原样进入对比结果，
+    管理员据此评审会误判「这次改了什么」。
+    """
+    base = _base(test_client)
+    # 只在磁盘写一份**从未发布过**的 YAML —— 不发布
+    _write(tmp_path, "call", 3, TMP_CALL_V3)
+    with monkeypatch.context() as mp:
+        mp.setattr(coach_settings, "RUBRIC_DIR", tmp_path)
+        diff = test_client.get(f"{base}/diff/call", params={"from_version": 3, "to_version": 3}, headers=auth_headers)
+    assert diff.status_code == 400, diff.text
+    assert "未发布过" in diff.json()["msg"], f"拒绝理由必须是「未发布过」: {diff.text}"
 
 
 def test_rubric_endpoints_require_permission(test_client) -> None:

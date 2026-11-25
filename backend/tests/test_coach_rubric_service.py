@@ -1,6 +1,6 @@
 """方法论引擎（rubric）**服务层**单元测试。
 
-守护两条**服务层**不变式（接口层用例见 ``test_coach_rubric_api.py``）：
+守护三条**服务层**不变式（接口层用例见 ``test_coach_rubric_api.py``）：
 
 1. **路径根目录约束**（G1 精神）：``resolve_rubric_file`` 必须把待发布文件限定在
    方法论根目录内 —— 越界路径一律抛 ``CustomException``，消息含「方法论目录内」。
@@ -9,6 +9,12 @@
 2. **发布闸门口径**（G9）：持 ``ADMIN`` / ``SUPER_ADMIN`` 角色**或**是超管才可发布 ——
    与 ``initialize.py`` 把 ``module_coach:rubric:publish`` 授给这两个角色的口径一致
    （权限串与实际能力不能互相矛盾）。
+3. **「启用中角色」过滤**：角色查询必须带 ``sys_role.status = 0`` 谓词 ——
+   底座 ``AuthPermission`` 只按**登录时**算好的权限串放行（会话内冻结），
+   不复验角色状态，也没有「角色变更 → 会话失效」的逻辑；
+   服务层这条谓词是**唯一**能在「管理员停用某角色」后收回其发布权的位置。
+4. **入库路径必须是真实相对路径**：``relative_path`` 遇到越界路径必须**显式失败**，
+   不得静默退化成裸文件名（那样会写进一条不指向任何真实相对路径的发布记录）。
 
 本文件是**单元测试**：不依赖数据库、不依赖真实方法论资产（角色查询用最小替身回放）。
 """
@@ -233,3 +239,57 @@ async def test_ensure_admin_queries_roles_of_current_user() -> None:
     assert "sys_user_roles" in str(statements[0])
     params = statements[0].compile().params
     assert 5 in list(params.values()), "必须按当前登录人的 user_id 查角色"
+
+
+async def test_ensure_admin_filters_only_enabled_roles_in_sql() -> None:
+    """角色查询必须带「**启用中**」过滤（``sys_role.status = 0``）。
+
+    为什么这条谓词是关键：底座 ``AuthPermission`` 只按**登录时**算好的权限串放行
+    （会话内冻结），底座**不复验角色状态**、也没有「角色变更 → 会话失效」的逻辑 ——
+    服务层这条谓词是「管理员停用某角色」后**唯一**能收回其发布权的位置。
+
+    为什么单测能守住：``_FakeDb`` 只**回放预设角色码、完全不看 SQL 谓词**，
+    结构上观测不到 ``status == 0``；所以这条断言必须**直接读编译后的 SQL**。
+    """
+    user = CoreUserSchema(id=6, username="disabled_role", is_superuser=False)
+    service = _service(user=user, role_codes=["ADMIN"])
+
+    await service.ensure_admin()
+
+    statements = getattr(service.db, "statements", [])
+    assert statements, "闸门必须查询角色关联表"
+    sql = str(statements[0])
+    assert "sys_role.status" in sql, f"角色查询必须过滤「启用中」状态，实际 SQL：{sql}"
+    params = statements[0].compile().params
+    assert params.get("status_1") == 0, f"启用中的角色状态值必须是 0，实际参数：{params}"
+
+
+# ============================================================
+# 3. 入库路径：越界必须显式失败（不得静默退化）
+# ============================================================
+
+
+def test_relative_path_returns_relative_path_inside_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """根目录内的文件必须转成相对路径（正向对照：守卫不是「一律拒绝」）。"""
+    root = tmp_path / "rubric"
+    target = _write(root / "resume", "v1.yaml")
+    monkeypatch.setattr(coach_settings, "RUBRIC_DIR", root)
+
+    assert _service().relative_path(target) == "resume/v1.yaml"
+
+
+def test_relative_path_raises_when_path_outside_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """路径越界必须**显式失败**，不能静默退化成裸文件名。
+
+    静默退化成 ``Path(path).name`` 会写进一条**不指向任何真实相对路径**的发布记录
+    （读回时解析不到文件），是一枚「静默降级」地雷。
+    路径越界本就不该发生（``publish`` 的路径来自 ``resolve_rubric_file``）—— fail loud。
+    """
+    root = tmp_path / "rubric"
+    root.mkdir()
+    outside = tmp_path / "outside.yaml"
+    outside.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(coach_settings, "RUBRIC_DIR", root)
+
+    with pytest.raises(ValueError):
+        _service().relative_path(outside)
