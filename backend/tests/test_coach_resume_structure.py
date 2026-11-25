@@ -3,18 +3,21 @@
 **全部 mock HTTP 层**（``app.plugin.module_coach.llm.client.httpx.AsyncClient``），
 测试里不会真连任何模型端点。
 
-覆盖四组：
+覆盖五组：
 
 1. **提示词装配** —— 原文进提示词、JSON 结构说明在；
 2. **载荷校验** —— 合法载荷转成领域模型，非法载荷报 ``ValidationError``；
 3. **端到端（HTTP 层 mock）** —— 原文 → 提示词 → 结构化结果；
 4. **领域模型落位（裁决 F）** —— ``ResumeStructure`` 住在 ``resume/schema.py``，
-   ``llm/schema.py`` 只放传输层通用模型（不反向依赖业务层）。
+   ``llm/schema.py`` 只放传输层通用模型（不反向依赖业务层）；
+5. **脱敏（修复轮 1 / I-1）** —— 抽取失败时，简历原文（含 PII）
+   不得出现在异常消息与日志里。
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -22,6 +25,7 @@ from pydantic import ValidationError
 
 from app.config.setting import settings
 from app.core.exceptions import CustomException
+from app.core.logger import logger
 from app.plugin.module_coach.llm import schema as llm_schema
 from app.plugin.module_coach.resume.schema import ResumeExperience, ResumeStructure
 from app.plugin.module_coach.resume.structure import (
@@ -37,6 +41,12 @@ FAST_MODEL = "coach-fast-model"
 TEST_API_KEY = "test-gateway-key"
 
 RAW_RESUME = "张三，某公司后端工程师，负责支付系统，熟悉 Python 与 PostgreSQL。"
+
+# 脱敏守护用的敏感哨兵（三个敏感串**分开**断言 —— 「整段原文不在」的断言会假阴性）
+PII_ID_CARD = "110101199001011234"
+PII_PHONE = "13900139000"
+PII_EMAIL = "zhangsan@example.com"
+PII_RAW_RESUME = f"候选人张三 手机{PII_PHONE} 身份证{PII_ID_CARD} 邮箱{PII_EMAIL}"
 
 
 class _FakeResponse:
@@ -112,6 +122,17 @@ def fake_http(monkeypatch: pytest.MonkeyPatch) -> _FakeHttp:
 
     monkeypatch.setattr("app.plugin.module_coach.llm.client.httpx.AsyncClient", _factory)
     return fake
+
+
+@pytest.fixture
+def log_lines() -> Iterator[list[str]]:
+    """捕获 loguru 日志行（底座 logger 是 loguru，pytest 的 caplog 抓不到）。"""
+    captured: list[str] = []
+    handler_id = logger.add(lambda message: captured.append(str(message)), level="DEBUG")
+    try:
+        yield captured
+    finally:
+        logger.remove(handler_id)
 
 
 @pytest.fixture
@@ -253,3 +274,29 @@ def test_llm_schema_has_no_resume_domain_model() -> None:
     """``llm/schema.py`` 只放传输层通用模型，不反向依赖业务领域模型。"""
     assert not hasattr(llm_schema, "ResumeStructure")
     assert not hasattr(llm_schema, "ResumeExperience")
+
+
+# ============================================================
+# ⑤ 脱敏（修复轮 1 / I-1）：抽取失败不得回显简历原文
+# ============================================================
+
+
+async def test_extract_resume_structure_failure_does_not_leak_resume_text(
+    fake_http: _FakeHttp, llm_config: None, log_lines: list[str]
+) -> None:
+    """抽取失败时，异常消息与日志都**不得**出现简历原文里的敏感串（I-1）。
+
+    模型返回「合法 JSON 但不符合 schema」是重试逻辑要处理的常态，
+    pydantic 的 ``str(ValidationError)`` 会把 ``input_value`` 的首尾原样带出来 ——
+    三个敏感串**逐个**断言（只断言「整段原文不在」会假阴性）。
+    """
+    payload = json.dumps({"experiences": PII_RAW_RESUME}, ensure_ascii=False)
+    fake_http.respond(_completion_payload(payload), _completion_payload(payload))
+
+    with pytest.raises(CustomException) as exc:
+        await extract_resume_structure(PII_RAW_RESUME)
+
+    message = str(exc.value)
+    for marker in (PII_ID_CARD, PII_PHONE, PII_EMAIL):
+        assert marker not in message, f"异常消息回显了简历原文：{marker}"
+        assert all(marker not in line for line in log_lines), f"日志回显了简历原文：{marker}"
