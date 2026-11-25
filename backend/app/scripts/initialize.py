@@ -54,6 +54,14 @@ class InitializeData:
         "name": "辅导工作台",
         "route_name": "Coach",
         "route_path": "/coach",
+        # 目录（type=1）必须填 redirect —— 底座校验器 app/core/validator.py 对 type=1
+        # 硬校验「目录类型必须填写重定向地址」，缺失会让 MenuService.tree() 抛异常、
+        # 底座菜单树接口 500（修复轮 1 · C-1）。
+        "redirect": "/coach",
+        # 前端页面要到后续 Task 才交付：先隐藏，避免侧边栏渲染出指向空组件的
+        # 可点击叶子项（白屏）。hidden 只影响前端渲染，后端 _load_menus 不过滤
+        # hidden，type=3 的权限串照常下发给前端（修复轮 1 · I-3）。
+        "hidden": True,
         "title": "辅导工作台",
         "description": "猎头 AI 辅导工作台（业务模块自带权限）",
     }
@@ -252,11 +260,26 @@ class InitializeData:
                 route_name=self._COACH_MENU_CATALOG["route_name"],
                 route_path=self._COACH_MENU_CATALOG["route_path"],
                 component_path=None,
+                redirect=self._COACH_MENU_CATALOG["redirect"],
+                hidden=self._COACH_MENU_CATALOG["hidden"],
                 title=self._COACH_MENU_CATALOG["title"],
                 description=self._COACH_MENU_CATALOG["description"],
             )
             db.add(catalog)
             await db.flush()
+        else:
+            # 自愈：历史版本注入的节点缺 redirect（会破坏底座菜单树接口）或未隐藏，
+            # 这里补齐而不是跳过 —— 否则已经跑过旧注入的库永远修不好。
+            repaired = False
+            if not (catalog.redirect and str(catalog.redirect).strip()):
+                catalog.redirect = self._COACH_MENU_CATALOG["redirect"]
+                repaired = True
+            if bool(catalog.hidden) is not bool(self._COACH_MENU_CATALOG["hidden"]):
+                catalog.hidden = self._COACH_MENU_CATALOG["hidden"]
+                repaired = True
+            if repaired:
+                await db.flush()
+                logger.info("✅️ 已修复 coach 目录节点的 redirect / hidden 配置")
 
         # ② 按钮权限节点
         coach_menus: list[MenuModel] = [catalog]

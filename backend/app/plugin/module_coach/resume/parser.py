@@ -30,6 +30,15 @@ DOC_TOOL_ERROR = "DOC 格式解析需要 antiword 工具，当前环境不可用
 PARSE_FAILED_ERROR = "文件解析失败"
 
 
+class ResumeParseError(Exception):
+    """已知的业务性解析失败：文案原样透传给调用方，不被通用包装二次改写。
+
+    与「意外异常」区分开：业务失败的原因本身就是给用户看的完整文案
+    （如 antiword 缺失），加上「文件解析失败：」前缀反而割裂语义；
+    而意外异常需要保留前缀与具体原因，便于排障。
+    """
+
+
 def _extract_pdf(content: bytes) -> str:
     """抽取 PDF 文本。
 
@@ -74,7 +83,7 @@ def _extract_doc(content: bytes) -> str:
     """
     antiword = shutil.which("antiword")
     if not antiword:
-        raise RuntimeError(DOC_TOOL_ERROR)
+        raise ResumeParseError(DOC_TOOL_ERROR)
 
     tmp_path: Path | None = None
     try:
@@ -88,7 +97,7 @@ def _extract_doc(content: bytes) -> str:
             check=False,
         )
         if result.returncode != 0:
-            raise RuntimeError(f"antiword 解析失败（退出码 {result.returncode}）")
+            raise ResumeParseError(f"antiword 解析失败（退出码 {result.returncode}）")
         return result.stdout.decode("utf-8", errors="replace").strip()
     finally:
         if tmp_path is not None:
@@ -131,7 +140,11 @@ async def extract_text(content: bytes, mime_type: str) -> tuple[str | None, str 
     """
     try:
         text = await asyncio.to_thread(_extract_by_mime, content, mime_type)
-    except Exception as exc:  # noqa: BLE001 - 解析失败属业务结果，转成可读原因
+    except ResumeParseError as exc:
+        # 业务失败：文案原样透传，不加「文件解析失败：」前缀
+        logger.warning(f"简历文本抽取失败（{mime_type}）: {exc!s}")
+        return None, str(exc)
+    except Exception as exc:  # noqa: BLE001 - 意外异常转成可读原因
         logger.warning(f"简历文本抽取失败（{mime_type}）: {exc!s}")
         return None, f"{PARSE_FAILED_ERROR}：{exc!s}"[:500]
 

@@ -10,10 +10,83 @@ from ..case.service import CaseService
 from ..setting import coach_settings
 from .crud import CoachResumeCRUD
 from .model import CoachResumeModel
-from .parser import ALLOWED_MIME, extract_text
+from .parser import ALLOWED_MIME, MIME_DOC, MIME_DOCX, MIME_PDF, extract_text
 from .schema import ResumeCreateSchema, ResumeOutSchema, ResumeQueryParam
 from .scope import build_resume_scope_condition
 from .storage import build_remote_path, remove_temp_file, suffix_of, upload_local_file, write_temp_file
+
+# 各格式的文件头（magic bytes）：客户端上报的 content_type 可以伪造，
+# 文件头不会 —— 用来挡住「改名成 .pdf 的任意文件」被存进存储适配器。
+FILE_SIGNATURES: dict[str, tuple[bytes, ...]] = {
+    MIME_PDF: (b"%PDF",),
+    MIME_DOCX: (b"PK",),  # DOCX 是 ZIP 容器
+    MIME_DOC: (b"\xd0\xcf\x11\xe0",),  # 旧版 DOC 是 OLE 复合文档
+}
+
+
+def _size_error(max_size: int) -> str:
+    """生成大小超限的报错文案。
+
+    参数:
+    - max_size (int): 上限字节数。
+
+    返回:
+    - str: 报错文案（如「上传失败，文件超过 20MB 限制」）。
+    """
+    if max_size >= 1024 * 1024:
+        limit = f"{max_size / (1024 * 1024):g}MB"
+    else:
+        limit = f"{max_size}B"
+    return f"上传失败，文件超过 {limit} 限制"
+
+
+def check_upload_size(file: UploadFile, max_size: int) -> None:
+    """上传前大小预检 —— 在读进内存之前拦住超限文件。
+
+    ``UploadFile.size`` 由 multipart 的 content-length 推断（Starlette），
+    不可用时为 None；此时预检放行，由 ``ensure_size_within_limit`` 在读完后兜底。
+
+    参数:
+    - file (UploadFile): 上传的文件。
+    - max_size (int): 上限字节数。
+
+    异常:
+    - CustomException: 文件超限时抛出（此时文件内容尚未读入内存）。
+    """
+    size = getattr(file, "size", None)
+    if size is not None and size > max_size:
+        raise CustomException(msg=_size_error(max_size))
+
+
+def ensure_size_within_limit(actual_size: int, max_size: int) -> None:
+    """读入内容后的兜底大小校验。
+
+    参数:
+    - actual_size (int): 实际字节数。
+    - max_size (int): 上限字节数。
+
+    异常:
+    - CustomException: 内容超限时抛出。
+    """
+    if actual_size > max_size:
+        raise CustomException(msg=_size_error(max_size))
+
+
+def ensure_signature_matches(content: bytes, mime_type: str) -> None:
+    """校验文件头与声明的文件类型是否一致。
+
+    参数:
+    - content (bytes): 文件内容。
+    - mime_type (str): 声明的 MIME 类型。
+
+    异常:
+    - CustomException: 文件头与类型不符时抛出。
+    """
+    signatures = FILE_SIGNATURES.get(mime_type)
+    if not signatures:
+        return
+    if not any(content.startswith(signature) for signature in signatures):
+        raise CustomException(msg=f"文件内容与声明的类型不符（{mime_type}），请确认文件后再上传")
 
 
 class ResumeService:
@@ -139,16 +212,19 @@ class ResumeService:
         if mime_type not in ALLOWED_MIME:
             raise CustomException(msg=f"不支持的文件格式：{mime_type}，仅支持 PDF/DOC/DOCX")
 
-        # ③ 内容与大小校验
+        # ③ 大小预检（读进内存之前拦；file.size 不可用时退回读后校验）
+        max_size: int = coach_settings.RESUME_MAX_SIZE
+        check_upload_size(file, max_size=max_size)
+
+        # ④ 内容校验：空文件 / 文件头与声明类型是否一致 / 读后兜底大小校验
         content: bytes = await file.read()
         await file.close()
         if not content:
             raise CustomException(msg="上传失败，文件为空")
-        max_size: int = coach_settings.RESUME_MAX_SIZE
-        if len(content) > max_size:
-            raise CustomException(msg=f"上传失败，文件超过 {max_size // (1024 * 1024)}MB 限制")
+        ensure_signature_matches(content, mime_type)
+        ensure_size_within_limit(len(content), max_size=max_size)
 
-        # ④ 先落临时文件 → 适配器上传 → 删除临时文件（G6：不写死磁盘路径）
+        # ⑤ 先落临时文件 → 适配器上传 → 删除临时文件（G6：不写死磁盘路径）
         remote_path = build_remote_path(case_id=case_id, file_name=file.filename)
         tmp_path = await write_temp_file(content, suffix=suffix_of(file.filename))
         try:
@@ -156,10 +232,10 @@ class ResumeService:
         finally:
             await remove_temp_file(tmp_path)
 
-        # ⑤ 抽取纯文本（失败不影响记录落库，失败原因写入 parse_error）
+        # ⑥ 抽取纯文本（失败不影响记录落库，失败原因写入 parse_error）
         raw_text, parse_error = await extract_text(content, mime_type)
 
-        # ⑥ 落库
+        # ⑦ 落库
         obj = await CoachResumeCRUD(self.auth, self.db).create(
             data=ResumeCreateSchema(
                 case_id=case_id,
