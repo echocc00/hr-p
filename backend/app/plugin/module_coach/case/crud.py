@@ -20,7 +20,8 @@ class CoachCaseCRUD(CRUDBase[CoachCaseModel, CaseCreateSchema, CaseUpdateSchema]
     注入的是「底座条件 OR 归属人是本人」（规则见 ``case/scope.py``）。
 
     未注入时的兜底刻意**退回底座权限条件**（``created_id == 我``）而不是自行重算
-    owner-aware 口径 —— fail closed：绕过 Service 只会看到**更少**的数据，绝不会更多。
+    owner-aware 口径 —— fail closed：底座口径恒为 Service 口径（底座 OR 归属人 == 我）的
+    **子集**，绕过 Service 只会看到**更少或相等**的数据，绝不会更多。
     这样「数据权限由 Service 层负责」就成了一条结构性约束，而不是一句约定。
     """
 

@@ -1,4 +1,4 @@
-from sqlalchemy import false
+from sqlalchemy import and_, false
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -8,6 +8,7 @@ from app.core.permission import Permission
 
 from .model import CoachResumeModel
 from .schema import ResumeCreateSchema, ResumeUpdateSchema
+from .scope import build_resume_scope_condition
 
 
 class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdateSchema]):
@@ -19,8 +20,12 @@ class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdat
     **可见性条件由 Service 层显式注入**（G8，见 ``ResumeService.scoped_crud``），
     注入的是「所属案件在当前用户可见范围内」（规则见 ``resume/scope.py``）。
 
-    未注入时的兜底刻意**退回底座权限条件**（``created_id == 我``）而不是自行重算
-    案件口径 —— fail closed：绕过 Service 只会看到**更少**的数据，绝不会更多。
+    未注入时的兜底 = **底座条件 AND 所属案件可见**，即 Service 口径（随案件维度）
+    的**真子集**（该身份不受限时两者相等）—— fail closed：
+    绕过 Service 只会看到**更少或相等**的数据，绝不会更多。
+
+    ⚠️ 不能只退回底座条件：底座是「上传人维度」，与 Service 的「随案件维度」
+    **不是同一个维度**（案件转交或被软删后，顾问自己上传的简历仍会被单看底座口径捞出来）。
     """
 
     def __init__(self, auth: AuthSchema, db: AsyncSession, scope_condition: ColumnElement | None = None) -> None:
@@ -29,7 +34,7 @@ class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdat
         参数:
         - auth (AuthSchema): 认证信息模型
         - db (AsyncSession): 数据库会话
-        - scope_condition (ColumnElement | None): 数据权限条件；None 时退回底座权限条件（fail closed）。
+        - scope_condition (ColumnElement | None): 数据权限条件；None 时退回「底座条件 AND 所属案件可见」（fail closed）。
         """
         super().__init__(model=CoachResumeModel, auth=auth, db=db)
         self.scope_condition = scope_condition
@@ -51,10 +56,13 @@ class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdat
 
         scope_condition = self.scope_condition
         if scope_condition is None:
-            # 兜底：退回底座权限条件（fail closed）。
-            # 底座只按「上传人」维度过滤，比 Service 的「随案件」口径更严格；
-            # 超管 / data_scope=全部时底座返回 None（不加条件），与底座语义一致。
-            scope_condition = await Permission(self.model, self.auth, self.db)._permission_condition()
+            # 兜底：底座条件 AND 所属案件可见 → 恒为 Service 口径（随案件）的子集。
+            # 所属案件可见 ⟺ Service 口径（见 resume/scope.py）；它为 None 表示该身份不受限
+            # （超管 / data_scope=全部）→ Service 同样不加条件 → 两侧相等，⊆ 仍成立。
+            case_scope = await build_resume_scope_condition(self.model, self.auth, self.db)
+            if case_scope is not None:
+                base = await Permission(self.model, self.auth, self.db)._permission_condition()
+                scope_condition = case_scope if base is None else and_(base, case_scope)
         if scope_condition is not None:
             conditions.append(scope_condition)
 
