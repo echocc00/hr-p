@@ -45,3 +45,28 @@ class ResumeQueryParam(BaseQueryParam, UserByQueryParam):
     case_id: int | None = Field(None, description="所属案件", json_schema_extra={"q": "eq"})
     file_name: str | None = Field(None, description="原始文件名", json_schema_extra={"q": "like"})
     status: int | None = Field(None, description="解析状态", json_schema_extra={"q": "eq"})
+
+
+class ResumeExperience(BaseModel):
+    """一段工作经历（简历结构化抽取的领域模型）。"""
+
+    company: str | None = Field(default=None, description="公司名")
+    title: str | None = Field(default=None, description="职位")
+    period: str | None = Field(default=None, description="时间段")
+    bullets: list[str] = Field(default_factory=list, description="工作内容要点")
+
+
+class ResumeStructure(BaseModel):
+    """简历结构化结果（领域模型）。
+
+    住在 ``resume/schema.py`` 而不是 ``llm/schema.py``（裁决 F）：
+    它是**简历领域模型**，不是 LLM 传输层模型 ——
+    领域模型放在 ``llm/`` 下会造成「LLM 层依赖业务层」的反向依赖。
+    """
+
+    name: str | None = Field(default=None, description="姓名")
+    summary: str | None = Field(default=None, description="个人概述")
+    experiences: list[ResumeExperience] = Field(default_factory=list, description="工作经历")
+    education: list[str] = Field(default_factory=list, description="教育经历")
+    skills: list[str] = Field(default_factory=list, description="技能")
+    projects: list[str] = Field(default_factory=list, description="项目")

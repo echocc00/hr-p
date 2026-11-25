@@ -88,7 +88,7 @@ class _FakeAsyncClient:
         self._fake = fake
         self._init_kwargs = init_kwargs
 
-    async def __aenter__(self) -> "_FakeAsyncClient":
+    async def __aenter__(self) -> _FakeAsyncClient:
         return self
 
     async def __aexit__(self, *exc_info: Any) -> bool:

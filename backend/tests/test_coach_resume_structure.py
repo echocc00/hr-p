@@ -68,11 +68,11 @@ def _completion_payload(content: str) -> _FakeResponse:
 class _FakeAsyncClient:
     """``httpx.AsyncClient`` 的替身。"""
 
-    def __init__(self, fake: "_FakeHttp", init_kwargs: dict[str, Any]) -> None:
+    def __init__(self, fake: _FakeHttp, init_kwargs: dict[str, Any]) -> None:
         self._fake = fake
         self._init_kwargs = init_kwargs
 
-    async def __aenter__(self) -> "_FakeAsyncClient":
+    async def __aenter__(self) -> _FakeAsyncClient:
         return self
 
     async def __aexit__(self, *exc_info: Any) -> bool:

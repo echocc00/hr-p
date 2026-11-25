@@ -94,6 +94,19 @@ class CoachSettings(BaseSettings):
     # 留空 → 兜底 <仓库根>/rubric。解析逻辑见 resolve_rubric_dir。
     RUBRIC_DIR: Path = Path(RUBRIC_DIR_NAME)
 
+    # ================= LLM 网关（配置全外置，G3） =================
+    # LiteLLM 网关地址（OpenAI 兼容协议）；**留空则退回底座 settings.OPENAI_BASE_URL**
+    # （端点选择顺序见 llm/client.py，裁决 C）。
+    LITELLM_BASE_URL: str = ""
+    # 档位 → 模型名的映射（裁决 B）：代码只认「档位」，不写死云端模型名。
+    LLM_MODEL: str = ""  # default 档（诊断类）
+    LLM_MODEL_FAST: str = ""  # fast 档（抽取类，省成本）
+    # 结构化输出校验失败时的最大尝试次数（含首次）；超时单位为秒。
+    LLM_MAX_ATTEMPTS: int = 2
+    LLM_TIMEOUT: float = 60.0
+    # 注：密钥**不在这里声明** —— 统一读底座 settings.OPENAI_API_KEY
+    # （同一份配置不声明两遍，避免配置双轨）。
+
     @model_validator(mode="after")
     def _resolve_paths(self) -> "CoachSettings":
         """把相对路径解析为绝对路径。
