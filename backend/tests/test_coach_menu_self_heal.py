@@ -25,11 +25,15 @@ from app.modules.system.menu.model import MenuModel
 from app.scripts.initialize import InitializeData
 
 CATALOG_ROUTE_NAME = "Coach"
-EXPECTED_REDIRECT = "/coach"
+# Task 6（裁决 K）：目录的 redirect 指向第一个子页面，且前端页面已交付 → 目录不再隐藏。
+# 本用例守护的是「自愈会把目录补正回 catalog 的规范值」，规范值本身在 Task 6 变了，
+# 故这里跟着改 —— 断言要表达的是「补正回规范值」，不是「补正回旧值」。
+EXPECTED_REDIRECT = "/coach/case"
+EXPECTED_HIDDEN = False
 
 
 async def _pollute_catalog_node(session_factory) -> None:
-    """把 coach 目录节点改成「旧版本注入过」的污染态（缺 redirect 且未隐藏）。
+    """把 coach 目录节点改成「旧版本注入过」的污染态（缺 redirect 且 hidden 取值反了）。
 
     参数:
     - session_factory: 异步会话工厂。
@@ -38,7 +42,7 @@ async def _pollute_catalog_node(session_factory) -> None:
         await db.execute(
             update(MenuModel)
             .where(MenuModel.route_name == CATALOG_ROUTE_NAME)
-            .values(redirect=None, hidden=False)
+            .values(redirect=None, hidden=not EXPECTED_HIDDEN)
         )
         await db.commit()
 
@@ -66,18 +70,18 @@ async def test_coach_catalog_node_is_self_healed(test_client) -> None:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with session_factory() as db:
-            # ① 污染：模拟「跑过旧版本注入」的库 —— 目录节点缺 redirect 且未隐藏
+            # ① 污染：模拟「跑过旧版本注入」的库 —— 目录节点缺 redirect 且 hidden 取值反了
             await db.execute(
                 update(MenuModel)
                 .where(MenuModel.route_name == CATALOG_ROUTE_NAME)
-                .values(redirect=None, hidden=False)
+                .values(redirect=None, hidden=not EXPECTED_HIDDEN)
             )
             await db.commit()
 
             polluted = await db.scalar(select(MenuModel).where(MenuModel.route_name == CATALOG_ROUTE_NAME))
             assert polluted is not None, "coach 目录节点应存在"
             assert not (polluted.redirect and str(polluted.redirect).strip()), "前置条件：节点应处于缺 redirect 的污染态"
-            assert bool(polluted.hidden) is False, "前置条件：节点应处于未隐藏的污染态"
+            assert bool(polluted.hidden) is not EXPECTED_HIDDEN, "前置条件：节点的 hidden 应偏离规范值"
 
             # ② 触发一次幂等的 coach 菜单注入（含自愈补正）
             await InitializeData()._InitializeData__init_coach_menus(db)
@@ -87,14 +91,14 @@ async def test_coach_catalog_node_is_self_healed(test_client) -> None:
             healed = await db.scalar(select(MenuModel).where(MenuModel.route_name == CATALOG_ROUTE_NAME))
             assert healed is not None, "coach 目录节点应存在"
             assert healed.redirect == EXPECTED_REDIRECT, "自愈应补齐 redirect（底座校验器对 type=1 硬要求）"
-            assert bool(healed.hidden) is True, "自愈应纠正 hidden（前端页面未交付，避免白屏路由）"
+            assert bool(healed.hidden) is EXPECTED_HIDDEN, "自愈应纠正 hidden（前端页面已交付 → 目录可见）"
     finally:
         # 兜底复原：不让本用例的污染态泄漏给后续用例（不依赖被测代码）
         async with session_factory() as db:
             await db.execute(
                 update(MenuModel)
                 .where(MenuModel.route_name == CATALOG_ROUTE_NAME)
-                .values(redirect=EXPECTED_REDIRECT, hidden=True)
+                .values(redirect=EXPECTED_REDIRECT, hidden=EXPECTED_HIDDEN)
             )
             await db.commit()
         await engine.dispose()
@@ -134,14 +138,14 @@ async def test_init_db_wires_coach_menu_injection(test_client) -> None:
         healed = await _read_catalog_node(session_factory)
         assert healed is not None, "coach 目录节点应存在"
         assert healed.redirect == EXPECTED_REDIRECT, "init_db() 应经 coach 菜单注入把污染节点补正回来"
-        assert bool(healed.hidden) is True, "init_db() 应经 coach 菜单注入纠正 hidden"
+        assert bool(healed.hidden) is EXPECTED_HIDDEN, "init_db() 应经 coach 菜单注入纠正 hidden"
     finally:
         # 兜底复原：不让本用例的污染态泄漏给后续用例（不依赖被测代码）
         async with session_factory() as db:
             await db.execute(
                 update(MenuModel)
                 .where(MenuModel.route_name == CATALOG_ROUTE_NAME)
-                .values(redirect=EXPECTED_REDIRECT, hidden=True)
+                .values(redirect=EXPECTED_REDIRECT, hidden=EXPECTED_HIDDEN)
             )
             await db.commit()
         await engine.dispose()

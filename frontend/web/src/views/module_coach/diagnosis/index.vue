@@ -1,0 +1,300 @@
+<!--
+  诊断工作台 —— 逐条审核诊断漏洞 + 查看本案件的审核反馈记录
+
+  语义要点：
+  - 详情用查询参数 `?id=` 承载（菜单表表达不了路径参数，裁决 B）。
+  - 漏洞清单来自诊断报告，AI 的每条判断都带证据与出处。
+  - 猎头自己写下的原话只能通过 `GET /coach/feedback/list` 读到（案件维度，
+    只返回当前用户可见案件的反馈）—— 候选页的 suggestion 是系统派生的修订说明，
+    不是猎头的理由（裁决 P）。
+-->
+<template>
+  <div class="p-4 flex flex-col gap-4">
+    <header class="flex items-start justify-between gap-2 flex-wrap">
+      <div>
+        <h1 class="text-sm font-medium">诊断工作台</h1>
+        <p v-if="report" class="mt-1 text-xs text-g-600" data-testid="report-summary">
+          方法论版本 v{{ report.rubric_version ?? "—" }} · 模型 {{ report.model_name || "未知" }} ·
+          得分 {{ report.overall_score ?? "—" }} · 采纳率 {{ adoptRate }}
+        </p>
+      </div>
+      <button
+        type="button"
+        class="px-3 py-1 rounded border border-(--default-border) text-xs"
+        :disabled="loading"
+        @click="loadReport"
+      >
+        刷新
+      </button>
+    </header>
+
+    <p v-if="errorMsg" class="text-xs text-danger" role="alert" data-testid="diagnosis-error">
+      {{ errorMsg }}
+    </p>
+    <p v-if="loading" class="text-xs text-g-600">正在加载诊断报告…</p>
+    <p v-if="!reportId" class="text-xs text-g-600" data-testid="diagnosis-no-id">
+      缺少诊断报告 ID：请从案件列表页选择一份简历点「开始诊断」。
+    </p>
+
+    <p v-if="!loading && reportId && !findings.length" class="text-xs text-g-600">
+      该报告没有待审核的漏洞
+    </p>
+
+    <ul v-if="findings.length" class="flex flex-col gap-3">
+      <li
+        v-for="finding in findings"
+        :key="finding.id"
+        class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border) flex flex-col gap-2"
+        data-testid="finding-card"
+      >
+        <div class="flex gap-3 items-center flex-wrap">
+          <span class="text-sm font-medium">{{ finding.dimension_key }}</span>
+          <span class="text-xs text-g-600">严重度 {{ severityText(finding.severity) }}</span>
+          <span class="text-xs text-g-600">审核状态 {{ adoptStateText(finding.adopt_state) }}</span>
+        </div>
+
+        <blockquote class="text-xs border-l-2 border-(--default-border) pl-2">
+          「{{ finding.evidence }}」
+        </blockquote>
+
+        <p class="text-xs">修改建议：{{ finding.suggestion }}</p>
+
+        <div class="text-xs flex gap-2 items-start flex-wrap">
+          <span class="text-g-600 line-through">{{ finding.before_text || "（无）" }}</span>
+          <span>→</span>
+          <span>{{ finding.after_text || "（无）" }}</span>
+        </div>
+
+        <p class="text-xs text-g-600">方法论出处：{{ finding.source_ref }}</p>
+
+        <div class="flex gap-2 items-center flex-wrap">
+          <input
+            v-model="finding.adopt_note"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent text-xs grow"
+            placeholder="审核理由（不采纳 / 改写时必填）"
+            data-testid="finding-note"
+          />
+          <button
+            type="button"
+            class="px-2 py-1 rounded text-xs border border-(--default-border)"
+            data-testid="finding-adopt"
+            :disabled="submittingId === finding.id"
+            @click="submitAdopt(finding, 1)"
+          >
+            采纳
+          </button>
+          <button
+            type="button"
+            class="px-2 py-1 rounded text-xs border border-(--default-border)"
+            data-testid="finding-reject"
+            :disabled="submittingId === finding.id"
+            @click="submitAdopt(finding, 2)"
+          >
+            不采纳
+          </button>
+          <button
+            type="button"
+            class="px-2 py-1 rounded text-xs border border-(--default-border)"
+            data-testid="finding-rewrite"
+            :disabled="submittingId === finding.id"
+            @click="submitAdopt(finding, 3)"
+          >
+            改写
+          </button>
+        </div>
+      </li>
+    </ul>
+
+    <!-- 审核反馈记录：猎头自己写下的原话在这里 -->
+    <section
+      v-if="feedbacks.length"
+      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+      data-testid="feedback-panel"
+    >
+      <h2 class="text-sm font-medium">本案件的审核反馈记录</h2>
+      <ul class="mt-2 flex flex-col gap-2">
+        <li v-for="item in feedbacks" :key="item.id" class="text-xs">
+          <span>{{ decisionText(item.decision) }}</span>
+          <span v-if="item.rubric_dim"> · {{ item.rubric_dim }}</span>
+          <span v-if="item.reason"> · {{ item.reason }}</span>
+        </li>
+      </ul>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ElMessage } from "element-plus";
+
+import CandidateAPI, { type FeedbackTable } from "@/api/module_coach/candidate";
+import DiagnosisAPI, { type FindingTable } from "@/api/module_coach/diagnosis";
+
+/** 审核状态：0 未审 1 采纳 2 不采纳 3 改写 */
+const ADOPT_STATE_TEXT: string[] = ["未审", "采纳", "不采纳", "改写"];
+
+/** 反馈决策：1 采纳 2 不采纳 3 改写 */
+const DECISION_TEXT: string[] = ["", "采纳", "不采纳", "改写"];
+
+/** 严重度：1 轻微 2 一般 3 严重 */
+const SEVERITY_TEXT: string[] = ["", "轻微", "一般", "严重"];
+
+/** 页面内的漏洞模型：adopt_note 收成字符串，方便直接 v-model */
+interface WorkbenchFinding {
+  id: number;
+  dimension_key: string;
+  severity: number;
+  evidence: string;
+  suggestion: string;
+  before_text: string;
+  after_text: string;
+  source_ref: string;
+  adopt_state: number;
+  adopt_note: string;
+}
+
+/** 页面内的反馈模型 */
+interface WorkbenchFeedback {
+  id: number;
+  decision: number;
+  reason: string;
+  rubric_dim: string;
+}
+
+const route = useRoute();
+
+const report = ref<{
+  id?: number;
+  case_id?: number;
+  resume_id?: number;
+  rubric_version?: number;
+  model_name?: string;
+  overall_score?: number | null;
+} | null>(null);
+const findings = ref<WorkbenchFinding[]>([]);
+const feedbacks = ref<WorkbenchFeedback[]>([]);
+const loading = ref(false);
+const submittingId = ref<number | null>(null);
+const errorMsg = ref("");
+
+const reportId = computed(() => {
+  const raw = route.query.id;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+});
+
+const adoptedCount = computed(() => findings.value.filter((item) => item.adopt_state === 1).length);
+
+const adoptRate = computed(() => {
+  if (!findings.value.length) return "—";
+  return `${adoptedCount.value}/${findings.value.length}`;
+});
+
+function severityText(severity: number): string {
+  return SEVERITY_TEXT[severity] ?? "未知";
+}
+
+function adoptStateText(state: number): string {
+  return ADOPT_STATE_TEXT[state] ?? "未知";
+}
+
+function decisionText(decision: number): string {
+  return DECISION_TEXT[decision] ?? "未知";
+}
+
+function readableError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  return raw || fallback;
+}
+
+function normalizeFinding(raw: FindingTable): WorkbenchFinding {
+  return {
+    id: raw.id ?? 0,
+    dimension_key: raw.dimension_key ?? "",
+    severity: raw.severity ?? 1,
+    evidence: raw.evidence ?? "",
+    suggestion: raw.suggestion ?? "",
+    before_text: raw.before_text ?? "",
+    after_text: raw.after_text ?? "",
+    source_ref: raw.source_ref ?? "",
+    adopt_state: raw.adopt_state ?? 0,
+    adopt_note: raw.adopt_note ?? "",
+  };
+}
+
+function normalizeFeedback(raw: FeedbackTable): WorkbenchFeedback {
+  return {
+    id: raw.id ?? 0,
+    decision: raw.decision ?? 0,
+    reason: raw.reason ?? "",
+    rubric_dim: raw.rubric_dim ?? "",
+  };
+}
+
+async function loadReport(): Promise<void> {
+  const id = reportId.value;
+  if (id === null) return;
+  loading.value = true;
+  errorMsg.value = "";
+  try {
+    const res = await DiagnosisAPI.detailDiagnosis(id);
+    const data = res.data.data;
+    report.value = {
+      id: data.id,
+      case_id: data.case_id,
+      resume_id: data.resume_id,
+      rubric_version: data.rubric_version,
+      model_name: data.model_name,
+      overall_score: data.overall_score,
+    };
+    findings.value = (data.findings ?? []).map(normalizeFinding);
+  } catch (err) {
+    errorMsg.value = readableError(err, "诊断报告加载失败");
+  } finally {
+    loading.value = false;
+  }
+  await loadFeedbacks();
+}
+
+/** 拉本案件的审核反馈（含猎头原话）—— 只调自己的接口，不做跨用户假设 */
+async function loadFeedbacks(): Promise<void> {
+  const caseId = report.value?.case_id;
+  if (caseId === undefined) return;
+  try {
+    const res = await CandidateAPI.listFeedback({ case_id: caseId });
+    feedbacks.value = (res.data.data ?? []).map(normalizeFeedback);
+  } catch (err) {
+    errorMsg.value = readableError(err, "反馈记录加载失败");
+  }
+}
+
+async function submitAdopt(finding: WorkbenchFinding, adoptState: number): Promise<void> {
+  const note = finding.adopt_note.trim();
+  if (adoptState !== 1 && !note) {
+    errorMsg.value = "不采纳或改写时必须填写审核理由";
+    return;
+  }
+  submittingId.value = finding.id;
+  errorMsg.value = "";
+  try {
+    const res = await DiagnosisAPI.patchFinding(finding.id, {
+      adopt_state: adoptState,
+      adopt_note: note || null,
+    });
+    const updated = res.data.data;
+    finding.adopt_state = updated.adopt_state ?? adoptState;
+    finding.adopt_note = updated.adopt_note ?? note;
+    ElMessage.success("审核状态已更新");
+    await loadFeedbacks();
+  } catch (err) {
+    errorMsg.value = readableError(err, "审核失败，请稍后重试");
+  } finally {
+    submittingId.value = null;
+  }
+}
+
+onMounted(() => {
+  void loadReport();
+});
+</script>

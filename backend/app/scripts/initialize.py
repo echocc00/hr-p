@@ -57,14 +57,69 @@ class InitializeData:
         # 目录（type=1）必须填 redirect —— 底座校验器 app/core/validator.py 对 type=1
         # 硬校验「目录类型必须填写重定向地址」，缺失会让 MenuService.tree() 抛异常、
         # 底座菜单树接口 500（修复轮 1 · C-1）。
-        "redirect": "/coach",
-        # 前端页面要到后续 Task 才交付：先隐藏，避免侧边栏渲染出指向空组件的
-        # 可点击叶子项（白屏）。hidden 只影响前端渲染，后端 _load_menus 不过滤
-        # hidden，type=3 的权限串照常下发给前端（修复轮 1 · I-3）。
-        "hidden": True,
+        # redirect 指向**第一个子页面**（Task 6 · 裁决 K）：目录节点 component_path=None，
+        # 前端 MenuProcessor.mapMenuNode 不给它挂组件 → /coach 自身不是可渲染页面，
+        # 指向自己会白屏。只改 redirect，不动 route_path（仍是 /coach）。
+        "redirect": "/coach/case",
+        # 前端页面已在 Task 6 交付（4 个 type=2 子页面），目录不再隐藏。
+        # 仍保持隐藏只会让整个子树在侧边栏不可见；hidden 只影响前端渲染，
+        # 后端 _load_menus 不过滤 hidden，type=3 的权限串照常下发给前端（修复轮 1 · I-3）。
+        "hidden": False,
         "title": "辅导工作台",
         "description": "猎头 AI 辅导工作台（业务模块自带权限）",
     }
+    # coach 业务模块的**页面菜单**（type=2）。
+    #
+    # 前端路由是「后端菜单驱动」的：MenuProcessor.mapMenuNode 把 sys_menu 的 type=2 行
+    # 转成 Vue 路由，route-loader 再用 component_path 匹配 /src/views/{component_path}.vue
+    # → component_path 必须与视图文件路径严格对应。
+    #
+    # 判重键是 route_name（全局唯一），**不是 permission**：页面行的 permission 沿用
+    # 对应的查询权限串（如 module_coach:case:query），与已有的 type=3 按钮同名 ——
+    # 底座种子自己就有 17 组 type=2/type=3 同名 permission，这是底座的正常范式；
+    # 若沿用「按 permission 判重」的按钮注入路径，页面行会被判为「已存在」而永远不出现。
+    _COACH_MENU_PAGES: list[dict[str, Any]] = [
+        {
+            "name": "案件列表",
+            "route_name": "CoachCase",
+            "route_path": "case",
+            "component_path": "module_coach/case/index",
+            "permission": "module_coach:case:query",
+            "icon": "ri:folder-line",
+            "title": "案件列表",
+            "order": 1,
+        },
+        {
+            "name": "诊断工作台",
+            "route_name": "CoachDiagnosis",
+            "route_path": "diagnosis",
+            "component_path": "module_coach/diagnosis/index",
+            "permission": "module_coach:diagnosis:detail",
+            "icon": "ri:search-line",
+            "title": "诊断工作台",
+            "order": 2,
+        },
+        {
+            "name": "方法论候选",
+            "route_name": "CoachCandidate",
+            "route_path": "candidate",
+            "component_path": "module_coach/candidate/index",
+            "permission": "module_coach:feedback:query",
+            "icon": "ri:lightbulb-line",
+            "title": "方法论候选",
+            "order": 3,
+        },
+        {
+            "name": "方法论查看",
+            "route_name": "CoachRubric",
+            "route_path": "rubric",
+            "component_path": "module_coach/rubric/index",
+            "permission": "module_coach:rubric:query",
+            "icon": "ri:book-2-line",
+            "title": "方法论查看",
+            "order": 4,
+        },
+    ]
     _COACH_PERMISSION_BUTTONS: list[dict[str, Any]] = [
         {"name": "案件查询", "permission": "module_coach:case:query", "order": 1},
         {"name": "案件详情", "permission": "module_coach:case:detail", "order": 2},
@@ -248,11 +303,14 @@ class InitializeData:
         """注入 coach 业务模块的菜单与权限串（幂等，每次启动执行）。
 
         业务插件的权限串不在底座 ``sql/sys_menu.json`` 种子数据里，故在此以代码方式注册：
-        ① 目录节点「辅导工作台」（type=1，仅作分组，前端不渲染成可点击页面）；
+        ① 目录节点「辅导工作台」（type=1，仅作分组）；
         ② 按钮权限节点（type=3，携带 ``module_coach:*`` 权限串）；
-        ③ 把这些节点授权给管理员角色（SUPER_ADMIN / ADMIN）。
+        ③ 页面菜单节点（type=2，携带 ``component_path``，前端据此挂载路由与组件）；
+        ④ 把这些节点授权给管理员角色（SUPER_ADMIN / ADMIN）。
 
-        幂等策略：按 ``permission`` / ``route_name`` 判重，已存在则跳过；
+        幂等策略：目录按 ``route_name`` 判重；**页面按 ``route_name`` 判重**（不能用
+        ``permission`` —— 页面行沿用与按钮同名的查询权限串，按 permission 判重会把
+        页面行误判为「已存在」而永远不出现）；按钮按 ``permission`` 判重。
         角色授权按 (role_id, menu_id) 判重，只补不删。
 
         参数:
@@ -286,6 +344,10 @@ class InitializeData:
             if not (catalog.redirect and str(catalog.redirect).strip()):
                 catalog.redirect = self._COACH_MENU_CATALOG["redirect"]
                 repaired = True
+            elif str(catalog.redirect).strip() != str(self._COACH_MENU_CATALOG["redirect"]):
+                # redirect 必须指向第一个子页面（Task 6 · 裁决 K）：目录自身不是可渲染页面
+                catalog.redirect = self._COACH_MENU_CATALOG["redirect"]
+                repaired = True
             if bool(catalog.hidden) is not bool(self._COACH_MENU_CATALOG["hidden"]):
                 catalog.hidden = self._COACH_MENU_CATALOG["hidden"]
                 repaired = True
@@ -293,7 +355,10 @@ class InitializeData:
                 await db.flush()
                 logger.info("✅️ 已修复 coach 目录节点的 redirect / hidden 配置")
 
-        # ② 按钮权限节点
+        # ② 按钮权限节点（type=3）
+        #    注意：必须**先于**页面行注入 —— 页面行沿用与按钮同名的查询权限串，
+        #    若页面先落库，按 permission 判重的按钮注入会命中页面行而跳过，
+        #    type=3 按钮节点就再也建不出来（底座范式：type=2 与 type=3 可以同名）。
         coach_menus: list[MenuModel] = [catalog]
         created = 0
         for item in self._COACH_PERMISSION_BUTTONS:
@@ -317,7 +382,37 @@ class InitializeData:
             await db.flush()
             logger.info(f"✅️ 已向 sys_menu 写入 coach 模块权限 {created} 条")
 
-        # ③ 授权给管理员角色
+        # ③ 页面菜单节点（type=2）—— 判重键是 route_name，不是 permission
+        pages_created = 0
+        for item in self._COACH_MENU_PAGES:
+            exists = await db.scalar(select(MenuModel).where(MenuModel.route_name == item["route_name"]))
+            if exists is not None:
+                coach_menus.append(exists)
+                continue
+            menu = MenuModel(
+                name=item["name"],
+                type=2,
+                order=item["order"],
+                permission=item["permission"],
+                route_name=item["route_name"],
+                route_path=item["route_path"],
+                component_path=item["component_path"],
+                redirect=None,
+                hidden=False,
+                keep_alive=True,
+                icon=item["icon"],
+                title=item["title"],
+                description="coach 模块页面菜单",
+                parent_id=catalog.id,
+            )
+            db.add(menu)
+            coach_menus.append(menu)
+            pages_created += 1
+        if pages_created:
+            await db.flush()
+            logger.info(f"✅️ 已向 sys_menu 写入 coach 模块页面菜单 {pages_created} 条")
+
+        # ④ 授权给管理员角色（页面行也要授权，否则非超管顾问看不到页面）
         roles = (
             await db.execute(select(RoleModel).where(RoleModel.code.in_(self._COACH_ADMIN_ROLE_CODES)))
         ).scalars().all()
