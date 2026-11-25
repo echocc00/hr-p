@@ -22,7 +22,9 @@
 11. **脱敏守护补强（修复轮 2 / N-1、N-2）** —— 失败摘要**只由** ``loc`` + ``type``
     构成：``msg`` / ``ctx`` 里的用户内容不得出现，``loc`` 里的模型键名不得出现；
 12. **query 掩码与档位回显（修复轮 2 / M1–M5）** —— 凭据名补全、正常参数不误伤、
-    fragment 处理、未知档位的错误码与入参回显长度。
+    fragment 处理、未知档位的错误码与入参回显长度；
+13. **档位零回显（修复轮 3 / 裁决 L）** —— 未知档位的消息与日志都**不含**传入的
+    原始档位值（含 PII 的入参），但**保留**支持档位清单。
 """
 
 from __future__ import annotations
@@ -582,17 +584,20 @@ async def test_schema_validation_failure_does_not_echo_model_output(
     assert "id_cards" in message
 
 
-def _llm_probe_app() -> FastAPI:
+def _llm_probe_app(model_tier: str = "default") -> FastAPI:
     """构造只暴露一次 LLM 调用的探针应用（走底座真实异常处理器）。
 
     走真实处理器才能证明「消息会原样回传客户端」这一出口被堵住。
+
+    参数:
+    - model_tier (str): 探针调用使用的模型档位（默认 ``default``）。
     """
     app = FastAPI()
     handle_exception(app)
 
     @app.get("/llm")
     async def _llm() -> None:
-        await LLMClient().chat_json(system="s", user="u", schema=SimpleAnswer)
+        await LLMClient().chat_json(system="s", user="u", schema=SimpleAnswer, model_tier=model_tier)
 
     return app
 
@@ -941,7 +946,7 @@ def test_redact_url_handles_fragment() -> None:
 
 
 # ============================================================
-# ⑬ 未知模型档位（修复轮 2 / M-4、M-5）
+# ⑬ 未知模型档位（修复轮 2 / M-4、M-5；修复轮 3 / 裁决 L）
 # ============================================================
 
 
@@ -958,16 +963,48 @@ async def test_unknown_model_tier_is_client_error(fake_http: _FakeHttp, llm_conf
     assert fake_http.call_count == 0
 
 
-async def test_unknown_model_tier_message_truncates_long_input(fake_http: _FakeHttp, llm_config: None) -> None:
-    """未知档位的消息**不得**原样回显超长入参（M-5：截断到合理长度）。"""
-    long_tier = "档案" + PII_ID_CARD + "X" * 200
+async def test_unknown_model_tier_message_does_not_echo_input(fake_http: _FakeHttp, llm_config: None) -> None:
+    """未知档位的消息**零回显**入参（裁决 L）。
+
+    修复轮 2 只把回显截断到 64 字符 —— 但 **18 位身份证号只有 18 个字符**，
+    仍在限额内 → 「截断」拦不住 PII，任何按形状放行的白名单也一样拦不住
+    纯数字的身份证号。只有**不回显**才干净。
+    """
+    pii_tier = "张三" + PII_ID_CARD
 
     with pytest.raises(CustomException) as exc:
-        await LLMClient().chat_json(system="s", user="u", schema=SimpleAnswer, model_tier=long_tier)
+        await LLMClient().chat_json(system="s", user="u", schema=SimpleAnswer, model_tier=pii_tier)
 
     message = str(exc.value)
-    assert long_tier not in message, f"原样回显了超长入参：{message}"
-    assert "X" * 100 not in message, f"回显长度没有收敛：{message}"
-    assert len(message) <= 128, f"消息长度没有上限：{len(message)}"
-    # 正向对照：仍要说清是「档位」问题
+    assert pii_tier not in message, f"回显了原始入参：{message}"
+    assert PII_ID_CARD not in message, f"回显了入参里的身份证号：{message}"
+    assert "张三" not in message, f"回显了入参里的姓名：{message}"
+    # 正向对照：支持档位清单必须保留 —— 那才是调用方真正需要的信息
     assert "档位" in message
+    assert "支持" in message
+    assert "default" in message
+    assert "fast" in message
+
+
+async def test_unknown_model_tier_pii_is_not_echoed_to_log(
+    fake_http: _FakeHttp, llm_config: None, log_lines: list[str]
+) -> None:
+    """含 PII 的档位入参不得进日志（裁决 L：零回显）。
+
+    走底座真实异常处理器 —— 消息**确实会被记进日志**，故这条守护不是空断言，
+    能真的杀掉「把回显加回来」的变异。
+    """
+    pii_tier = "张三" + PII_ID_CARD
+
+    response = TestClient(_llm_probe_app(model_tier=pii_tier), raise_server_exceptions=False).get("/llm")
+
+    assert response.status_code == 400
+    assert pii_tier not in response.text, f"响应体回显了原始入参：{response.text}"
+    assert PII_ID_CARD not in response.text, f"响应体回显了入参里的身份证号：{response.text}"
+    # 自检：异常处理器确实记了日志 —— 否则上面的日志断言是空断言
+    assert log_lines, "异常处理器没有记录日志，本条守护会退化成空断言"
+    assert all(PII_ID_CARD not in line for line in log_lines), "日志回显了档位入参里的身份证号"
+    assert all("张三" not in line for line in log_lines), "日志回显了档位入参里的姓名"
+    # 正向对照：档位清单仍要出现在消息里（信息不能一起抹掉）
+    assert "支持" in response.text
+    assert fake_http.call_count == 0
