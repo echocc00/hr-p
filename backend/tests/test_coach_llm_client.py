@@ -3,7 +3,7 @@
 **全部 mock HTTP 层**（``app.plugin.module_coach.llm.client.AsyncClient``），
 测试里不会真连任何模型端点 —— Task 4 是第一个依赖外部服务的模块。
 
-覆盖九组：
+覆盖十二组：
 
 1. **装配** —— 请求体（model / messages / response_format）、请求头、URL 拼装；
 2. **端点选择（裁决 C 的两个分支）** —— 配了 ``LITELLM_BASE_URL`` 走 LiteLLM 网关；
@@ -17,7 +17,12 @@
    不再落到默认业务码的 400；
 8. **脱敏（修复轮 1 / I-1、I-2）** —— 失败消息与日志都**不回显**模型原始输出、
    也不回显网关响应体（可能含密钥 / 简历原文）；
-9. **URL 脱敏（修复轮 1 / I-4、Minor-2）** —— userinfo 与 query 里的凭据都不外泄。
+9. **URL 脱敏（修复轮 1 / I-4、Minor-2）** —— userinfo 与 query 里的凭据都不外泄；
+10. **配置约束（修复轮 1 / Minor-1）** —— 病态配置启动期就被拒；
+11. **脱敏守护补强（修复轮 2 / N-1、N-2）** —— 失败摘要**只由** ``loc`` + ``type``
+    构成：``msg`` / ``ctx`` 里的用户内容不得出现，``loc`` 里的模型键名不得出现；
+12. **query 掩码与档位回显（修复轮 2 / M1–M5）** —— 凭据名补全、正常参数不误伤、
+    fragment 处理、未知档位的错误码与入参回显长度。
 """
 
 from __future__ import annotations
@@ -30,13 +35,13 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from app.common.enums import RET
 from app.config.setting import settings
 from app.core.exceptions import CustomException, handle_exception
 from app.core.logger import logger
-from app.plugin.module_coach.llm.client import LLMClient, _redact_url
+from app.plugin.module_coach.llm.client import LLMClient, _describe_llm_failure, _redact_url
 from app.plugin.module_coach.llm.schema import SimpleAnswer
 from app.plugin.module_coach.setting import CoachSettings, coach_settings
 
@@ -736,3 +741,233 @@ def test_llm_timeout_must_be_positive() -> None:
         CoachSettings(LLM_TIMEOUT=0)
     with pytest.raises(ValidationError):
         CoachSettings(LLM_TIMEOUT=-1.0)
+
+
+# ============================================================
+# ⑪ 脱敏守护补强（修复轮 2 / N-1、N-2）：摘要只由 loc + type 构成
+# ============================================================
+#
+# 背景（复审 N-1 / N-2）：修复轮 1 的脱敏守护只用「类型不符」形态的探针 ——
+# 那种形态下 pydantic 的 msg 是固定短语、ctx 为空，
+# 于是「摘要多读一句 err.get("msg")」这一行改动能完整恢复 PII 泄漏，
+# 而整轮门禁与全部守护测试照样全绿（区分力为 0）。
+#
+# 下面这组探针刻意换成**自定义校验器**形态：校验器把 PII 拼进 ValueError 文案，
+# 这是唯一能让 msg / ctx 携带用户内容的形态 —— 守护的区分力从这里开始。
+
+
+class _ValidatorProbeSchema(BaseModel):
+    """脱敏探针（自定义校验器形态）：校验器消息里带 PII。"""
+
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _reject_pii(cls, value: str) -> str:
+        """值过长就报错，并把**输入值**拼进消息（模拟真实业务校验器）。"""
+        if len(value) > 3:
+            raise ValueError(f"字段含疑似身份证号…{value}")
+        return value
+
+
+class _ForbidExtraProbeSchema(BaseModel):
+    """脱敏探针（``extra='forbid'`` 形态）：``loc`` 会变成**模型返回的键名**。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+
+
+class _DictKeyProbeSchema(BaseModel):
+    """脱敏探针（``dict[str, int]`` 形态）：``loc`` 会带上模型返回的键名。"""
+
+    tags: dict[str, int]
+
+
+class _NestedProbeSchema(BaseModel):
+    """脱敏探针（正常嵌套路径）：正向对照用。"""
+
+    experiences: list[dict[str, str]]
+
+
+def _validation_error(schema: type[BaseModel], payload: dict[str, Any]) -> ValidationError:
+    """跑一次校验并把 ``ValidationError`` 交回来（用于直接测摘要函数）。
+
+    参数:
+    - schema (type[BaseModel]): 探针 schema。
+    - payload (dict[str, Any]): 故意不合法的载荷。
+
+    返回:
+    - ValidationError: pydantic 抛出的校验错误。
+    """
+    with pytest.raises(ValidationError) as exc_info:
+        schema.model_validate(payload)
+    return exc_info.value
+
+
+def test_describe_failure_ignores_validator_message() -> None:
+    """摘要**不得**带出 pydantic 的 ``msg``（N-1）。
+
+    ``msg`` 在 ``value_error`` 形态下**必然**包含校验器抛出的消息，
+    而校验器消息常把**输入值**拼进去 —— 读它就是一次 PII 泄漏。
+    """
+    exc = _validation_error(_ValidatorProbeSchema, {"name": f"张三{PII_ID_CARD}"})
+
+    summary = _describe_llm_failure(exc)
+
+    assert PII_ID_CARD not in summary, f"摘要带出了校验器消息里的用户内容：{summary}"
+    assert "Value error" not in summary, f"摘要带出了校验器消息：{summary}"
+    # 正向对照：脱敏后仍要可定位（哪个字段、什么错误类型）
+    assert "name" in summary
+    assert "value_error" in summary
+
+
+def test_describe_failure_ignores_validator_context() -> None:
+    """摘要**不得**带出 pydantic 的 ``ctx``（N-1）。
+
+    ``ctx`` 形如 ``{'error': ValueError('…张三110101199001011234')}`` —— 同样带输入值。
+    """
+    exc = _validation_error(_ValidatorProbeSchema, {"name": f"张三{PII_ID_CARD}"})
+
+    summary = _describe_llm_failure(exc)
+
+    assert PII_ID_CARD not in summary, f"摘要带出了 ctx 里的用户内容：{summary}"
+    assert "ValueError" not in summary, f"摘要带出了 ctx 里的异常对象：{summary}"
+
+
+async def test_validator_failure_does_not_leak_pii_to_message_or_log(
+    fake_http: _FakeHttp, llm_config: None, log_lines: list[str]
+) -> None:
+    """自定义校验器形态：校验器消息里的 PII 不得进异常消息与日志（N-1，端到端）。
+
+    走**真实调用链**（模型输出 → 校验 → 重试 → 抛异常），
+    而不是直接调内部函数 —— 否则「摘要多读一句 msg」这种变异仍会全绿。
+    """
+    payload = json.dumps({"name": f"张三{PII_ID_CARD}"}, ensure_ascii=False)
+    fake_http.respond(_completion_payload(payload), _completion_payload(payload))
+
+    with pytest.raises(CustomException) as exc:
+        await LLMClient().chat_json(system="s", user="u", schema=_ValidatorProbeSchema)
+
+    message = str(exc.value)
+    assert PII_ID_CARD not in message, f"异常消息回显了校验器消息里的用户内容：{message}"
+    assert all(PII_ID_CARD not in line for line in log_lines), "日志回显了校验器消息里的用户内容"
+    # 正向对照：仍要能定位到字段
+    assert "name" in message
+
+
+def test_describe_failure_masks_extra_forbidden_key() -> None:
+    """``extra='forbid'`` 形态：``loc`` 里的**模型键名**不得原样进摘要（N-2）。
+
+    「loc 不含用户数据」不是 pydantic 的保证，只是当前 schema 形状的巧合；
+    摘要侧必须有一层与 schema 无关的白名单过滤。
+    """
+    exc = _validation_error(_ForbidExtraProbeSchema, {"name": "张三", f"身份证{PII_ID_CARD}": 1})
+
+    summary = _describe_llm_failure(exc)
+
+    assert PII_ID_CARD not in summary, f"摘要带出了模型返回的键名：{summary}"
+    assert "extra_forbidden" in summary
+    # 正向对照：键名被**替换**掉（而不是原样保留），错误类型仍在
+    assert "<?>" in summary
+
+
+def test_describe_failure_masks_non_identifier_loc_segment() -> None:
+    """``dict[str, int]`` 形态：非标识符的路径段被替换成 ``<?>``，字段名仍保留（N-2）。"""
+    exc = _validation_error(_DictKeyProbeSchema, {"tags": {f"身份证{PII_ID_CARD}": "不是数字"}})
+
+    summary = _describe_llm_failure(exc)
+
+    assert PII_ID_CARD not in summary, f"摘要带出了模型返回的键名：{summary}"
+    assert "tags" in summary, f"顶层字段名应保留（否则失去可定位性）：{summary}"
+    assert "<?>" in summary
+
+
+def test_describe_failure_keeps_identifier_loc_segments() -> None:
+    """正向对照：正常字段名与列表下标**仍然保留**（不能为了脱敏把路径弄成全 ``<?>``）。"""
+    exc = _validation_error(_NestedProbeSchema, {"experiences": [{"bullets": 1}]})
+
+    summary = _describe_llm_failure(exc)
+
+    assert "experiences.0.bullets" in summary
+    assert "<?>" not in summary
+
+
+# ============================================================
+# ⑫ query 掩码（修复轮 2 / M1、M2、M3）
+# ============================================================
+
+
+def test_redact_url_masks_additional_secret_query_params() -> None:
+    """凭据名补全（M-1）：``auth`` / ``sig`` / ``signature`` / ``X-Amz-Signature`` /
+    ``credential`` / ``session`` / ``jwt`` —— 漏一个就是一次凭据外泄。
+    """
+    secrets = {
+        "auth": "auth-SECRET",
+        "sig": "sig-SECRET",
+        "signature": "signature-SECRET",
+        "X-Amz-Signature": "amz-SECRET",
+        "credential": "cred-SECRET",
+        "session": "sess-SECRET",
+        "jwt": "jwt-SECRET",
+    }
+    query = "&".join(f"{name}={value}" for name, value in secrets.items())
+
+    redacted = _redact_url(f"https://host.example.com/v1?{query}")
+
+    for value in secrets.values():
+        assert value not in redacted, f"query 凭据未掩码：{value}"
+
+
+def test_redact_url_keeps_normal_query_params() -> None:
+    """正常参数名不得被误伤（M-2）：子串匹配会把 ``keyword`` / ``monkey`` /
+    ``tokenizer`` / ``keystone`` 打成凭据（它们只含 ``key`` / ``token`` 子串）。
+    """
+    redacted = _redact_url("https://host.example.com/v1?keyword=secretary&monkey=1&tokenizer=gpt2&keystone=abc")
+
+    assert "keyword=secretary" in redacted
+    assert "monkey=1" in redacted
+    assert "tokenizer=gpt2" in redacted
+    assert "keystone=abc" in redacted
+
+
+def test_redact_url_handles_fragment() -> None:
+    """fragment 也要处理（M-3）：它不会发给服务器，却常被塞进临时令牌。"""
+    redacted = _redact_url("https://host.example.com/v1#access_token=FRAGMENT-SECRET")
+
+    assert "FRAGMENT-SECRET" not in redacted
+    # 正向对照：定位信息（host 与路径）不能被一起抹掉
+    assert "host.example.com/v1" in redacted
+
+
+# ============================================================
+# ⑬ 未知模型档位（修复轮 2 / M-4、M-5）
+# ============================================================
+
+
+async def test_unknown_model_tier_is_client_error(fake_http: _FakeHttp, llm_config: None) -> None:
+    """未知档位是**调用方传参错误** → 400（M-4 补守护，实现不动）。
+
+    原实现没有这条断言 → 把它改成 500 也会全绿。
+    """
+    with pytest.raises(CustomException) as exc:
+        await LLMClient().chat_json(system="s", user="u", schema=SimpleAnswer, model_tier="ultra")
+
+    assert exc.value.code == RET.EXCEPTION.code
+    assert exc.value.status_code == 400
+    assert fake_http.call_count == 0
+
+
+async def test_unknown_model_tier_message_truncates_long_input(fake_http: _FakeHttp, llm_config: None) -> None:
+    """未知档位的消息**不得**原样回显超长入参（M-5：截断到合理长度）。"""
+    long_tier = "档案" + PII_ID_CARD + "X" * 200
+
+    with pytest.raises(CustomException) as exc:
+        await LLMClient().chat_json(system="s", user="u", schema=SimpleAnswer, model_tier=long_tier)
+
+    message = str(exc.value)
+    assert long_tier not in message, f"原样回显了超长入参：{message}"
+    assert "X" * 100 not in message, f"回显长度没有收敛：{message}"
+    assert len(message) <= 128, f"消息长度没有上限：{len(message)}"
+    # 正向对照：仍要说清是「档位」问题
+    assert "档位" in message

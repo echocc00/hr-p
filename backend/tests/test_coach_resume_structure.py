@@ -3,7 +3,7 @@
 **全部 mock HTTP 层**（``app.plugin.module_coach.llm.client.AsyncClient``），
 测试里不会真连任何模型端点。
 
-覆盖五组：
+覆盖六组：
 
 1. **提示词装配** —— 原文进提示词、JSON 结构说明在；
 2. **载荷校验** —— 合法载荷转成领域模型，非法载荷报 ``ValidationError``；
@@ -11,7 +11,9 @@
 4. **领域模型落位（裁决 F）** —— ``ResumeStructure`` 住在 ``resume/schema.py``，
    ``llm/schema.py`` 只放传输层通用模型（不反向依赖业务层）；
 5. **脱敏（修复轮 1 / I-1）** —— 抽取失败时，简历原文（含 PII）
-   不得出现在异常消息与日志里。
+   不得出现在异常消息与日志里；
+6. **schema 侧守护（修复轮 2 / N-2）** —— 业务 schema 不得设 ``extra='forbid'``、
+   不得引入 ``dict[...]`` 字段（否则 pydantic 的 ``loc`` 会带上模型返回的键名）。
 """
 
 from __future__ import annotations
@@ -304,3 +306,21 @@ async def test_extract_resume_structure_failure_does_not_leak_resume_text(
     for marker in (PII_ID_CARD, PII_PHONE, PII_EMAIL):
         assert marker not in message, f"异常消息回显了简历原文：{marker}"
         assert all(marker not in line for line in log_lines), f"日志回显了简历原文：{marker}"
+
+
+# ============================================================
+# ⑥ schema 侧守护（修复轮 2 / N-2）：loc 不得带模型返回的键名
+# ============================================================
+
+
+def test_resume_schema_declares_no_forbid_extra_and_no_dict_fields() -> None:
+    """业务 schema 不得设 ``extra='forbid'``、不得引入 ``dict[...]`` 字段。
+
+    这两种形态会让 pydantic 的 ``loc`` 变成**模型返回的键名**（即用户数据）——
+    失败摘要侧已加白名单过滤兜底，这里再从**源头**锁一道（防回归）。
+    """
+    for schema in (ResumeStructure, ResumeExperience):
+        assert schema.model_config.get("extra") != "forbid", f"{schema.__name__} 设了 extra='forbid'：loc 会带上模型返回的键名"
+        for name, field in schema.model_fields.items():
+            annotation = str(field.annotation).lower().replace(" ", "")
+            assert "dict[" not in annotation, f"{schema.__name__}.{name} 用了 dict 类型：loc 会带上模型返回的键名"
