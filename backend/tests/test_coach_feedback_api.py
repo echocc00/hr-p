@@ -53,9 +53,22 @@ COACH_PERMISSIONS: tuple[str, ...] = (
     "module_coach:feedback:query",
 )
 
+# 顾问账号额外需要的权限串：建自己的案件 + 上传简历（可见性由 data_scope 决定，与功能权限无关）
+CONSULTANT_EXTRA_PERMISSIONS: tuple[str, ...] = (
+    "module_coach:case:query",
+    "module_coach:case:detail",
+    "module_coach:case:create",
+    "module_coach:resume:query",
+    "module_coach:resume:detail",
+    "module_coach:resume:create",
+)
+
 CONSULTANT_PASSWORD = "Coach123456"
 
 DEFAULT_DIMENSION_KEY = "impact_quantification"
+
+# 假模型名：用来验证「报告记录的是实际使用的模型」（模型名来自配置，代码不写死）
+TEST_MODEL_NAME = "coach-test-model"
 
 
 def build_minimal_pdf(text: str) -> bytes:
@@ -134,25 +147,26 @@ def _login(test_client, username: str, password: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {resp.json()['data']['access_token']}"}
 
 
-async def _make_consultant(tag: str) -> tuple[str, str]:
-    """建一个「仅本人」数据范围的顾问账号，并授予 coach 诊断/反馈权限串。
+async def _make_consultant(tag: str, permissions: tuple[str, ...] | None = None) -> tuple[str, str]:
+    """建一个「仅本人」数据范围的顾问账号，并授予指定的 coach 权限串。
 
     用**专用角色**（不复用 USER 角色）：避免改动其他用例共用的角色授权。
 
     参数:
     - tag (str): 标识（用于角色编码与用户名后缀）。
+    - permissions (tuple[str, ...] | None): 授予的权限串；None 表示只给诊断/反馈权限串。
 
     返回:
     - tuple[str, str]: (用户名, 口令)。
     """
+    granted = permissions if permissions is not None else COACH_PERMISSIONS
     async with _db() as db:
         role = RoleModel(code=f"IT_COACH_{tag}", name=f"集成测试顾问{tag}", data_scope=1, status=0)
         db.add(role)
         await db.flush()
-        menus = (
-            await db.execute(select(MenuModel).where(MenuModel.permission.in_(list(COACH_PERMISSIONS))))
-        ).scalars().all()
-        assert menus, "coach 诊断/反馈权限串未注入（initialize.py 与 controller 必须逐字一致）"
+        menus = (await db.execute(select(MenuModel).where(MenuModel.permission.in_(list(granted))))).scalars().all()
+        found = {menu.permission for menu in menus}
+        assert found == set(granted), f"coach 权限串未注入（initialize.py 与 controller 必须逐字一致）: {sorted(set(granted) - found)}"
         for menu in menus:
             db.add(RoleMenusModel(role_id=role.id, menu_id=menu.id))
         username = f"it_coach_{tag}_{uuid.uuid4().hex[:8]}"
@@ -234,8 +248,12 @@ def _install_fake_llm(
     - dict[str, int]: 调用计数（``extract`` / ``diagnose``）。
     """
     from app.plugin.module_coach.diagnosis.schema import Finding, FindingList
+    from app.plugin.module_coach.setting import coach_settings
 
     calls = {"extract": 0, "diagnose": 0}
+    # 报告要记录「实际使用的模型名」：模型名来自配置（代码不写死模型名，G3）
+    monkeypatch.setattr(coach_settings, "LLM_MODEL", TEST_MODEL_NAME)
+    monkeypatch.setattr(coach_settings, "LLM_MODEL_FAST", TEST_MODEL_NAME)
     default_findings = [
         Finding(
             dimension_key=DEFAULT_DIMENSION_KEY,
@@ -388,7 +406,7 @@ def test_diagnosis_run_returns_findings_with_rubric_snapshot(test_client, auth_h
     assert report["rubric_checksum"] == checksum, "报告必须记录方法论内容指纹（只存版本号解释不了按哪版内容判的）"
     assert report["case_id"] == case_id
     assert report["resume_id"] == resume_id
-    assert report["model_name"], "报告必须记录实际使用的模型名"
+    assert report["model_name"] == TEST_MODEL_NAME, "报告必须记录实际使用的模型名（取自配置，不写死）"
 
     findings = report["findings"]
     assert len(findings) == 1
@@ -660,7 +678,9 @@ def test_consultant_can_review_own_case(test_client, auth_headers, monkeypatch) 
     _install_fake_llm(monkeypatch)
     _ensure_rubric_published(test_client, auth_headers)
 
-    username, password = asyncio_run(_make_consultant("own"))
+    username, password = asyncio_run(
+        _make_consultant("own", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS)
+    )
     own = _login(test_client, username, password)
 
     case_id = _create_case(test_client, own, "我自己的案件")

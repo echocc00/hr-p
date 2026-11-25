@@ -80,6 +80,13 @@ class InitializeData:
         {"name": "方法论详情", "permission": "module_coach:rubric:detail", "order": 11},
         {"name": "方法论发布", "permission": "module_coach:rubric:publish", "order": 12},
         {"name": "方法论版本对比", "permission": "module_coach:rubric:diff", "order": 13},
+        # 诊断闭环：诊断执行/详情/逐条审核 + 反馈记录/候选查询
+        # （权限串必须与 diagnosis、feedback controller 的声明逐字一致，否则全员 403）
+        {"name": "诊断执行", "permission": "module_coach:diagnosis:run", "order": 14},
+        {"name": "诊断详情", "permission": "module_coach:diagnosis:detail", "order": 15},
+        {"name": "诊断审核", "permission": "module_coach:diagnosis:patch", "order": 16},
+        {"name": "反馈记录", "permission": "module_coach:feedback:create", "order": 17},
+        {"name": "反馈候选查询", "permission": "module_coach:feedback:query", "order": 18},
     ]
     # 自动获得 coach 权限的管理员角色
     _COACH_ADMIN_ROLE_CODES: tuple[str, ...] = ("SUPER_ADMIN", "ADMIN")

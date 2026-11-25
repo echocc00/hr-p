@@ -1,0 +1,305 @@
+"""诊断闭环的业务层 —— 对外唯一入口。
+
+三层职责：
+- ``extract_resume_structure``（Task 4）：简历原文 → 结构化简历；
+- ``RubricService.current``（Task 3）：取**当前生效**的方法论快照；
+- 本层：把两者接起来 —— 生成漏洞清单、落库、供猎头逐条审核。
+
+**为什么必须存方法论版本 + 指纹（裁决 D / H-2）**：方法论会改，
+只存版本号解释不了「当时按哪一版**内容**判的」——
+同一版本号的 YAML 内容可以被改（Task 3 的「同版本号重发布原地覆盖」就是这种情况）。
+报告落 ``rubric_version`` + ``rubric_checksum``，事后可复现当时的评判依据。
+
+**数据权限（G8）**：诊断与漏洞记录是**案件的下游数据**，可见性经案件维度推导 ——
+所有读取都走 ``scoped_*_crud()``，不直接信任调用方传入的 ``case_id``。
+
+**G9**：本层**不写方法论版本表**。「不采纳」的反馈只会生成「方法论修订候选」
+（``status`` 恒为 0 待审），候选的生效只走管理员 ``RubricService.publish``。
+"""
+
+from __future__ import annotations
+
+import json
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.enums import RET
+from app.core.base_schema import AuthSchema
+from app.core.exceptions import CustomException
+
+from ..feedback.schema import FEEDBACK_TARGET_DIAGNOSIS
+from ..feedback.service import FeedbackService
+from ..llm.client import LLMClient
+from ..resume.service import ResumeService
+from ..resume.structure import extract_resume_structure
+from ..rubric.schema import RubricSnapshot
+from ..rubric.service import RubricService
+from .crud import CoachDiagnosisFindingCRUD, CoachDiagnosisReportCRUD
+from .model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
+from .prompt import build_diagnosis_prompt
+from .schema import (
+    ADOPT_STATE_UNREVIEWED,
+    DIAGNOSIS_SCENE,
+    DiagnosisOutSchema,
+    DiagnosisReportCreateSchema,
+    DiagnosisReportOutSchema,
+    Finding,
+    FindingCreateSchema,
+    FindingList,
+    FindingOutSchema,
+)
+from .scope import build_case_scoped_condition
+
+
+class DiagnosisService:
+    """诊断服务层。"""
+
+    def __init__(self, auth: AuthSchema, db: AsyncSession) -> None:
+        """初始化服务层。
+
+        参数:
+        - auth (AuthSchema): 认证信息模型。
+        - db (AsyncSession): 数据库会话（事务边界在 HTTP 层，CRUD 只 flush 不 commit）。
+        """
+        self.auth = auth
+        self.db = db
+
+    # ============================================================
+    # 可见性入口（G8）
+    # ============================================================
+
+    async def scoped_report_crud(self) -> CoachDiagnosisReportCRUD:
+        """构造带可见性条件的报告 CRUD（案件维度）。
+
+        返回:
+        - CoachDiagnosisReportCRUD: 已带可见性条件的报告 CRUD。
+        """
+        condition = await build_case_scoped_condition(CoachDiagnosisReportModel, self.auth, self.db)
+        return CoachDiagnosisReportCRUD(self.auth, self.db, scope_condition=condition)
+
+    async def scoped_finding_crud(self) -> CoachDiagnosisFindingCRUD:
+        """构造带可见性条件的漏洞 CRUD（案件维度）。
+
+        返回:
+        - CoachDiagnosisFindingCRUD: 已带可见性条件的漏洞 CRUD。
+        """
+        condition = await build_case_scoped_condition(CoachDiagnosisFindingModel, self.auth, self.db)
+        return CoachDiagnosisFindingCRUD(self.auth, self.db, scope_condition=condition)
+
+    # ============================================================
+    # 诊断
+    # ============================================================
+
+    async def diagnose(self, case_id: int, resume_id: int) -> DiagnosisOutSchema:
+        """生成简历诊断报告。
+
+        **幂等**：同 ``case_id`` + 同 ``rubric_version`` 已有报告时直接返回，
+        不重复调用模型（版本变了就该重判）。
+        幂等查询也必须走 scoped CRUD —— 否则会命中别人的报告，
+        既泄露数据，又让「同案件同版本不新建」这条语义跨用户串味。
+
+        参数:
+        - case_id (int): 案件 ID。
+        - resume_id (int): 简历 ID。
+
+        返回:
+        - DiagnosisOutSchema: 诊断报告（含逐条漏洞）。
+
+        异常:
+        - CustomException: 简历不存在或不可见、简历与案件不匹配、简历尚未解析出文本
+          （4xx，客户端可修正）；方法论未发布或已漂移（5xx，服务端资产问题）；
+          模型返回了方法论之外的维度（502，上游产出不符合约定）。
+        """
+        resume = await (await ResumeService(self.auth, self.db).scoped_crud()).get(id=resume_id)
+        if not resume:
+            raise CustomException(msg="诊断失败，简历不存在或无权查看")
+        if resume.case_id != case_id:
+            raise CustomException(msg="诊断失败，简历与案件不匹配")
+        if not resume.raw_text:
+            raise CustomException(msg="诊断失败，简历尚未解析出文本")
+
+        rubric = await self._current_rubric()
+
+        existing = await (await self.scoped_report_crud()).get(case_id=case_id, rubric_version=rubric.version)
+        if existing:
+            return await self.report_detail(existing.id)
+
+        structure = await extract_resume_structure(resume.raw_text)
+        prompt = build_diagnosis_prompt(rubric, structure, resume.raw_text)
+        result = await LLMClient().chat_json(
+            system="你是资深求职辅导顾问，只输出 JSON。",
+            user=prompt,
+            schema=FindingList,
+            model_tier="default",
+        )
+        findings = self._align_to_rubric(result, rubric)
+
+        report = await CoachDiagnosisReportCRUD(self.auth, self.db).create(
+            data=DiagnosisReportCreateSchema(
+                case_id=case_id,
+                resume_id=resume_id,
+                rubric_version=rubric.version,
+                rubric_checksum=rubric.checksum,
+                # 与 chat_json 实际发出的模型必然一致（同一个取值函数，不另写兜底链）
+                model_name=LLMClient.model_for("default"),
+                findings_json=json.dumps([f.model_dump() for f in findings], ensure_ascii=False),
+                overall_score=self._overall_score(findings, rubric),
+            )
+        )
+        for finding in findings:
+            await CoachDiagnosisFindingCRUD(self.auth, self.db).create(
+                data=FindingCreateSchema(
+                    case_id=case_id,
+                    report_id=report.id,
+                    dimension_key=finding.dimension_key,
+                    severity=finding.severity,
+                    evidence=finding.evidence,
+                    suggestion=finding.suggestion,
+                    before_text=finding.before_text,
+                    after_text=finding.after_text,
+                    source_ref=finding.source_ref,
+                )
+            )
+        return await self.report_detail(report.id)
+
+    async def _current_rubric(self) -> RubricSnapshot:
+        """取当前生效的方法论快照。
+
+        「方法论未发布 / 文件漂移」是**服务端资产问题**（客户端无法修正）→ 5xx。
+
+        返回:
+        - RubricSnapshot: 方法论快照。
+
+        异常:
+        - CustomException: 方法论不可用时抛出（5xx）。
+        """
+        try:
+            return await RubricService(self.auth, self.db).current(scene=DIAGNOSIS_SCENE)
+        except CustomException as exc:
+            raise CustomException(msg=exc.msg, code=RET.SERVERERR.code) from exc
+
+    def _align_to_rubric(self, result: FindingList, rubric: RubricSnapshot) -> list[Finding]:
+        """把模型产出**对齐到方法论维度**。
+
+        - ``dimension_key`` 必须落在当前生效方法论的维度里：模型不得自创维度
+          （自创维度意味着「AI 按自己的标准判」，直接违背产品前提）；
+        - ``source_ref`` 一律取方法论里的出处：**出处是方法论的单一事实来源**，
+          不采信模型回写的字符串。
+
+        参数:
+        - result (FindingList): 模型返回的漏洞清单。
+        - rubric (RubricSnapshot): 当前生效的方法论快照。
+
+        返回:
+        - list[Finding]: 对齐后的漏洞清单。
+
+        异常:
+        - CustomException: 出现方法论之外的维度时抛出（502，上游产出不符合约定）。
+        """
+        dimension_map = {d.key: d for d in rubric.dimensions}
+        aligned: list[Finding] = []
+        for finding in result.findings:
+            dimension = dimension_map.get(finding.dimension_key)
+            if dimension is None:
+                raise CustomException(
+                    msg="模型返回了不在当前生效方法论维度中的判断，请检查方法论版本后重试",
+                    code=RET.BAD_GATEWAY.code,
+                )
+            aligned.append(finding.model_copy(update={"source_ref": dimension.source_ref}))
+        return aligned
+
+    def _overall_score(self, findings: list[Finding], rubric: RubricSnapshot) -> float:
+        """按**方法论权重**推导整体得分（0-100）。
+
+        公式：``100 * (1 - Σ_维度 权重_维度 * 该维度最严重漏洞的严重度 / 3)``。
+        权重与维度**全部来自方法论** —— 得分口径不是 AI 自己定的；
+        某维度没有漏洞 → 该维度不扣分。
+
+        参数:
+        - findings (list[Finding]): 漏洞清单。
+        - rubric (RubricSnapshot): 方法论快照。
+
+        返回:
+        - float: 整体得分（保留两位小数）。
+        """
+        worst: dict[str, int] = {}
+        for finding in findings:
+            worst[finding.dimension_key] = max(worst.get(finding.dimension_key, 0), finding.severity)
+        penalty = sum(d.weight * (worst.get(d.key, 0) / 3) for d in rubric.dimensions)
+        return round(max(0.0, min(100.0, 100.0 * (1.0 - penalty))), 2)
+
+    # ============================================================
+    # 读取与审核
+    # ============================================================
+
+    async def report_detail(self, id: int) -> DiagnosisOutSchema:
+        """获取诊断报告详情（含逐条漏洞）。
+
+        参数:
+        - id (int): 报告 ID。
+
+        返回:
+        - DiagnosisOutSchema: 诊断报告。
+
+        异常:
+        - CustomException: 报告不存在或当前用户无权查看时抛出（4xx）。
+        """
+        obj = await (await self.scoped_report_crud()).get(id=id)
+        if not obj:
+            raise CustomException(msg="该诊断报告不存在或无权查看")
+        findings = await (await self.scoped_finding_crud()).get_list(
+            search={"report_id": obj.id},
+            order_by=[{"id": "asc"}],
+        )
+        base = DiagnosisReportOutSchema.model_validate(obj)
+        return DiagnosisOutSchema(
+            **base.model_dump(),
+            findings=[FindingOutSchema.model_validate(finding) for finding in findings],
+        )
+
+    async def set_finding_state(
+        self,
+        finding_id: int,
+        adopt_state: int,
+        adopt_note: str | None = None,
+    ) -> FindingOutSchema:
+        """逐条审核：写入审核状态，「不采纳」归因到方法论维度并生成修订候选。
+
+        **审核即反馈**：状态发生变化时落一条 ``coach_feedback``（反馈不丢失），
+        不采纳的反馈累计到「方法论修订候选」上 —— 只提候选，绝不自动改 rubric（G9）。
+        状态未变化时不重复落反馈（避免重复提交把证据计数刷上去）。
+
+        参数:
+        - finding_id (int): 漏洞记录 ID。
+        - adopt_state (int): 审核状态（0 未审 / 1 采纳 / 2 不采纳 / 3 改写）。
+        - adopt_note (str | None): 审核备注（不采纳理由）。
+
+        返回:
+        - FindingOutSchema: 更新后的漏洞记录。
+
+        异常:
+        - CustomException: 漏洞记录不存在或当前用户无权操作时抛出（4xx）。
+        """
+        crud = await self.scoped_finding_crud()
+        finding = await crud.get(id=finding_id)
+        if not finding:
+            raise CustomException(msg="该漏洞记录不存在或无权操作")
+
+        changed = finding.adopt_state != adopt_state or (finding.adopt_note or "") != (adopt_note or "")
+        if changed:
+            finding.adopt_state = adopt_state
+            finding.adopt_note = adopt_note
+            finding.updated_id = self.auth.user.id if self.auth.user else None
+            await self.db.flush()
+
+            # 「未审」不是一种反馈 —— 只有给出了判断（采纳/不采纳/改写）才落反馈
+            if adopt_state != ADOPT_STATE_UNREVIEWED:
+                await FeedbackService(self.auth, self.db).record(
+                    target_type=FEEDBACK_TARGET_DIAGNOSIS,
+                    target_id=finding.id,
+                    decision=adopt_state,
+                    reason=adopt_note,
+                    rubric_dim=finding.dimension_key,
+                )
+
+        return FindingOutSchema.model_validate(finding)

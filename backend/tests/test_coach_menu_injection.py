@@ -44,6 +44,11 @@ COACH_PERMISSIONS: tuple[str, ...] = (
     "module_coach:resume:query",
     "module_coach:resume:detail",
     "module_coach:resume:create",
+    "module_coach:diagnosis:run",
+    "module_coach:diagnosis:detail",
+    "module_coach:diagnosis:patch",
+    "module_coach:feedback:create",
+    "module_coach:feedback:query",
 )
 
 
