@@ -4,10 +4,10 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.base_crud import CRUDBase
 from app.core.base_schema import AuthSchema
+from app.core.permission import Permission
 
 from .model import CoachResumeModel
 from .schema import ResumeCreateSchema, ResumeUpdateSchema
-from .scope import build_resume_scope_condition
 
 
 class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdateSchema]):
@@ -15,8 +15,12 @@ class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdat
 
     底座 ``CRUDBase._build_conditions`` 的权限条件是「上传人维度」（``created_id == 我``），
     而简历的可见性应以**所属案件**为准（案件可转交，简历随之转移）。
-    这里重写条件拼装：把底座的权限条件换成「所属案件在可见范围内」
-    （规则见 ``resume/scope.py``），由 Service 层经 ``ResumeService.scoped_crud`` 显式给出。
+
+    **可见性条件由 Service 层显式注入**（G8，见 ``ResumeService.scoped_crud``），
+    注入的是「所属案件在当前用户可见范围内」（规则见 ``resume/scope.py``）。
+
+    未注入时的兜底刻意**退回底座权限条件**（``created_id == 我``）而不是自行重算
+    案件口径 —— fail closed：绕过 Service 只会看到**更少**的数据，绝不会更多。
     """
 
     def __init__(self, auth: AuthSchema, db: AsyncSession, scope_condition: ColumnElement | None = None) -> None:
@@ -25,7 +29,7 @@ class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdat
         参数:
         - auth (AuthSchema): 认证信息模型
         - db (AsyncSession): 数据库会话
-        - scope_condition (ColumnElement | None): 数据权限条件；None 时按同一规则兜底重算。
+        - scope_condition (ColumnElement | None): 数据权限条件；None 时退回底座权限条件（fail closed）。
         """
         super().__init__(model=CoachResumeModel, auth=auth, db=db)
         self.scope_condition = scope_condition
@@ -47,7 +51,10 @@ class CoachResumeCRUD(CRUDBase[CoachResumeModel, ResumeCreateSchema, ResumeUpdat
 
         scope_condition = self.scope_condition
         if scope_condition is None:
-            scope_condition = await build_resume_scope_condition(self.model, self.auth, self.db)
+            # 兜底：退回底座权限条件（fail closed）。
+            # 底座只按「上传人」维度过滤，比 Service 的「随案件」口径更严格；
+            # 超管 / data_scope=全部时底座返回 None（不加条件），与底座语义一致。
+            scope_condition = await Permission(self.model, self.auth, self.db)._permission_condition()
         if scope_condition is not None:
             conditions.append(scope_condition)
 

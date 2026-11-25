@@ -4,10 +4,10 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.base_crud import CRUDBase
 from app.core.base_schema import AuthSchema
+from app.core.permission import Permission
 
 from .model import CoachCaseModel
 from .schema import CaseCreateSchema, CaseUpdateSchema
-from .scope import build_case_scope_condition
 
 
 class CoachCaseCRUD(CRUDBase[CoachCaseModel, CaseCreateSchema, CaseUpdateSchema]):
@@ -15,8 +15,13 @@ class CoachCaseCRUD(CRUDBase[CoachCaseModel, CaseCreateSchema, CaseUpdateSchema]
 
     底座 ``CRUDBase._build_conditions`` 内建了「创建人维度」的 data_scope 条件，
     而辅导案件的可见性还要看「当前归属顾问」（案件可转交）。
-    这里重写条件拼装：把底座的权限条件换成「底座条件 OR 归属人是本人」，
-    规则由 Service 层经 ``case/scope.py`` 显式给出（见 ``CaseService.scoped_crud``）。
+
+    **可见性条件由 Service 层显式注入**（G8，见 ``CaseService.scoped_crud``），
+    注入的是「底座条件 OR 归属人是本人」（规则见 ``case/scope.py``）。
+
+    未注入时的兜底刻意**退回底座权限条件**（``created_id == 我``）而不是自行重算
+    owner-aware 口径 —— fail closed：绕过 Service 只会看到**更少**的数据，绝不会更多。
+    这样「数据权限由 Service 层负责」就成了一条结构性约束，而不是一句约定。
     """
 
     def __init__(self, auth: AuthSchema, db: AsyncSession, scope_condition: ColumnElement | None = None) -> None:
@@ -25,7 +30,7 @@ class CoachCaseCRUD(CRUDBase[CoachCaseModel, CaseCreateSchema, CaseUpdateSchema]
         参数:
         - auth (AuthSchema): 认证信息模型
         - db (AsyncSession): 数据库会话
-        - scope_condition (ColumnElement | None): 数据权限条件；None 时按同一规则兜底重算。
+        - scope_condition (ColumnElement | None): 数据权限条件；None 时退回底座权限条件（fail closed）。
         """
         super().__init__(model=CoachCaseModel, auth=auth, db=db)
         self.scope_condition = scope_condition
@@ -47,7 +52,10 @@ class CoachCaseCRUD(CRUDBase[CoachCaseModel, CaseCreateSchema, CaseUpdateSchema]
 
         scope_condition = self.scope_condition
         if scope_condition is None:
-            scope_condition = await build_case_scope_condition(self.model, self.auth, self.db)
+            # 兜底：退回底座权限条件（fail closed）。
+            # 底座只按「创建人」维度过滤，比 Service 的 owner-aware 口径更严格；
+            # 超管 / data_scope=全部时底座返回 None（不加条件），与底座语义一致。
+            scope_condition = await Permission(self.model, self.auth, self.db)._permission_condition()
         if scope_condition is not None:
             conditions.append(scope_condition)
 
