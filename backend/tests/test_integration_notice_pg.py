@@ -64,14 +64,15 @@ async def test_notice_read_state(test_client) -> None:
             assert page.page_size == 10 and page.total >= 1
             ids = await service.read_ids(auth.user.id)
             assert notice.id not in ids
-            assert await service.unread_count(auth.user.id) >= 0
-            # mark_read 返回的是「剩余未读数」：把这条标为已读后，
-            # 若它是库里唯一启用的公告，剩余未读数就是 0（不是 1）。
-            # 旧断言 `>= 1` 依赖库里恰好还留着别的公告 —— 全新测试库上必失败。
-            assert await service.mark_read(auth.user.id, [notice.id]) >= 0
+            # mark_read 返回的是「剩余未读数」：把这条标为已读后应恰好减 1。
+            # 旧断言 `>= 1` 依赖库里恰好还留着别的公告 —— 全新测试库上必失败；
+            # 改成的 `>= 0` 又是恒真断言（unread_count 实现为 `int(... or 0)`），不可证伪。
+            unread_before = await service.unread_count(auth.user.id)
+            unread_after = await service.mark_read(auth.user.id, [notice.id])
+            assert unread_after == unread_before - 1
             await db.commit()
             assert notice.id in await service.read_ids(auth.user.id)
-            assert await service.unread_count(auth.user.id) >= 0
+            assert await service.unread_count(auth.user.id) == unread_after
     finally:
         await _cleanup(title)
 

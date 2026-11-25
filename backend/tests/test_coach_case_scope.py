@@ -2,14 +2,13 @@
 
 底座 ``Permission`` 只看「创建人」维度；辅导案件还要看「当前归属顾问」
 （案件可转交，转交后新顾问并非创建人）。
-本文件覆盖两层：
+本文件覆盖三层：
 
-- **CRUD 层**（``test_case_scope_owner_visibility``）：可见性规则本身
-  （自己创建 ∪ 归属自己）；
-- **Service 层**（``test_case_service_scope_enforcement``）：经
-  ``CaseService`` / ``ResumeService`` 调用时，**每个**读写入口都不得越权
-  —— 这是 G8「数据权限由 Service 层负责」的守护；
-- **软删除**（``test_soft_deleted_records_are_invisible``）：软删记录对任何角色不可见。
+- **CRUD 直调（fail closed）**：Service 未显式注入 scope 时，CRUD 退回**底座**权限条件
+  （``created_id == 我``）—— 绕过 Service 只会看到**更少**的数据，绝不会更多；
+- **不变式**：直接调 CRUD 的可见集 ⊆ 经 Service 的可见集，且两者不相等
+  （这条把 G8「数据权限由 Service 层负责」钉死）；
+- **软删除**：软删记录（案件与其下的简历）对任何角色不可见。
 """
 
 from __future__ import annotations
@@ -70,8 +69,38 @@ def _admin_auth(admin_id: int) -> AuthSchema:
     )
 
 
-async def test_case_scope_owner_visibility(test_client) -> None:
-    """顾问可见 = 自己创建 或 归属自己；超管可见全部。
+async def _make_consultant(db, tag: str, name: str) -> tuple[UserModel, int]:
+    """建一个 data_scope=1 角色的非超管顾问，并返回（用户, 管理员ID）。
+
+    参数:
+    - db (AsyncSession): 数据库会话。
+    - tag (str): 用户名后缀（避免唯一键冲突）。
+    - name (str): 顾问昵称。
+
+    返回:
+    - tuple[UserModel, int]: 顾问用户与管理员用户 ID。
+    """
+    role = (await db.execute(select(RoleModel).where(RoleModel.code == "USER"))).scalar_one()
+    assert role.data_scope == 1, "测试前提：USER 角色应为「仅本人」数据范围"
+    user = UserModel(
+        username=f"it_{tag}_{uuid.uuid4().hex[:8]}",
+        password=PwdUtil.hash_password("scope123456"),
+        name=name,
+        is_superuser=False,
+    )
+    db.add(user)
+    await db.flush()
+    db.add(UserRolesModel(user_id=user.id, role_id=role.id))
+    await db.flush()
+    admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+    return user, admin_id
+
+
+async def test_direct_crud_scope_is_fail_closed(test_client) -> None:
+    """不经 Service 直接调 CRUD（未注入 scope）：只看到「创建人是我」的记录。
+
+    这是 CRUD 兜底路径的语义 —— 退回**底座**权限条件（``created_id == 我``），
+    比 Service 的 owner-aware 口径更严格：绕过 Service 只会看到更少的数据。
 
     参数:
     - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
@@ -80,43 +109,28 @@ async def test_case_scope_owner_visibility(test_client) -> None:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with session_factory() as db:
-            # 准备：data_scope=1（仅本人）的角色 + 一个非超管顾问用户
-            role = (await db.execute(select(RoleModel).where(RoleModel.code == "USER"))).scalar_one()
-            assert role.data_scope == 1, "测试前提：USER 角色应为「仅本人」数据范围"
-
-            user = UserModel(
-                username=f"it_scope_{uuid.uuid4().hex[:8]}",
-                password=PwdUtil.hash_password("scope123456"),
-                name="顾问甲",
-                is_superuser=False,
-            )
-            db.add(user)
-            await db.flush()
-            db.add(UserRolesModel(user_id=user.id, role_id=role.id))
-            await db.flush()
-
-            admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+            user, admin_id = await _make_consultant(db, "direct", "顾问甲")
 
             # A：管理员创建、归属顾问（转交进来的案子）
             # B：顾问创建、归属管理员（自己创建的案子）
             # C：管理员创建、归属管理员（与顾问无关）
-            case_a = CoachCaseModel(name="scope-A", stage=0, created_id=admin_id, owner_id=user.id)
-            case_b = CoachCaseModel(name="scope-B", stage=0, created_id=user.id, owner_id=admin_id)
-            case_c = CoachCaseModel(name="scope-C", stage=0, created_id=admin_id, owner_id=admin_id)
+            case_a = CoachCaseModel(name="direct-A", stage=0, created_id=admin_id, owner_id=user.id)
+            case_b = CoachCaseModel(name="direct-B", stage=0, created_id=user.id, owner_id=admin_id)
+            case_c = CoachCaseModel(name="direct-C", stage=0, created_id=admin_id, owner_id=admin_id)
             db.add_all([case_a, case_b, case_c])
             await db.commit()
 
             try:
                 consultant_auth = _consultant_auth(user)
                 visible = {obj.id for obj in await CoachCaseCRUD(consultant_auth, db).get_list()}
-                assert case_a.id in visible, "归属顾问本人应能看到转交给他的案件"
-                assert case_b.id in visible, "顾问应能看到自己创建的案件"
+                assert case_b.id in visible, "直接调用应看到自己创建的案件"
+                assert case_a.id not in visible, "直接调用不应看到他人创建、转交给我的案件（fail closed）"
                 assert case_c.id not in visible, "与顾问无关的案件不应可见"
 
                 admin_visible = {obj.id for obj in await CoachCaseCRUD(_admin_auth(admin_id), db).get_list()}
                 assert {case_a.id, case_b.id, case_c.id}.issubset(admin_visible), "超管不受数据范围限制"
 
-                # 简历可见性随案件：案件 A 的简历顾问可见，案件 C 的简历不可见
+                # 简历同理：直接调用只看得到「上传人是我」的简历
                 resume_a = CoachResumeModel(
                     case_id=case_a.id,
                     file_name="a.pdf",
@@ -127,27 +141,104 @@ async def test_case_scope_owner_visibility(test_client) -> None:
                     raw_text="A",
                     created_id=admin_id,
                 )
-                resume_c = CoachResumeModel(
-                    case_id=case_c.id,
-                    file_name="c.pdf",
-                    storage_path="resumes/c.pdf",
+                resume_b = CoachResumeModel(
+                    case_id=case_b.id,
+                    file_name="b.pdf",
+                    storage_path="resumes/b.pdf",
                     file_size=1,
                     mime_type="application/pdf",
                     status=1,
-                    raw_text="C",
-                    created_id=admin_id,
+                    raw_text="B",
+                    created_id=user.id,
                 )
-                db.add_all([resume_a, resume_c])
+                db.add_all([resume_a, resume_b])
                 await db.commit()
                 try:
                     resume_visible = {obj.id for obj in await CoachResumeCRUD(consultant_auth, db).get_list()}
-                    assert resume_a.id in resume_visible, "归属顾问应能看到自己案件的简历"
-                    assert resume_c.id not in resume_visible, "不可见案件的简历不应可见"
+                    assert resume_b.id in resume_visible, "直接调用应看到自己上传的简历"
+                    assert resume_a.id not in resume_visible, "直接调用不应看到他人上传的简历（fail closed）"
                 finally:
-                    await db.execute(delete(CoachResumeModel).where(CoachResumeModel.id.in_([resume_a.id, resume_c.id])))
+                    await db.execute(delete(CoachResumeModel).where(CoachResumeModel.id.in_([resume_a.id, resume_b.id])))
                     await db.commit()
             finally:
-                await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name.in_(["scope-A", "scope-B", "scope-C"])))
+                await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name.in_(["direct-A", "direct-B", "direct-C"])))
+                await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id == user.id))
+                await db.execute(delete(UserModel).where(UserModel.id == user.id))
+                await db.commit()
+    finally:
+        await engine.dispose()
+
+
+async def test_service_scope_is_superset_of_direct_crud(test_client) -> None:
+    """不变式：直接调 CRUD 的可见集 ⊆ 经 Service 的可见集，且两者**不相等**。
+
+    这条把 G8「数据权限由 Service 层负责」钉死：
+    - Service 摘掉 scope 注入 → 两者变得相等（Service 不再比直接调用更严）→ 失败；
+    - CRUD 兜底改成更宽松的口径 → 直接可见集超出 Service 可见集 → 失败。
+
+    参数:
+    - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
+    """
+    engine = create_async_engine(settings.ASYNC_DB_URI, poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with session_factory() as db:
+            user, admin_id = await _make_consultant(db, "invariant", "顾问乙")
+
+            case_a = CoachCaseModel(name="inv-A", stage=0, created_id=admin_id, owner_id=user.id)
+            case_b = CoachCaseModel(name="inv-B", stage=0, created_id=user.id, owner_id=admin_id)
+            case_c = CoachCaseModel(name="inv-C", stage=0, created_id=admin_id, owner_id=admin_id)
+            db.add_all([case_a, case_b, case_c])
+            await db.commit()
+
+            resume_a = CoachResumeModel(
+                case_id=case_a.id,
+                file_name="a.pdf",
+                storage_path="resumes/a.pdf",
+                file_size=1,
+                mime_type="application/pdf",
+                status=1,
+                raw_text="A",
+                created_id=admin_id,
+            )
+            resume_b = CoachResumeModel(
+                case_id=case_b.id,
+                file_name="b.pdf",
+                storage_path="resumes/b.pdf",
+                file_size=1,
+                mime_type="application/pdf",
+                status=1,
+                raw_text="B",
+                created_id=user.id,
+            )
+            db.add_all([resume_a, resume_b])
+            await db.commit()
+
+            try:
+                consultant_auth = _consultant_auth(user)
+                case_service = CaseService(consultant_auth, db)
+                resume_service = ResumeService(consultant_auth, db)
+
+                service_cases = {item.id for item in (await case_service.page(page_no=1, page_size=50)).items}
+                direct_cases = {obj.id for obj in await CoachCaseCRUD(consultant_auth, db).get_list()}
+
+                assert direct_cases <= service_cases, "直接调 CRUD 的可见集必须是 Service 可见集的子集"
+                assert direct_cases != service_cases, "两者必须不相等（否则 Service 的 scope 注入没起作用）"
+                assert case_a.id in service_cases, "归属顾问本人应能看到转交给他的案件"
+                assert case_a.id not in direct_cases, "直接调用不应看到转交给我的案件（fail closed）"
+                assert case_b.id in service_cases and case_b.id in direct_cases
+                assert case_c.id not in service_cases, "与顾问无关的案件不应可见"
+
+                service_resumes = {item.id for item in (await resume_service.page(page_no=1, page_size=50)).items}
+                direct_resumes = {obj.id for obj in await CoachResumeCRUD(consultant_auth, db).get_list()}
+
+                assert direct_resumes <= service_resumes, "直接调 CRUD 的简历可见集必须是 Service 可见集的子集"
+                assert direct_resumes != service_resumes, "两者必须不相等（否则 Service 的 scope 注入没起作用）"
+                assert resume_a.id in service_resumes, "归属顾问应能看到自己案件的简历"
+                assert resume_a.id not in direct_resumes, "直接调用不应看到他人上传的简历（fail closed）"
+            finally:
+                await db.execute(delete(CoachResumeModel).where(CoachResumeModel.id.in_([resume_a.id, resume_b.id])))
+                await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name.in_(["inv-A", "inv-B", "inv-C"])))
                 await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id == user.id))
                 await db.execute(delete(UserModel).where(UserModel.id == user.id))
                 await db.commit()
@@ -170,19 +261,7 @@ async def test_case_service_scope_enforcement(test_client) -> None:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with session_factory() as db:
-            role = (await db.execute(select(RoleModel).where(RoleModel.code == "USER"))).scalar_one()
-            user = UserModel(
-                username=f"it_svc_{uuid.uuid4().hex[:8]}",
-                password=PwdUtil.hash_password("scope123456"),
-                name="顾问乙",
-                is_superuser=False,
-            )
-            db.add(user)
-            await db.flush()
-            db.add(UserRolesModel(user_id=user.id, role_id=role.id))
-            await db.flush()
-
-            admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+            user, admin_id = await _make_consultant(db, "svc", "顾问丙")
 
             owned = CoachCaseModel(name="svc-owned", stage=0, created_id=admin_id, owner_id=user.id)
             unrelated = CoachCaseModel(name="svc-unrelated", stage=0, created_id=admin_id, owner_id=admin_id)
@@ -245,7 +324,7 @@ async def test_case_service_scope_enforcement(test_client) -> None:
 
 
 async def test_soft_deleted_records_are_invisible(test_client) -> None:
-    """软删除记录不可见：软删案件本身、以及它下面的简历。
+    """软删除记录不可见：软删案件、软删案件下的简历、以及**软删简历本身**。
 
     参数:
     - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
@@ -254,19 +333,7 @@ async def test_soft_deleted_records_are_invisible(test_client) -> None:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with session_factory() as db:
-            role = (await db.execute(select(RoleModel).where(RoleModel.code == "USER"))).scalar_one()
-            user = UserModel(
-                username=f"it_soft_{uuid.uuid4().hex[:8]}",
-                password=PwdUtil.hash_password("scope123456"),
-                name="顾问丙",
-                is_superuser=False,
-            )
-            db.add(user)
-            await db.flush()
-            db.add(UserRolesModel(user_id=user.id, role_id=role.id))
-            await db.flush()
-
-            admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+            user, admin_id = await _make_consultant(db, "soft", "顾问丁")
 
             # 归属顾问的案件，但已被软删除
             deleted_case = CoachCaseModel(
@@ -290,7 +357,30 @@ async def test_soft_deleted_records_are_invisible(test_client) -> None:
                 raw_text="D",
                 created_id=admin_id,
             )
-            db.add(resume_of_deleted)
+            # 简历自身被软删除（coach 模块暂无简历删除入口，此状态当前不可达，
+            # 但 resume/crud.py 的软删过滤是防御性代码，必须有覆盖）
+            deleted_resume = CoachResumeModel(
+                case_id=alive_case.id,
+                file_name="dr.pdf",
+                storage_path="resumes/dr.pdf",
+                file_size=1,
+                mime_type="application/pdf",
+                status=1,
+                raw_text="DR",
+                created_id=admin_id,
+                is_deleted=True,
+            )
+            alive_resume = CoachResumeModel(
+                case_id=alive_case.id,
+                file_name="ar.pdf",
+                storage_path="resumes/ar.pdf",
+                file_size=1,
+                mime_type="application/pdf",
+                status=1,
+                raw_text="AR",
+                created_id=admin_id,
+            )
+            db.add_all([resume_of_deleted, deleted_resume, alive_resume])
             await db.commit()
 
             try:
@@ -309,11 +399,19 @@ async def test_soft_deleted_records_are_invisible(test_client) -> None:
                 with pytest.raises(CustomException):
                     await resume_service.detail(id=resume_of_deleted.id)
 
+                # 简历自身被软删除 → 同样不可见
+                with pytest.raises(CustomException):
+                    await resume_service.detail(id=deleted_resume.id)
+
                 resume_page = await resume_service.page(page_no=1, page_size=50)
                 resume_ids = {item.id for item in resume_page.items}
                 assert resume_of_deleted.id not in resume_ids, "软删除案件下的简历不应可见"
+                assert deleted_resume.id not in resume_ids, "软删除的简历不应可见"
+                assert alive_resume.id in resume_ids, "未删除的简历应在列表里"
             finally:
-                await db.execute(delete(CoachResumeModel).where(CoachResumeModel.id == resume_of_deleted.id))
+                await db.execute(
+                    delete(CoachResumeModel).where(CoachResumeModel.id.in_([resume_of_deleted.id, deleted_resume.id, alive_resume.id]))
+                )
                 await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name.in_(["soft-deleted", "soft-alive"])))
                 await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id == user.id))
                 await db.execute(delete(UserModel).where(UserModel.id == user.id))
