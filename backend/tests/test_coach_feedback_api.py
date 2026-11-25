@@ -1572,13 +1572,9 @@ async def _insert_pending_candidates(dimension_key: str) -> tuple[int, int]:
         db.add(lo)
         await db.commit()
 
-        sequence = (
-            await db.execute(text("SELECT pg_get_serial_sequence('coach_rubric_candidate', 'id')"))
-        ).scalar()
+        sequence = (await db.execute(text("SELECT pg_get_serial_sequence('coach_rubric_candidate', 'id')"))).scalar()
         assert sequence, "找不到 coach_rubric_candidate 的主键序列（显式插 id 后必须推进序列，否则后面会撞主键）"
-        await db.execute(
-            text(f"SELECT setval('{sequence}', (SELECT MAX(id) FROM coach_rubric_candidate))")
-        )
+        await db.execute(text(f"SELECT setval('{sequence}', (SELECT MAX(id) FROM coach_rubric_candidate))"))
         await db.commit()
         return int(hi.id), int(lo.id)
 
@@ -1666,9 +1662,7 @@ def test_adopted_feedback_is_not_counted_as_evidence(test_client, auth_headers, 
     assert count == 1, f"证据计数只能统计「不采纳」的反馈，实际 {count}（采纳的那条被误算进来了）"
 
 
-def test_evidence_count_only_counts_rejections_of_the_same_dimension(
-    test_client, auth_headers, monkeypatch
-) -> None:
+def test_evidence_count_only_counts_rejections_of_the_same_dimension(test_client, auth_headers, monkeypatch) -> None:
     """C-2：维度 X 的证据计数只算 ``rubric_dim == X`` 的不采纳；别的维度不得计入 X。
 
     前置条件刻意做成**两个维度、条数不同**（X 否 2 条、Y 否 1 条）：
@@ -1791,9 +1785,7 @@ def test_rejection_is_counted_in_evidence_count_exactly_once(test_client, auth_h
     assert after_second == before + 2, f"两次不采纳必须恰好计 2 份证据，实际 {after_second}"
 
 
-def test_evidence_count_lands_on_the_lowest_id_pending_candidate(
-    test_client, auth_headers, monkeypatch
-) -> None:
+def test_evidence_count_lands_on_the_lowest_id_pending_candidate(test_client, auth_headers, monkeypatch) -> None:
     """C-6：同一维度存在**多条**待审候选时，证据计数必须累加到 **id 最小**的那一条。
 
     契约：``(scene, dimension_key, status=0)`` 有多条待审候选时，落点必须**确定**
@@ -1829,9 +1821,7 @@ def test_feedback_list_filters_by_case_id(test_client, auth_headers, monkeypatch
     _install_fake_llm(monkeypatch)
     _ensure_rubric_published(test_client, auth_headers)
 
-    username, password = asyncio_run(
-        _make_consultant("c7list", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS)
-    )
+    username, password = asyncio_run(_make_consultant("c7list", COACH_PERMISSIONS + CONSULTANT_EXTRA_PERMISSIONS))
     consultant = _login(test_client, username, password)
     case_a, finding_a = _consultant_own_case(test_client, consultant, "C7 案件甲")
     case_b, finding_b = _consultant_own_case(test_client, consultant, "C7 案件乙")

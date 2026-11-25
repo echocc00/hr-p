@@ -125,6 +125,7 @@ class DiagnosisService:
         existing = await (await self.scoped_report_crud()).get(
             case_id=case_id,
             resume_id=resume_id,
+            rubric_version=rubric.version,
         )
         if existing:
             return await self.report_detail(existing.id)
@@ -238,6 +239,11 @@ class DiagnosisService:
         for finding in findings:
             worst[finding.dimension_key] = max(worst.get(finding.dimension_key, 0), finding.severity)
         weight_sum = sum(d.weight for d in rubric.dimensions)
+        # 【下面这个兜底分支当前**不可达**】``RubricDimension.weight`` 有 ``gt=0`` 约束，
+        # 且 ``RubricSnapshot.dimensions`` 至少一条 → 权重和恒 > 0 → 该分支永远走不到
+        # → 写不出能杀死它的行为用例（写了也只会是假通过）。
+        # 处置：**保留**它作为防御性兜底（万一将来放开权重下限，这里会除零），
+        # 并由 ``tests/test_coach_diagnosis_service.py`` 的权重约束用例守住「不可达」这个前提。
         if weight_sum <= 0:
             # 权重全为 0 的方法论无法定义得分 —— 退回满分（不抛错：得分不是接口正确性的关键路径）
             return 100.0

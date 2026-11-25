@@ -46,7 +46,7 @@ from .schema import (
 )
 
 # 反馈列表的单次返回上限（骨架阶段不做分页，但必须有上限保护，避免无界拉取）
-FEEDBACK_LIST_MAX_ROWS: int = 100000
+FEEDBACK_LIST_MAX_ROWS: int = 200
 
 
 class FeedbackService:
@@ -196,6 +196,10 @@ class FeedbackService:
         count = (
             await self.db.execute(
                 select(func.count(distinct(CoachFeedbackModel.target_id))).where(
+                    CoachFeedbackModel.target_type == FEEDBACK_TARGET_DIAGNOSIS,
+                    CoachFeedbackModel.decision == DECISION_REJECTED,
+                    CoachFeedbackModel.rubric_dim == dimension_key,
+                    CoachFeedbackModel.is_deleted.is_(False),
                 )
             )
         ).scalar_one()
@@ -257,6 +261,7 @@ class FeedbackService:
                     CoachRubricCandidateModel.status == CANDIDATE_STATUS_PENDING,
                     CoachRubricCandidateModel.is_deleted.is_(False),
                 )
+                .order_by(CoachRubricCandidateModel.id)
                 .with_for_update()
             )
         ).scalars().all()
@@ -329,7 +334,7 @@ class FeedbackService:
         """
         if case_id is not None:
             await self._ensure_case_visible(case_id)
-        search = None
+        search = {"case_id": case_id} if case_id is not None else None
         # 用 page(offset=0, limit=上限) 取**有界**的一批（骨架阶段不做分页，但必须有上限保护）
         page = await (await self.scoped_feedback_crud()).page(
             offset=0,
