@@ -3,7 +3,7 @@
 所有 AI 调用都从这里出去 —— 换模型、换网关只改配置，不改业务代码（G3）。
 
 **为什么不用 litellm 库**（派发裁决 A）：
-方案文档把 LiteLLM 定位成**网关**（``docs/wheel-first-方案-20261125.md:515``
+方案文档把 LiteLLM 定位成**网关**（``docs/wheel-first-方案-20261125.md:529``
 「密钥只存在网关」），应用若用 litellm 库直连云端 provider，就得自己持有
 provider key —— 密钥边界就破了。底座 ``app/modules/ai/chat/service.py`` 也是
 用 httpx 直连 OpenAI 兼容端点（全程没用 litellm 库），本模块与底座保持同款抽象。
@@ -16,12 +16,25 @@ provider key —— 密钥边界就破了。底座 ``app/modules/ai/chat/service
 直连场景是该端点的 key）—— 业务层不落库、不写死任何 key；
 脱敏是网关职责，应用侧不重复实现（方案 :102）。
 
+**出网边界（本模块不做脱敏 —— 硬前置）**：调用方拼进提示词的**业务原文**
+（简历全文等）会**原样出网**到 ``LITELLM_BASE_URL`` 指向的网关，或退回时的
+底座 ``OPENAI_BASE_URL``。应用侧**不实现**任何脱敏/掩码规则（方案 :102 已把
+脱敏划归网关职责）—— **「网关必须已配置脱敏」是一条硬前置**，
+未启用前不得用本链路处理真实简历（直连分支更是连网关都没有）。
+
+应用侧只保证**不往外发敏感信息**：失败消息与日志**不回显**模型原始输出、
+**不回显**网关响应体（两者都可能带密钥 / 简历原文）；排查靠网关自己的日志。
+
 **数据权限（G8）**：本层是**纯出站调用** —— 不查库、不读用户数据，也没有对外接口；
 业务数据的可见性由 Service 层（``case`` / ``resume`` / ``diagnosis``）承担。
 
-**失败形态**：端点/模型名没配、网关不可达、网关返回错误码、响应结构不符协议、
-模型未给出合法结构化输出 —— 一律抛 ``CustomException`` 并给出可定位的文案，
-**不静默降级**（不返回空结果、不偷偷换成别的模型）。
+**失败形态**：端点/模型名没配、网关不可达、网关超时、网关返回错误码、
+响应结构不符协议、模型未给出合法结构化输出 —— 一律抛 ``CustomException``
+并给出可定位的文案，**不静默降级**（不返回空结果、不偷偷换成别的模型）。
+
+**错误语义**：失败按**故障性质**映射到 5xx（底座约定「4xx 是客户端可修正的
+业务结果，5xx 才是服务端故障」）—— 配置缺失 → 500、网关不可达 → 503、
+网关超时 → 504、网关返回错误 / 协议不符 / 输出不符 schema → 502。
 """
 
 from __future__ import annotations
@@ -31,9 +44,10 @@ import re
 from typing import Any, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
-import httpx
+from httpx import AsyncClient, HTTPError, TimeoutException
 from pydantic import BaseModel, ValidationError
 
+from app.common.enums import RET
 from app.config.setting import settings
 from app.core.exceptions import CustomException
 from app.core.logger import logger
@@ -50,8 +64,8 @@ SUPPORTED_MODEL_TIERS: frozenset[str] = frozenset({MODEL_TIER_FAST, MODEL_TIER_D
 # OpenAI 兼容的 chat/completions 路径
 _CHAT_COMPLETIONS_PATH = "/chat/completions"
 
-# 网关错误回显的最大长度（避免把整段响应体塞进异常消息）
-_ERROR_SNIPPET_LIMIT = 300
+# query 参数名里出现这些片段就按凭据处理（大小写不敏感）—— 值一律掩码
+_SECRET_QUERY_HINTS: tuple[str, ...] = ("key", "token", "secret", "password", "passwd", "pwd")
 
 # 模型有时会给 Markdown 代码围栏（```json ... ```），剥掉再解析
 _FENCE_HEAD_RE = re.compile(r"^```[a-zA-Z0-9_+-]*\s*")
@@ -89,42 +103,84 @@ def _first_non_empty(*candidates: Any) -> str:
     return ""
 
 
+def _is_secret_query_param(name: str) -> bool:
+    """判断 query 参数名是否疑似凭据。
+
+    参数:
+    - name (str): 参数名（不含 ``=``）。
+
+    返回:
+    - bool: 名字里含 key / token / secret / password 之类片段即为疑似凭据。
+    """
+    lowered = name.strip().lower()
+    return any(hint in lowered for hint in _SECRET_QUERY_HINTS)
+
+
+def _redact_query(query: str) -> str:
+    """把 query 里疑似凭据的参数值掩码。
+
+    参数:
+    - query (str): URL 的 query 串（不含 ``?``）。
+
+    返回:
+    - str: 掩码后的 query 串；没有 query 时原样返回。
+    """
+    if not query:
+        return query
+    parts: list[str] = []
+    for part in query.split("&"):
+        name, sep, _value = part.partition("=")
+        if sep and _is_secret_query_param(name):
+            parts.append(f"{name}=***")
+        else:
+            parts.append(part)
+    return "&".join(parts)
+
+
 def _redact_url(url: str) -> str:
-    """去掉 URL 里的账号密码（错误消息不外泄凭据）。
+    """去掉 URL 里的账号密码与 query 里的疑似凭据（错误消息不外泄凭据）。
 
     参数:
     - url (str): 原始 URL。
 
     返回:
-    - str: 去掉 userinfo 的 URL；解析不了则原样返回。
+    - str: 脱敏后的 URL；解析不了则原样返回。
     """
     try:
         parsed = urlsplit(url)
     except ValueError:
         return url
-    if not parsed.netloc or "@" not in parsed.netloc:
+    netloc = parsed.netloc
+    if netloc and "@" in netloc:
+        netloc = netloc.rsplit("@", 1)[1]
+    query = _redact_query(parsed.query)
+    if not netloc and not query:
         return url
-    host = parsed.netloc.rsplit("@", 1)[1]
-    return urlunsplit((parsed.scheme, host, parsed.path, parsed.query, parsed.fragment))
+    return urlunsplit((parsed.scheme, netloc, parsed.path, query, parsed.fragment))
 
 
-def _response_snippet(response: Any) -> str:
-    """取响应体的可读片段（用于错误消息）。
+def _describe_llm_failure(exc: Exception) -> str:
+    """把 LLM 失败压成**不含模型输出内容**的摘要。
+
+    pydantic 的 ``str(ValidationError)`` 会嵌入 ``input_value``（模型原始输出，
+    可能是简历 PII）→ 必须走 ``errors(include_input=False)``；
+    ``JSONDecodeError`` 的 ``str()`` 实测不含内容，但统一走固定文案更稳。
 
     参数:
-    - response (Any): httpx 响应对象。
+    - exc (Exception): 捕获到的异常。
 
     返回:
-    - str: 压缩空白并截断后的响应体文本；取不到时返回占位文案。
+    - str: 可定位（哪个字段、什么错误类型）且不含任何模型内容的摘要。
     """
-    try:
-        raw = str(response.text or "")
-    except Exception:  # noqa: BLE001 - 取不到响应体不该盖掉原始错误
-        raw = ""
-    text = " ".join(raw.split())
-    if len(text) > _ERROR_SNIPPET_LIMIT:
-        text = text[:_ERROR_SNIPPET_LIMIT] + "…"
-    return text or "（无响应体）"
+    if isinstance(exc, ValidationError):
+        parts: list[str] = []
+        for err in exc.errors(include_input=False):
+            loc = ".".join(str(x) for x in err.get("loc", ())) or "(root)"
+            parts.append(f"{loc}: {err.get('type', 'unknown')}")
+        return "；".join(parts) or "字段结构不匹配"
+    if isinstance(exc, json.JSONDecodeError):
+        return f"响应不是合法 JSON（{exc.msg}）"
+    return type(exc).__name__
 
 
 def _extract_message_content(response: Any) -> str:
@@ -137,18 +193,24 @@ def _extract_message_content(response: Any) -> str:
     - str: 模型返回的文本内容。
 
     异常:
-    - CustomException: 响应不是合法 JSON，或结构不符合 OpenAI 兼容协议。
+    - CustomException: 响应不是合法 JSON，或结构不符合 OpenAI 兼容协议（502）。
     """
     try:
         payload = response.json()
     except ValueError as exc:
-        raise CustomException(msg="模型网关返回的不是合法 JSON 响应") from exc
+        raise CustomException(msg="模型网关返回的不是合法 JSON 响应", code=RET.BAD_GATEWAY.code) from exc
     try:
         content = payload["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise CustomException(msg="模型网关响应结构不符合 OpenAI 兼容协议（缺少 choices[0].message.content）") from exc
+        raise CustomException(
+            msg="模型网关响应结构不符合 OpenAI 兼容协议（缺少 choices[0].message.content）",
+            code=RET.BAD_GATEWAY.code,
+        ) from exc
     if not isinstance(content, str):
-        raise CustomException(msg="模型网关响应结构不符合 OpenAI 兼容协议（message.content 不是字符串）")
+        raise CustomException(
+            msg="模型网关响应结构不符合 OpenAI 兼容协议（message.content 不是字符串）",
+            code=RET.BAD_GATEWAY.code,
+        )
     return content
 
 
@@ -226,16 +288,20 @@ class LLMClient:
         - T: 校验通过的模型实例。
 
         异常:
-        - CustomException: 档位未知、端点或模型名未配置、网关不可达、网关返回错误码、
-          响应结构不符合协议，或用尽配置的重试次数后仍未拿到合法结构化输出。
+        - CustomException: 档位未知、端点或模型名未配置（500）、网关不可达（503）、
+          网关超时（504）、网关返回错误码（502）、响应结构不符合协议（502），
+          或用尽配置的重试次数后仍未拿到合法结构化输出（502）。
         """
         model = self.model_for(model_tier)
         base_url = self.base_url()
         if not base_url:
-            raise CustomException(msg="未配置模型端点：请设置 LITELLM_BASE_URL（LiteLLM 网关）或 OPENAI_BASE_URL（OpenAI 兼容端点）")
+            raise CustomException(
+                msg="未配置模型端点：请设置 LITELLM_BASE_URL（LiteLLM 网关）或 OPENAI_BASE_URL（OpenAI 兼容端点）",
+                code=RET.SERVERERR.code,
+            )
         if not model:
             tier_key = "LLM_MODEL_FAST" if str(model_tier).strip().lower() == MODEL_TIER_FAST else "LLM_MODEL"
-            raise CustomException(msg=f"未配置模型名：请设置 {tier_key}（或 OPENAI_MODEL）")
+            raise CustomException(msg=f"未配置模型名：请设置 {tier_key}（或 OPENAI_MODEL）", code=RET.SERVERERR.code)
 
         url = f"{base_url}{_CHAT_COMPLETIONS_PATH}"
         headers: dict[str, str] = {"Content-Type": "application/json"}
@@ -252,7 +318,7 @@ class LLMClient:
         }
 
         attempts = max(1, int(coach_settings.LLM_MAX_ATTEMPTS))
-        last_error: Exception | None = None
+        last_summary = "未知原因"
         for attempt in range(1, attempts + 1):
             content = await self._request_content(url=url, headers=headers, body=body)
             try:
@@ -260,9 +326,13 @@ class LLMClient:
                 return schema.model_validate(payload)
             except (json.JSONDecodeError, ValidationError) as exc:
                 # 只重试「输出格式不对」；传输/协议故障不重试（重试只会放大故障）
-                last_error = exc
-                logger.warning(f"LLM 结构化输出校验失败（第 {attempt}/{attempts} 次）：{exc!s}")
-        raise CustomException(msg=f"模型未返回合法的结构化输出（已尝试 {attempts} 次）：{last_error!s}")
+                # 摘要**不含模型原始输出**（input_value 里可能有简历 PII）
+                last_summary = _describe_llm_failure(exc)
+                logger.warning(f"LLM 结构化输出校验失败（第 {attempt}/{attempts} 次）：{last_summary}")
+        raise CustomException(
+            msg=f"模型未返回合法的结构化输出（已尝试 {attempts} 次）：{last_summary}",
+            code=RET.BAD_GATEWAY.code,
+        )
 
     async def _request_content(self, url: str, headers: dict[str, str], body: dict[str, Any]) -> str:
         """发一次 chat/completions 请求并取回模型文本。
@@ -276,14 +346,25 @@ class LLMClient:
         - str: 模型返回的文本内容。
 
         异常:
-        - CustomException: 网关不可达、返回错误码、响应不是合法 JSON 或结构不符协议。
+        - CustomException: 网关不可达（503）、网关超时（504）、网关返回错误码（502）、
+          响应不是合法 JSON 或结构不符协议（502）。
         """
         timeout = float(coach_settings.LLM_TIMEOUT)
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with AsyncClient(timeout=timeout) as client:
                 response = await client.post(url, headers=headers, json=body)
-        except httpx.HTTPError as exc:
-            raise CustomException(msg=f"模型网关不可达（{_redact_url(url)}）：{type(exc).__name__}") from exc
+        except TimeoutException as exc:
+            raise CustomException(
+                msg=f"模型网关超时（{_redact_url(url)}）：{type(exc).__name__}",
+                code=RET.GATEWAY_TIMEOUT.code,
+            ) from exc
+        except HTTPError as exc:
+            raise CustomException(
+                msg=f"模型网关不可达（{_redact_url(url)}）：{type(exc).__name__}",
+                code=RET.SERVICE_UNAVAILABLE.code,
+            ) from exc
         if response.status_code >= 400:
-            raise CustomException(msg=f"模型网关返回错误：HTTP {response.status_code}（{_response_snippet(response)}）")
+            # 网关错误响应体**一律不回显**（可能含密钥 / 简历原文），只报状态码；
+            # 排查靠网关自己的日志。
+            raise CustomException(msg=f"模型网关返回错误：HTTP {response.status_code}", code=RET.BAD_GATEWAY.code)
         return _extract_message_content(response)

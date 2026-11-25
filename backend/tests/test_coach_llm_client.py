@@ -1,6 +1,6 @@
 """LLM 网关客户端单元测试。
 
-**全部 mock HTTP 层**（``app.plugin.module_coach.llm.client.httpx.AsyncClient``），
+**全部 mock HTTP 层**（``app.plugin.module_coach.llm.client.AsyncClient``），
 测试里不会真连任何模型端点 —— Task 4 是第一个依赖外部服务的模块。
 
 覆盖九组：
@@ -150,10 +150,13 @@ class _FakeAsyncClient:
 
 @pytest.fixture
 def fake_http(monkeypatch: pytest.MonkeyPatch) -> _FakeHttp:
-    """把 ``client.httpx.AsyncClient`` 换成记录型替身。
+    """把 ``client.AsyncClient`` 换成记录型替身。
 
-    依赖「client.py 直接导入 httpx 并以模块级名字引用」——
+    依赖「client.py 以**模块级名字**引用 AsyncClient」（``from httpx import AsyncClient``）——
     否则这个 monkeypatch 路径不生效（派发裁决 D）。
+
+    刻意**不**打 ``client.httpx.AsyncClient``（httpx 模块的全局属性）：
+    那会影响同进程内所有 httpx 使用方（修复轮 1 / Minor-6）。
 
     返回:
     - _FakeHttp: 调用记录与响应预置器。
@@ -163,7 +166,7 @@ def fake_http(monkeypatch: pytest.MonkeyPatch) -> _FakeHttp:
     def _factory(*args: Any, **kwargs: Any) -> _FakeAsyncClient:
         return _FakeAsyncClient(fake, kwargs)
 
-    monkeypatch.setattr("app.plugin.module_coach.llm.client.httpx.AsyncClient", _factory)
+    monkeypatch.setattr("app.plugin.module_coach.llm.client.AsyncClient", _factory)
     return fake
 
 

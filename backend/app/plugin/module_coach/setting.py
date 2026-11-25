@@ -18,7 +18,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.config.path_conf import BASE_DIR, ENV_DIR
@@ -102,8 +102,10 @@ class CoachSettings(BaseSettings):
     LLM_MODEL: str = ""  # default 档（诊断类）
     LLM_MODEL_FAST: str = ""  # fast 档（抽取类，省成本）
     # 结构化输出校验失败时的最大尝试次数（含首次）；超时单位为秒。
-    LLM_MAX_ATTEMPTS: int = 2
-    LLM_TIMEOUT: float = 60.0
+    # 约束在**启动期**生效：病态值（0 / 负数 / 非数字）直接拒绝启动，
+    # 不允许「配置值与运行期实际行为不一致且无告警」（修复轮 1 / Minor-1）。
+    LLM_MAX_ATTEMPTS: int = Field(default=2, ge=1)
+    LLM_TIMEOUT: float = Field(default=60.0, gt=0)
     # 注：密钥**不在这里声明** —— 统一读底座 settings.OPENAI_API_KEY
     # （同一份配置不声明两遍，避免配置双轨）。
 
