@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+# ============================================================================
+# ⚠️⚠️⚠️ 仅供本地验收使用，绝不进生产 ⚠️⚠️⚠️
+#
+# 这是一个**假 LLM 网关**（OpenAI 兼容协议），只做两件事：
+#   ① 把「简历结构化抽取」的提示词变成合法的 ResumeStructure JSON；
+#   ② 把「简历诊断」的提示词变成合法的 FindingList JSON。
+#
+# 它存在的唯一理由：本地没有真实模型网关，而骨架端到端验收
+# （scripts/verify_skeleton_flow.sh 第 5 步）**必须真的调一次模型**，
+# 否则「跑得通」只是断言，不是事实。
+#
+# 边界（不要越界）：
+#   - 不做鉴权、不限流、不落库、不记业务日志；
+#   - 返回的简历内容是**它自己编的**，不是模型推理结果 → 不能用于任何业务判断；
+#   - 永远不要把它指到生产网关地址，也不要在生产 compose 里起它。
+#
+# 用法（宿主机）：
+#   python3 scripts/mock_llm_gateway.py --port 9099
+#
+# 容器访问（后端容器 → 宿主机）：
+#   OPENAI_BASE_URL=http://host.docker.internal:9099/v1
+#   （Linux 上需给 backend 服务加 extra_hosts: host.docker.internal:host-gateway）
+#
+# 约束：
+#   G3 配置全外置：监听地址 / 端口 / 方法论文件路径全部从环境变量或命令行读；
+#   G1 零硬编码绝对路径：仓库根由 __file__ 推导；
+#   G4 不依赖 macOS 特性：只用 Python 标准库（http.server / json / argparse）。
+# ============================================================================
+"""本地验收用的假 LLM 网关（OpenAI 兼容协议）。
+
+**仅供本地验收，绝不进生产**（见文件头）。
+
+实现要点：
+- 只用标准库 ``http.server``，不引任何依赖（G4）；
+- 端点：``POST /v1/chat/completions``（另兼容无 ``/v1`` 前缀的路径）、
+  ``GET /health``（就绪探针）；
+- 按提示词内容**分流两种场景**：抽取（ResumeStructure）/ 诊断（FindingList）；
+- ``model`` 字段原样回显；``choices[0].message.content`` 是 JSON 字符串。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+# ---------------------------------------------------------------------------
+# 配置（全部外置，G3）
+# ---------------------------------------------------------------------------
+
+# 默认监听地址与端口：可用环境变量覆盖，也可用命令行参数覆盖
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_PORT = 9099
+
+# 方法论维度 key 的兜底清单：读不到 rubric 文件时用它（与 rubric/resume/v1.yaml 保持一致）
+FALLBACK_DIMENSION_KEYS = ("impact_quantification", "narrative_consistency", "job_alignment")
+
+# 仓库根：脚本在 scripts/ 下 → 上一级是仓库根（G1：不写死绝对路径）
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# 方法论文件（容器内是 /app/rubric/resume/v1.yaml，宿主机是 <repo>/rubric/resume/v1.yaml）
+DEFAULT_RUBRIC_FILE = REPO_ROOT / "rubric" / "resume" / "v1.yaml"
+
+# 维度 key 的正则：rubric YAML 里形如 "  - key: impact_quantification"
+_DIMENSION_KEY_RE = re.compile(r"^\s*-\s*key:\s*([A-Za-z0-9_\-]+)\s*$", re.MULTILINE)
+
+# 提示词里的场景标记
+_DIAGNOSIS_MARKERS = ("dimension_key", "评判维度", "findings")
+_EXTRACTION_MARKERS = ("experiences", "简历结构化", "简历原文")
+
+
+def resolve_rubric_file(explicit: str | None = None) -> Path:
+    """定位方法论 YAML 文件。
+
+    参数:
+    - explicit (str | None): 命令行显式指定的路径；为空则用环境变量 / 默认路径。
+
+    返回:
+    - Path: 方法论文件路径（**不保证存在**，调用方自行判断）。
+    """
+    candidate = explicit or os.environ.get("MOCK_LLM_RUBRIC_FILE")
+    if candidate:
+        return Path(candidate).expanduser()
+    return DEFAULT_RUBRIC_FILE
+
+
+def load_dimension_keys(rubric_file: Path) -> list[str]:
+    """从方法论 YAML 里读出维度 key。
+
+    只用正则取 ``- key:`` 行 —— 标准库没有 YAML 解析器，而这份 YAML 的
+    维度 key 结构是固定的，不需要引入依赖（G4）。
+
+    参数:
+    - rubric_file (Path): 方法论文件路径。
+
+    返回:
+    - list[str]: 维度 key 列表；读不到时返回兜底清单。
+    """
+    try:
+        text = rubric_file.read_text(encoding="utf-8")
+    except OSError:
+        print(f"[mock-llm] 读不到方法论文件 {rubric_file}，退回兜底维度清单", file=sys.stderr)
+        return list(FALLBACK_DIMENSION_KEYS)
+    keys = _DIMENSION_KEY_RE.findall(text)
+    if not keys:
+        print(f"[mock-llm] 方法论文件 {rubric_file} 里没解析到维度 key，退回兜底维度清单", file=sys.stderr)
+        return list(FALLBACK_DIMENSION_KEYS)
+    return keys
+
+
+def extract_resume_text(user_message: str) -> str:
+    """从提示词里取出简历原文段落。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - str: 简历原文；取不到时返回空串。
+    """
+    for marker in ("简历原文：", "简历原文:"):
+        if marker in user_message:
+            tail = user_message.split(marker, 1)[1]
+            # 抽取段落到下一个空行之前
+            return tail.strip().split("\n\n", 1)[0].strip()
+    return ""
+
+
+def first_meaningful_line(text: str) -> str:
+    """取第一行非空文本。
+
+    参数:
+    - text (str): 原始文本。
+
+    返回:
+    - str: 第一行非空文本；全空时返回空串。
+    """
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+def build_extraction_payload(user_message: str) -> dict[str, Any]:
+    """构造「简历结构化抽取」场景的响应载荷（ResumeStructure 形状）。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - dict[str, Any]: 符合 ResumeStructure 的 JSON 载荷。
+    """
+    raw = extract_resume_text(user_message)
+    headline = first_meaningful_line(raw) or "Zhang San backend engineer"
+    tokens = headline.split()
+    name = tokens[0] if tokens else "Zhang San"
+    summary = headline
+    bullets = [line.strip() for line in raw.splitlines() if line.strip()][:3]
+    return {
+        "name": name,
+        "summary": summary,
+        "experiences": [
+            {
+                "company": "Mock Company",
+                "title": "Backend Engineer",
+                "period": "2023-01 ~ Present",
+                "bullets": bullets,
+            }
+        ],
+        "education": ["Mock University"],
+        "skills": ["Python", "FastAPI", "PostgreSQL"],
+        "projects": ["Mock Payment System"],
+    }
+
+
+def build_diagnosis_payload(user_message: str, dimension_keys: list[str]) -> dict[str, Any]:
+    """构造「简历诊断」场景的响应载荷（FindingList 形状）。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+    - dimension_keys (list[str]): 方法论里真实存在的维度 key。
+
+    返回:
+    - dict[str, Any]: 符合 FindingList 的 JSON 载荷。
+    """
+    raw = extract_resume_text(user_message)
+    evidence = first_meaningful_line(raw) or "Mock resume evidence line"
+    keys = dimension_keys or list(FALLBACK_DIMENSION_KEYS)
+    findings: list[dict[str, Any]] = []
+    # 每条维度各给一条漏洞：验收要能断言「某一维度出现在候选清单里」
+    for index, key in enumerate(keys[:3]):
+        findings.append(
+            {
+                "dimension_key": key,
+                "severity": (index % 3) + 1,
+                "evidence": evidence,
+                "suggestion": f"[mock] 维度 {key} 的判定建议：补充可验证的数字或比例",
+                "before_text": evidence,
+                "after_text": f"{evidence}（mock 改写建议：此处补入量化结果）",
+                # source_ref 由后端按当前生效方法论覆盖（诊断服务层强制对齐），
+                # 这里给一个占位串即可 —— 但它是必填字段，不能空。
+                "source_ref": "占位：mock 网关自动生成（本地验收用）",
+            }
+        )
+    return {"findings": findings}
+
+
+def detect_scenario(messages: list[dict[str, Any]]) -> str:
+    """判断本次请求属于哪个场景。
+
+    参数:
+    - messages (list[dict[str, Any]]): 请求里的 messages 数组。
+
+    返回:
+    - str: ``extraction`` / ``diagnosis`` / ``unknown``。
+    """
+    text = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+    # 诊断提示词里也含结构化简历的 JSON（含 experiences）→ 必须先判诊断
+    if any(marker in text for marker in _DIAGNOSIS_MARKERS):
+        return "diagnosis"
+    if any(marker in text for marker in _EXTRACTION_MARKERS):
+        return "extraction"
+    return "unknown"
+
+
+class MockGatewayHandler(BaseHTTPRequestHandler):
+    """假网关的请求处理类。"""
+
+    server_version = "MockLLMGateway/1.0"
+    protocol_version = "HTTP/1.1"
+
+    # 由 serve() 注入
+    dimension_keys: list[str] = list(FALLBACK_DIMENSION_KEYS)
+
+    # ------------------------------------------------------------------
+    # 路由
+    # ------------------------------------------------------------------
+
+    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 的命名约定
+        """处理 GET 请求（就绪探针）。"""
+        if self.path.rstrip("/") in ("/health", "/v1/health"):
+            self._send_json(200, {"status": "ok", "service": "mock-llm-gateway"})
+            return
+        self._send_json(404, {"error": {"message": f"未知路径 {self.path}"}})
+
+    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 的命名约定
+        """处理 POST 请求（chat/completions）。"""
+        path = self.path.split("?", 1)[0].rstrip("/")
+        if path not in ("/v1/chat/completions", "/chat/completions"):
+            self._send_json(404, {"error": {"message": f"未知路径 {self.path}"}})
+            return
+
+        try:
+            payload = self._read_json_body()
+        except ValueError as exc:
+            self._send_json(400, {"error": {"message": str(exc)}})
+            return
+
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages:
+            self._send_json(400, {"error": {"message": "messages 不能为空"}})
+            return
+
+        model = str(payload.get("model") or "mock-llm-gateway")
+        scenario = detect_scenario(messages)
+        user_message = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+
+        if scenario == "diagnosis":
+            content = build_diagnosis_payload(user_message, self.dimension_keys)
+        elif scenario == "extraction":
+            content = build_extraction_payload(user_message)
+        else:
+            # 场景认不出来就**明确报错** —— 静默返回错形状的 JSON 会让验收脚本
+            # 在一个跟模型无关的地方失败，反而更难定位。
+            self._send_json(400, {"error": {"message": "无法识别的场景：提示词里既没有抽取标记也没有诊断标记"}})
+            return
+
+        content_text = json.dumps(content, ensure_ascii=False)
+        body = {
+            "id": f"chatcmpl-mock-{int(time.time() * 1000)}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content_text},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        }
+        print(
+            f"[mock-llm] POST {self.path} model={model} scenario={scenario} "
+            f"findings={len(content.get('findings', [])) if isinstance(content, dict) else 0}",
+            file=sys.stderr,
+            flush=True,
+        )
+        self._send_json(200, body)
+
+    # ------------------------------------------------------------------
+    # 工具
+    # ------------------------------------------------------------------
+
+    def _read_json_body(self) -> dict[str, Any]:
+        """读取并解析请求体。
+
+        返回:
+        - dict[str, Any]: 解析后的 JSON 对象。
+
+        异常:
+        - ValueError: 请求体为空或不是合法 JSON 对象。
+        """
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        if not raw:
+            raise ValueError("请求体为空")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"请求体不是合法 JSON：{exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return data
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        """回一个 JSON 响应。
+
+        参数:
+        - status (int): HTTP 状态码。
+        - payload (dict[str, Any]): 响应体。
+        """
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - 覆写父类签名
+        """把访问日志写到 stderr（stdout 留给启动横幅）。
+
+        参数:
+            - format (str): 父类给的格式串。
+            - *args (Any): 父类给的参数。
+        """
+        print(f"[mock-llm] {self.address_string()} {format % args}", file=sys.stderr, flush=True)
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    """解析命令行参数。
+
+    参数:
+    - argv (list[str]): 命令行参数列表。
+
+    返回:
+    - argparse.Namespace: 解析结果。
+    """
+    parser = argparse.ArgumentParser(description="本地验收用的假 LLM 网关（仅供本地验收，绝不进生产）")
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("MOCK_LLM_HOST", DEFAULT_HOST),
+        help=f"监听地址（默认 {DEFAULT_HOST}，可用 MOCK_LLM_HOST 覆盖）",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("MOCK_LLM_PORT", DEFAULT_PORT)),
+        help=f"监听端口（默认 {DEFAULT_PORT}，可用 MOCK_LLM_PORT 覆盖）",
+    )
+    parser.add_argument(
+        "--rubric-file",
+        default=None,
+        help="方法论 YAML 路径（默认 <仓库根>/rubric/resume/v1.yaml，可用 MOCK_LLM_RUBRIC_FILE 覆盖）",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    """入口。
+
+    参数:
+    - argv (list[str]): 命令行参数列表。
+
+    返回:
+    - int: 退出码（0 正常）。
+    """
+    args = parse_args(argv)
+    rubric_file = resolve_rubric_file(args.rubric_file)
+    keys = load_dimension_keys(rubric_file)
+
+    handler = type("BoundMockGatewayHandler", (MockGatewayHandler,), {"dimension_keys": keys})
+    httpd = ThreadingHTTPServer((args.host, args.port), handler)
+    httpd.daemon_threads = True
+
+    print("=" * 70, file=sys.stderr)
+    print("[mock-llm] ⚠️  假 LLM 网关已启动 —— 仅供本地验收，绝不进生产 ⚠️", file=sys.stderr)
+    print(f"[mock-llm] 监听：http://{args.host}:{args.port}/v1/chat/completions", file=sys.stderr)
+    print(f"[mock-llm] 方法论维度 key（来自 {rubric_file}）：{', '.join(keys)}", file=sys.stderr)
+    print("[mock-llm] 容器访问：OPENAI_BASE_URL=http://host.docker.internal:%d/v1" % args.port, file=sys.stderr)
+    print("=" * 70, file=sys.stderr)
+
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[mock-llm] 已停止", file=sys.stderr)
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

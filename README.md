@@ -10,7 +10,7 @@
 |---|---|
 | 复用调研与拆分（P1-P4） | ✅ 完成 |
 | 实施计划 | ✅ 完成（8 Task / 59 Step） |
-| walking skeleton（骨架） | 🚧 进行中（Task 1 环境就绪 + 底座落地已完成） |
+| walking skeleton（骨架） | ✅ Task 1–7 完成（骨架端到端验收 + 可迁移性二次验收已通过） |
 | 方法论真实内容录入 | ⏸ 后置 |
 | 语音链路（FunASR） | ⏸ 后置 |
 
@@ -96,6 +96,66 @@ make collect                          # 只收集后端用例（验证依赖装�
 ```
 
 后端首次启动会自动建表并灌种子数据（底座 `init_db` 行为），**不需要手工跑迁移**。
+
+## 骨架启动与验收
+
+### 起栈
+
+```bash
+export PATH="$HOME/.docker/bin:$PATH"          # Docker Desktop 的 CLI 不在默认 PATH
+docker compose -f docker/docker-compose.dev.yaml up -d --build
+docker compose -f docker/docker-compose.dev.yaml ps   # 4 个服务都 healthy 才算起好
+```
+
+- 后端：`http://localhost:8001`（接口在 `/api/v1`，文档在 `/docs`）
+- 前端：`http://localhost:9527`
+- 方法论资产 `rubric/*.yaml` 以**只读卷**挂到容器内 `/app/rubric`（不烘进镜像，改完重启后端即可生效）
+
+### 假 LLM 网关（仅本地验收用，绝不进生产）
+
+骨架的诊断链路**必须真的调一次模型**才能验收。本机没有真实网关，所以仓库里带了一个
+**只用 Python 标准库**的假网关：
+
+```bash
+python3 scripts/mock_llm_gateway.py --port 9099      # OpenAI 兼容：POST /v1/chat/completions
+```
+
+它按提示词内容分流「简历结构化抽取」与「简历诊断」两种场景，返回**合法但编造**的 JSON
+（维度 key 取自 `rubric/resume/v1.yaml` 的真实 key）。**它返回的简历内容是编的，不能用于任何业务判断。**
+
+让后端容器指向它（`docker/.env.development` 是本地文件，已被 gitignore）：
+
+```bash
+# docker/.env.development 里改三行，然后重启后端容器
+#   OPENAI_BASE_URL=http://host.docker.internal:9099/v1
+#   OPENAI_MODEL=mock-llm-gateway
+#   LLM_MODEL=mock-llm-gateway
+docker compose -f docker/docker-compose.dev.yaml up -d backend
+```
+
+> `host.docker.internal` 在 Docker Desktop 上原生可用；Linux 上 compose 已给 backend 服务配了
+> `extra_hosts: ["host.docker.internal:host-gateway"]`（见 `docker/docker-compose.dev.yaml`）。
+
+### 验收入口
+
+```bash
+# ① 可迁移性检查（不需要起栈；5 条要求逐条实现，退出码非 0 = 不过）
+./scripts/verify-portability.sh
+
+# ② 骨架金路径（对着真实运行的栈跑 10 步，每步都有可判定的断言）
+export HRP_USERNAME=admin HRP_PASSWORD='<你的口令>'    # 或 export HRP_TOKEN=<access_token>
+./scripts/verify_skeleton_flow.sh
+```
+
+**怎么拿到 token**（脚本第 ② 步需要，二选一）：
+
+- **a) 让脚本自己登录**：dev 环境底座自带「docs 豁免」—— Referer 以 `docs`/`redoc` 结尾时跳过滑块验证码
+  （`backend/app/modules/system/auth/service.py` 的 `login_from_docs` 分支，**仅非生产环境生效**）：
+  `export HRP_USERNAME=admin HRP_PASSWORD='<口令>'`
+- **b) 自己贴 token**：浏览器登录后从 devtools 里复制 `access_token`，`export HRP_TOKEN=<token>`。
+  **生产环境没有豁免，只能走这条路。**
+
+逐条验收结论见 [`docs/骨架验收清单.md`](docs/骨架验收清单.md)（分「脚本自动验证」与「人工确认」两类）。
 
 ## 版本管理
 

@@ -1,0 +1,544 @@
+#!/usr/bin/env bash
+# ============================================================================
+# hr-p 骨架端到端金路径验收（Task 7 · 裁决 E）
+#
+# 对着**真实运行中的 compose 栈**跑完整金路径，每一步都有**可判定的断言**
+# （不是「看起来对就行」）。退出码非 0 = 失败。
+#
+#   ① 后端存活        ② 管理员登录        ③ 发布方法论
+#   ④ 建案件 + 传简历（raw_text 非空）    ⑤ 跑诊断（findings 非空、每条带 source_ref）
+#   ⑥ 逐条不采纳（写唯一标记串）          ⑦ 候选页出现该维度、evidence_count ≥ 1、
+#                                            且**不含**第 ⑥ 步的标记串（裁决 P）
+#   ⑧ 反馈可追溯（案件维度列表**含**标记串 —— 证据不丢）
+#   ⑨ 幂等：同一份简历再诊断 → 报告 id 相同
+#   ⑩ 换简历要新建：同案件再传一份简历 → 报告 id 不同（裁决 O）
+#
+# 前置条件：
+#   1. compose 栈已起：docker compose -f docker/docker-compose.dev.yaml up -d
+#   2. 假 LLM 网关已起（宿主机）：python3 scripts/mock_llm_gateway.py --port 9099
+#      且后端的 OPENAI_BASE_URL 指向它 —— 否则第 ⑤ 步必然失败
+#   3. 认证凭据二选一：
+#      a) 环境变量 HRP_TOKEN=<已登录拿到的 access_token>（推荐，见 README）
+#      b) 环境变量 HRP_USERNAME / HRP_PASSWORD（脚本自己登录）
+#
+# 约束：
+#   G1 零硬编码绝对路径　G2 POSIX 路径　G3 配置全外置　G4 不用 jq（用 python3 标准库解析）
+#   G10 脚本里不写死任何 token / 口令 —— 一律从环境变量读
+# ============================================================================
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# ---------------------------------------------------------------------------
+# 配置（全部外置，G3）
+# ---------------------------------------------------------------------------
+BACKEND_ROOT_URL="${HRP_BACKEND_ROOT_URL:-http://localhost:8001}"
+API_PREFIX="${HRP_API_PREFIX:-/api/v1}"
+FRONTEND_BASE_URL="${HRP_FRONTEND_BASE_URL:-http://localhost:9527}"
+API_BASE="${BACKEND_ROOT_URL}${API_PREFIX}"
+DOCS_URL="${BACKEND_ROOT_URL}/docs"
+
+# 认证：token 优先，其次用户名口令
+HRP_TOKEN="${HRP_TOKEN:-}"
+HRP_USERNAME="${HRP_USERNAME:-admin}"
+HRP_PASSWORD="${HRP_PASSWORD:-}"
+
+# 假网关就绪探针（宿主视角）。探不通只**警告**不中止 —— 真正的判定在第 ⑤ 步。
+MOCK_LLM_HEALTH_URL="${HRP_MOCK_LLM_HEALTH_URL:-http://localhost:9099/health}"
+
+# 期望的模型名（可选）：设了就断言报告里的 model_name 与之相符
+EXPECT_MODEL="${HRP_EXPECT_MODEL:-}"
+
+HTTP_TIMEOUT="${HRP_HTTP_TIMEOUT:-30}"
+STEP=0
+FAIL=0
+WORK_DIR=""
+RESP_FILE=""
+HTTP_STATUS=""
+HTTP_BODY=""
+
+RED='\033[0;31m'; GREEN='\033[0;32m'; BLUE='\033[0;34m'; YELLOW='\033[0;33m'; NC='\033[0m'
+
+cleanup() {
+  [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ] && rm -rf "$WORK_DIR"
+  [ -n "$RESP_FILE" ] && [ -f "$RESP_FILE" ] && rm -f "$RESP_FILE"
+  return 0
+}
+trap cleanup EXIT
+
+step_head() {
+  STEP=$((STEP + 1))
+  printf '\n%s━━ 第 %s 步 · %s ━━%s\n' "$BLUE" "$STEP" "$1" "$NC"
+}
+step_ok()   { printf '  %s✓%s %s\n' "$GREEN" "$NC" "$*"; }
+step_fail() { printf '  %s✗%s %s\n' "$RED" "$NC" "$*"; FAIL=1; }
+step_info() { printf '    %s\n' "$*"; }
+step_warn() { printf '  %s!%s %s\n' "$YELLOW" "$NC" "$*"; }
+
+# ---------------------------------------------------------------------------
+# HTTP / JSON 工具
+# ---------------------------------------------------------------------------
+
+# 发一个请求，结果放进 HTTP_STATUS / HTTP_BODY
+http() {
+  local method="$1" url="$2"
+  shift 2
+  RESP_FILE="$(mktemp)"
+  HTTP_STATUS="$(curl -s -o "$RESP_FILE" -w '%{http_code}' \
+    --max-time "$HTTP_TIMEOUT" -X "$method" "$url" "$@" || echo "000")"
+  HTTP_BODY="$(cat "$RESP_FILE" 2>/dev/null || true)"
+}
+
+# 从 JSON 文本里按点号路径取值（python3 标准库，不依赖 jq）
+# 用法：json_get '<json文本>' 'data.id'
+json_get() {
+  printf '%s' "$1" | python3 -c '
+import json, sys
+try:
+    cur = json.load(sys.stdin)
+except Exception:
+    print("")
+    raise SystemExit(0)
+for part in sys.argv[1].split("."):
+    if part == "":
+        continue
+    try:
+        cur = cur[int(part)] if isinstance(cur, list) else cur[part]
+    except Exception:
+        print("")
+        raise SystemExit(0)
+if cur is None:
+    print("")
+elif isinstance(cur, str):
+    print(cur)
+else:
+    print(json.dumps(cur, ensure_ascii=False))
+' "$2" 2>/dev/null || true
+}
+
+# 取 JSON 数组长度
+json_len() {
+  printf '%s' "$1" | python3 -c '
+import json, sys
+try:
+    cur = json.load(sys.stdin)
+except Exception:
+    print("0")
+    raise SystemExit(0)
+try:
+    print(len(cur))
+except Exception:
+    print("0")
+' 2>/dev/null || echo "0"
+}
+
+# 生成最小合法 PDF（构造法与 backend/tests/test_coach_feedback_api.py 的
+# build_minimal_pdf 一致 —— 假的 "%PDF-1.4\ntext" 解析不出文本，
+# raw_text 会为空，诊断会在跟模型无关的地方失败）
+make_pdf() {
+  python3 - "$1" "$2" <<'PY'
+import sys
+
+path, text = sys.argv[1], sys.argv[2]
+content = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET\n".encode("latin-1", "replace")
+objs = [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+    b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    b"<< /Length %d >>\nstream\n" % len(content) + content + b"endstream",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+]
+out = bytearray(b"%PDF-1.4\n")
+offsets = []
+for i, body in enumerate(objs, start=1):
+    offsets.append(len(out))
+    out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+xref_at = len(out)
+out += b"xref\n0 %d\n" % (len(objs) + 1)
+out += b"0000000000 65535 f \n"
+for off in offsets:
+    out += b"%010d 00000 n \n" % off
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref_at)
+with open(path, "wb") as handle:
+    handle.write(bytes(out))
+PY
+}
+
+# ---------------------------------------------------------------------------
+# 第 ① 步：后端存活
+# ---------------------------------------------------------------------------
+step_head "后端存活"
+http GET "$DOCS_URL"
+if [ "$HTTP_STATUS" = "200" ]; then
+  step_ok "GET ${DOCS_URL} → HTTP 200"
+else
+  step_fail "GET ${DOCS_URL} → HTTP ${HTTP_STATUS}（期望 200）"
+  printf '\n%s栈没起来或后端没就绪。先执行：%s\n' "$YELLOW" "$NC"
+  printf '  docker compose -f docker/docker-compose.dev.yaml up -d\n'
+  printf '  docker compose -f docker/docker-compose.dev.yaml ps   # 4 个服务都 healthy 再跑本脚本\n'
+  printf '  %s\n' "$NC"
+  printf '\n%s骨架金路径验收未通过（第 ① 步就断了）%s\n' "$RED" "$NC"
+  exit 2
+fi
+
+http GET "${API_BASE}/monitor/health/check"
+if [ "$HTTP_STATUS" = "200" ]; then
+  step_ok "健康检查 ${API_BASE}/monitor/health/check → HTTP 200"
+else
+  step_warn "健康检查 → HTTP ${HTTP_STATUS}（docs 已通，继续）"
+fi
+
+# 假网关就绪探针（只警告）
+if [ -n "$MOCK_LLM_HEALTH_URL" ]; then
+  http GET "$MOCK_LLM_HEALTH_URL"
+  if [ "$HTTP_STATUS" = "200" ]; then
+    step_info "假 LLM 网关就绪：${MOCK_LLM_HEALTH_URL} → HTTP 200"
+  else
+    step_warn "假 LLM 网关探不通（${MOCK_LLM_HEALTH_URL} → HTTP ${HTTP_STATUS}）"
+    step_warn "第 ⑤ 步若失败，先确认网关已起且后端的 OPENAI_BASE_URL 指向它"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ② 步：管理员登录
+# ---------------------------------------------------------------------------
+step_head "管理员登录"
+TOKEN=""
+if [ -n "$HRP_TOKEN" ]; then
+  TOKEN="$HRP_TOKEN"
+  step_ok "使用环境变量 HRP_TOKEN（跳过登录）"
+else
+  if [ -z "$HRP_PASSWORD" ]; then
+    step_fail "没有可用凭据：既没有 HRP_TOKEN，也没有 HRP_PASSWORD"
+    step_info "拿 token 的办法（任选其一）："
+    step_info "  a) 浏览器登录后从 devtools 里复制 access_token，然后 export HRP_TOKEN=<token>"
+    step_info "  b) export HRP_USERNAME=admin HRP_PASSWORD=<口令>，让脚本自己登录"
+    step_info "  c) curl -X POST ${API_BASE}/system/auth/login \\"
+    step_info "       -H 'referer: ${DOCS_URL}' -d 'username=admin&password=<口令>'"
+    printf '\n%s骨架金路径验收未通过（第 ② 步就断了）%s\n' "$RED" "$NC"
+    exit 2
+  fi
+  # dev 环境底座自带的「docs 豁免」：Referer 以 docs/redoc 结尾时跳过滑块验证码
+  # （底座 service.py 的 login_from_docs 分支；仅非生产环境生效，生产不可用）
+  http POST "${API_BASE}/system/auth/login" \
+    -H "referer: ${DOCS_URL}" \
+    -H "Content-Type: application/x-www-form-urlencoded" \
+    --data-urlencode "username=${HRP_USERNAME}" \
+    --data-urlencode "password=${HRP_PASSWORD}"
+  TOKEN="$(json_get "$HTTP_BODY" "access_token")"
+  if [ -z "$TOKEN" ]; then
+    TOKEN="$(json_get "$HTTP_BODY" "data.access_token")"
+  fi
+  if [ -n "$TOKEN" ]; then
+    step_ok "登录成功（${HRP_USERNAME}）→ 拿到 access_token"
+    step_info "token 前 16 位：${TOKEN:0:16}…（不打印全量）"
+  else
+    step_fail "登录失败 → HTTP ${HTTP_STATUS}"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+    printf '\n%s骨架金路径验收未通过（第 ② 步就断了）%s\n' "$RED" "$NC"
+    exit 2
+  fi
+fi
+
+AUTH_HEADER="Authorization: Bearer ${TOKEN}"
+
+# ---------------------------------------------------------------------------
+# 第 ③ 步：发布方法论
+# ---------------------------------------------------------------------------
+step_head "发布方法论"
+http POST "${API_BASE}/coach/rubric/publish" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d '{"scene":"resume","file_path":"resume/v1.yaml"}'
+if [ "$HTTP_STATUS" = "200" ]; then
+  RUBRIC_VERSION="$(json_get "$HTTP_BODY" "data.version")"
+  step_ok "POST /coach/rubric/publish → HTTP 200"
+  step_info "生效版本：v${RUBRIC_VERSION}（scene=resume，file_path=resume/v1.yaml）"
+else
+  step_fail "POST /coach/rubric/publish → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  RUBRIC_VERSION=""
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ④ 步：建案件 + 传简历
+# ---------------------------------------------------------------------------
+step_head "建案件 + 传简历"
+RUN_TAG="$(date +%s)$$"
+CASE_NAME="验收候选人-${RUN_TAG}"
+http POST "${API_BASE}/coach/case/create" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d "{\"name\":\"${CASE_NAME}\",\"job_title\":\"后端工程师\",\"job_company\":\"验收公司\",\"jd_text\":\"负责支付系统的后端研发与稳定性建设\"}"
+CASE_ID="$(json_get "$HTTP_BODY" "data.id")"
+if [ -n "$CASE_ID" ]; then
+  step_ok "POST /coach/case/create → case_id=${CASE_ID}（${CASE_NAME}）"
+else
+  step_fail "建案件失败 → HTTP ${HTTP_STATUS}"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  printf '\n%s骨架金路径验收未通过（第 ④ 步就断了）%s\n' "$RED" "$NC"
+  exit 2
+fi
+
+WORK_DIR="$(mktemp -d)"
+RESUME_TEXT_1="Zhang San backend engineer responsible for payment system"
+RESUME_TEXT_2="Li Si frontend engineer led design system migration"
+make_pdf "${WORK_DIR}/resume1.pdf" "$RESUME_TEXT_1"
+make_pdf "${WORK_DIR}/resume2.pdf" "$RESUME_TEXT_2"
+
+upload_resume() {
+  # $1 = pdf 路径；输出 RESUME_ID / RESUME_RAW_TEXT
+  local pdf="$1"
+  http POST "${API_BASE}/coach/resume/upload" \
+    -H "$AUTH_HEADER" \
+    -F "file=@${pdf};type=application/pdf" \
+    -F "case_id=${CASE_ID}"
+  RESUME_ID="$(json_get "$HTTP_BODY" "data.id")"
+  RESUME_RAW_TEXT="$(json_get "$HTTP_BODY" "data.raw_text")"
+}
+RESUME_ID=""
+RESUME_RAW_TEXT=""
+upload_resume "${WORK_DIR}/resume1.pdf"
+if [ -z "$RESUME_ID" ]; then
+  step_fail "上传简历失败 → HTTP ${HTTP_STATUS}"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  printf '\n%s骨架金路径验收未通过（第 ④ 步就断了）%s\n' "$RED" "$NC"
+  exit 2
+fi
+if [ -n "$RESUME_RAW_TEXT" ]; then
+  step_ok "POST /coach/resume/upload → resume_id=${RESUME_ID}"
+  RESUME_ID_1="$RESUME_ID"
+  step_info "raw_text 非空（${#RESUME_RAW_TEXT} 字符）：${RESUME_RAW_TEXT:0:60}"
+else
+  step_fail "上传成功但 raw_text 为空 → 简历没解析出文本，后续诊断必然失败"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  printf '\n%s骨架金路径验收未通过（第 ④ 步就断了）%s\n' "$RED" "$NC"
+  exit 2
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ⑤ 步：跑诊断
+# ---------------------------------------------------------------------------
+step_head "跑诊断"
+http POST "${API_BASE}/coach/diagnosis/run" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d "{\"case_id\":${CASE_ID},\"resume_id\":${RESUME_ID}}"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "POST /coach/diagnosis/run → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 400)"
+  step_info "若报「模型网关不可达 / 未配置模型端点」→ 检查假网关与 OPENAI_BASE_URL"
+  printf '\n%s骨架金路径验收未通过（第 ⑤ 步就断了）%s\n' "$RED" "$NC"
+  exit 2
+fi
+REPORT_ID="$(json_get "$HTTP_BODY" "data.id")"
+REPORT_MODEL="$(json_get "$HTTP_BODY" "data.model_name")"
+REPORT_RUBRIC="$(json_get "$HTTP_BODY" "data.rubric_version")"
+REPORT_SCORE="$(json_get "$HTTP_BODY" "data.overall_score")"
+FINDINGS_JSON="$(json_get "$HTTP_BODY" "data.findings")"
+FINDINGS_COUNT="$(json_len "$FINDINGS_JSON")"
+step_ok "POST /coach/diagnosis/run → HTTP 200"
+step_info "报告 id=${REPORT_ID}　模型=${REPORT_MODEL}　方法论版本=v${REPORT_RUBRIC}　得分=${REPORT_SCORE}"
+step_info "findings 条数=${FINDINGS_COUNT}"
+if [ "$FINDINGS_COUNT" -lt 1 ] 2>/dev/null; then
+  step_fail "findings 为空（期望 ≥ 1 条）"
+  printf '\n%s骨架金路径验收未通过（第 ⑤ 步就断了）%s\n' "$RED" "$NC"
+  exit 2
+fi
+step_ok "findings 非空（${FINDINGS_COUNT} 条）"
+
+# 每条 finding 必须带 source_ref（AI 的每条判断都要能回引到方法论出处）
+MISSING_SRC="$(printf '%s' "$FINDINGS_JSON" | python3 -c '
+import json, sys
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print(-1); raise SystemExit(0)
+missing = sum(1 for f in items if not (f.get("source_ref") or "").strip())
+print(missing)
+' 2>/dev/null || echo -1)"
+if [ "$MISSING_SRC" = "0" ]; then
+  step_ok "每条 finding 都带 source_ref"
+else
+  step_fail "有 ${MISSING_SRC} 条 finding 缺 source_ref"
+fi
+
+if [ -n "$EXPECT_MODEL" ] && [ "$REPORT_MODEL" != "$EXPECT_MODEL" ]; then
+  step_fail "报告里的模型名是「${REPORT_MODEL}」，与期望的「${EXPECT_MODEL}」不符"
+else
+  step_ok "模型名符合预期（${REPORT_MODEL}）"
+fi
+
+# 记下第一条 finding 的 id 与维度（后面第 ⑥⑦ 步要用）
+FIRST_FINDING_ID="$(json_get "$FINDINGS_JSON" "0.id")"
+FIRST_DIMENSION="$(json_get "$FINDINGS_JSON" "0.dimension_key")"
+step_info "首条 finding：id=${FIRST_FINDING_ID}　维度=${FIRST_DIMENSION}"
+
+# 本次运行里，该维度一共否了几条（候选的证据计数应按这个数 +1）
+REJECT_COUNT_THIS_DIM="$(printf '%s' "$FINDINGS_JSON" | python3 -c '
+import json, sys
+key = sys.argv[1]
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print("0"); raise SystemExit(0)
+print(sum(1 for f in items if f.get("dimension_key") == key))
+' "$FIRST_DIMENSION" 2>/dev/null || echo 0)"
+
+# 第 ⑥ 步之前的候选基线（证据计数是**全局**的 → 断言必须看增量，
+# 否则上一轮跑过的残留候选会让断言变成空断言 —— 守护没有区分力）
+http GET "${API_BASE}/coach/feedback/candidates?scene=resume" -H "$AUTH_HEADER"
+CAND_BASELINE="$(printf '%s' "$(json_get "$HTTP_BODY" "data")" | python3 -c '
+import json, sys
+key = sys.argv[1]
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print("0"); raise SystemExit(0)
+for item in items:
+    if item.get("dimension_key") == key:
+        print(item.get("evidence_count") or 0); break
+else:
+    print("0")
+' "$FIRST_DIMENSION" 2>/dev/null || echo 0)"
+step_info "候选基线（维度 ${FIRST_DIMENSION} 的 evidence_count）：${CAND_BASELINE}；本次将否掉该维度 ${REJECT_COUNT_THIS_DIM} 条"
+
+# ---------------------------------------------------------------------------
+# 第 ⑥ 步：逐条不采纳（写唯一标记串）
+# ---------------------------------------------------------------------------
+step_head "逐条不采纳"
+MARKER="HRP-ACCEPT-${RUN_TAG}"
+REJECTED=0
+FAILED_REJECT=0
+for idx in $(seq 0 $((FINDINGS_COUNT - 1))); do
+  fid="$(json_get "$FINDINGS_JSON" "${idx}.id")"
+  [ -z "$fid" ] && continue
+  http PATCH "${API_BASE}/coach/diagnosis/finding/${fid}" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d "{\"adopt_state\":2,\"adopt_note\":\"${MARKER}\"}"
+  state="$(json_get "$HTTP_BODY" "data.adopt_state")"
+  if [ "$HTTP_STATUS" = "200" ] && [ "$state" = "2" ]; then
+    REJECTED=$((REJECTED + 1))
+  else
+    FAILED_REJECT=$((FAILED_REJECT + 1))
+    step_info "finding ${fid} 不采纳失败 → HTTP ${HTTP_STATUS}，adopt_state=${state}"
+  fi
+done
+if [ "$FAILED_REJECT" -eq 0 ] && [ "$REJECTED" -gt 0 ]; then
+  step_ok "逐条 PATCH adopt_state=2 → ${REJECTED}/${FINDINGS_COUNT} 条成功"
+  step_info "标记串：${MARKER}"
+else
+  step_fail "不采纳失败 ${FAILED_REJECT} 条（成功 ${REJECTED} 条）"
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ⑦ 步：候选页（该维度出现、evidence_count ≥ 1、**不含**标记串）
+# ---------------------------------------------------------------------------
+step_head "候选页"
+http GET "${API_BASE}/coach/feedback/candidates?scene=resume" -H "$AUTH_HEADER"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "GET /coach/feedback/candidates → HTTP ${HTTP_STATUS}（期望 200）"
+else
+  CANDIDATES="$(json_get "$HTTP_BODY" "data")"
+  CAND_COUNT="$(json_len "$CANDIDATES")"
+  # 按维度精确取 evidence_count（维度 key 不在固定下标上 → 用 python3 取）
+  CAND_EVIDENCE="$(printf '%s' "$CANDIDATES" | python3 -c '
+import json, sys
+key = sys.argv[1]
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print(""); raise SystemExit(0)
+for item in items:
+    if item.get("dimension_key") == key:
+        print(item.get("evidence_count")); break
+else:
+    print("")
+' "$FIRST_DIMENSION" 2>/dev/null || true)"
+  EXPECT_EVIDENCE=$((CAND_BASELINE + REJECT_COUNT_THIS_DIM))
+  step_info "候选清单 ${CAND_COUNT} 条；本维度 ${FIRST_DIMENSION} 的 evidence_count=${CAND_EVIDENCE}（基线 ${CAND_BASELINE} + 本次否掉 ${REJECT_COUNT_THIS_DIM} 条 = 期望 ${EXPECT_EVIDENCE}）"
+  if [ -z "$CAND_EVIDENCE" ]; then
+    step_fail "候选清单里没有维度 ${FIRST_DIMENSION}"
+  elif [ "$CAND_EVIDENCE" != "$EXPECT_EVIDENCE" ]; then
+    step_fail "维度 ${FIRST_DIMENSION} 的 evidence_count=${CAND_EVIDENCE}，期望 ${EXPECT_EVIDENCE}（基线 ${CAND_BASELINE} + 本次否掉 ${REJECT_COUNT_THIS_DIM} 条）"
+  elif [ "${CAND_EVIDENCE:-0}" -lt 1 ] 2>/dev/null; then
+    step_fail "维度 ${FIRST_DIMENSION} 的 evidence_count < 1"
+  else
+    step_ok "候选清单出现维度 ${FIRST_DIMENSION}，evidence_count=${CAND_EVIDENCE}（≥ 1，且等于基线+本次否掉条数）"
+  fi
+  if printf '%s' "$HTTP_BODY" | grep -qF "$MARKER"; then
+    step_fail "候选响应体里出现了第 ⑥ 步的标记串（裁决 P：候选表不得承载用户自由文本）"
+  else
+    step_ok "候选响应体不含标记串（裁决 P）"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ⑧ 步：反馈可追溯（案件维度列表**含**标记串）
+# ---------------------------------------------------------------------------
+step_head "反馈可追溯"
+http GET "${API_BASE}/coach/feedback/list?case_id=${CASE_ID}" -H "$AUTH_HEADER"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "GET /coach/feedback/list → HTTP ${HTTP_STATUS}（期望 200）"
+else
+  FEEDBACK_COUNT="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+  step_info "案件 ${CASE_ID} 的反馈条数：${FEEDBACK_COUNT}"
+  if printf '%s' "$HTTP_BODY" | grep -qF "$MARKER"; then
+    step_ok "反馈列表含第 ⑥ 步的标记串（猎头原话没丢）"
+  else
+    step_fail "反馈列表里找不到标记串（证据丢了）"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ⑨ 步：幂等（同一份简历再诊断 → 报告 id 相同）
+# ---------------------------------------------------------------------------
+step_head "幂等"
+http POST "${API_BASE}/coach/diagnosis/run" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d "{\"case_id\":${CASE_ID},\"resume_id\":${RESUME_ID}}"
+REPORT_ID_2="$(json_get "$HTTP_BODY" "data.id")"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "重复诊断 → HTTP ${HTTP_STATUS}（期望 200）"
+elif [ "$REPORT_ID_2" = "$REPORT_ID" ]; then
+  step_ok "同一份简历再诊断 → 报告 id 相同（${REPORT_ID}）"
+else
+  step_fail "同一份简历再诊断 → 报告 id 变了（${REPORT_ID} → ${REPORT_ID_2}）"
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ⑩ 步：换简历要新建（同案件再传一份简历 → 报告 id 不同）
+# ---------------------------------------------------------------------------
+step_head "换简历要新建"
+RESUME_ID=""
+RESUME_RAW_TEXT=""
+upload_resume "${WORK_DIR}/resume2.pdf"
+if [ -z "$RESUME_ID" ]; then
+  step_fail "第二份简历上传失败 → HTTP ${HTTP_STATUS}"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  step_ok "第二份简历上传成功 → resume_id=${RESUME_ID}"
+  http POST "${API_BASE}/coach/diagnosis/run" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d "{\"case_id\":${CASE_ID},\"resume_id\":${RESUME_ID}}"
+  REPORT_ID_3="$(json_get "$HTTP_BODY" "data.id")"
+  if [ "$HTTP_STATUS" != "200" ]; then
+    step_fail "第二份简历诊断 → HTTP ${HTTP_STATUS}（期望 200）"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 400)"
+  elif [ "$REPORT_ID_3" != "$REPORT_ID" ] && [ -n "$REPORT_ID_3" ]; then
+    step_ok "换一份简历 → 报告 id 不同（${REPORT_ID} → ${REPORT_ID_3}）"
+  else
+    step_fail "换一份简历 → 报告 id 没变（${REPORT_ID} → ${REPORT_ID_3}）—— 幂等键把简历维度吃掉了"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 汇总
+# ---------------------------------------------------------------------------
+printf '\n'
+if [ "$FAIL" -eq 0 ]; then
+  printf '%s骨架金路径验收通过：10 步全 ✓%s\n' "$GREEN" "$NC"
+  printf '  案件 id=%s　简历 id=%s（第二份 %s）　报告 id=%s　维度=%s\n' \
+    "$CASE_ID" "${RESUME_ID_1:-}" "${RESUME_ID:-}" "$REPORT_ID" "$FIRST_DIMENSION"
+  exit 0
+fi
+printf '%s骨架金路径验收未通过%s\n' "$RED" "$NC"
+exit 1
