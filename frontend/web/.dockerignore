@@ -1,0 +1,14 @@
+# 前端镜像构建上下文排除项（构建上下文 = frontend/web/）
+node_modules/
+dist/
+coverage/
+.vite/
+.pnpm-store/
+
+# 注意：build/ 不能排除 —— 那是底座的**源码目录**（vite.config.ts 引用的
+# ./build/vitePluginStart 等插件），排除后 vite 构建会报
+# "Could not resolve ./build/vitePluginStart"。
+
+__MACOSX/
+.DS_Store
+*.log

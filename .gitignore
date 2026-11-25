@@ -26,6 +26,15 @@ build/
 *.key
 secrets/
 
+# 例外：以下文件不含密钥，允许入库（模板与前端公开配置）
+# docker/.env.development 与 backend/env/.env.dev 是真实文件（含密钥），仍被上面的规则排除
+!docker/.env.development.example
+!backend/env/.env.dev.example
+# 前端 Vite 配置：只有 VITE_* 公开变量，构建后会打进浏览器产物，本就没有密钥
+!frontend/web/.env
+!frontend/web/.env.development
+!frontend/web/.env.production
+
 # ---- 业务敏感数据（简历、录音、转写）----
 # 这些是个人敏感信息，一律不入库；评测样本请用脱敏后的人工标注文件
 data/

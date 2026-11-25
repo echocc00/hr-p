@@ -9,8 +9,8 @@
 | 阶段 | 状态 |
 |---|---|
 | 复用调研与拆分（P1-P4） | ✅ 完成 |
-| 实施计划 | ⏳ 编写中 |
-| walking skeleton（骨架） | ⏸ 未开始 |
+| 实施计划 | ✅ 完成（8 Task / 59 Step） |
+| walking skeleton（骨架） | 🚧 进行中（Task 1 环境就绪 + 底座落地已完成） |
 | 方法论真实内容录入 | ⏸ 后置 |
 | 语音链路（FunASR） | ⏸ 后置 |
 
@@ -30,13 +30,17 @@
 
 ```
 hr-p/
-├── docs/          # 方案文档与实施计划
-├── backend/       # FastapiAdmin 后端（业务模块在 app/plugin/ 下）
-├── frontend/      # FastapiAdmin 前端
-├── docker/        # compose 与环境模板（dev / prod 两套）
-├── rubric/        # ★ 方法论 YAML（业务资产，不烘进镜像）
-├── eval/          # ★ 评测集（效果基线）
-└── scripts/       # 运维脚本
+├── docs/                 # 方案文档与实施计划
+│   ├── fastapiadmin/     # 底座设计规范（DESIGN-SPEC / COVERAGE-PLAN，前端必须遵循）
+│   └── 迁移到Linux云主机.md
+├── backend/              # FastapiAdmin 后端（业务模块在 app/plugin/ 下）
+├── frontend/web/         # FastapiAdmin 前端
+├── docker/               # compose 与环境模板（dev / prod 两套）
+│   └── fastapiadmin/     # 底座自带 compose（留作参考）
+├── rubric/               # ★ 方法论 YAML（业务资产，卷挂载，不烘进镜像）
+├── eval/                 # ★ 评测集（效果基线）
+├── scripts/              # 运维脚本（setup-local.sh 等）
+└── Makefile              # 命令别名：make dev / make test
 ```
 
 ## 开发环境准备
@@ -44,7 +48,14 @@ hr-p/
 当前开发机为 macOS（Apple M4 / 16GB），**仅用于开发**，部署目标为 Linux 云主机。
 
 ```bash
+# 0. 一键准备（检查 Docker/uv/pnpm，生成带真实密钥的本地环境文件）
+bash scripts/setup-local.sh
+
 # 1. Docker Desktop（含 compose v2）—— 可迁移性验证的前提，必装
+#    注意：Docker Desktop 的 CLI 在 ~/.docker/bin，不在默认 PATH。
+#    setup-local.sh 会自动补 PATH 并提示把下面这行写进 ~/.zshrc：
+#    export PATH="$HOME/.docker/bin:$PATH"
+
 # 2. Python 3.12（用 uv 管理，不动系统 Python）
 curl -LsSf https://astral.sh/uv/install.sh | sh
 uv python install 3.12
@@ -53,19 +64,38 @@ uv python install 3.12
 corepack enable && corepack prepare pnpm@9.15.3 --activate
 ```
 
+### 环境文件（都不含可提交的真实密钥）
+
+| 文件 | 入库 | 用途 |
+|---|---|---|
+| `docker/.env.development.example` | ✅ | compose 栈变量模板 |
+| `docker/.env.development` | ❌ | compose 栈真实变量（含 `SECRET_KEY`），由 setup 脚本生成 |
+| `backend/env/.env.dev.example` | ✅ | 本机直跑后端的变量模板 |
+| `backend/env/.env.dev` | ❌ | 本机直跑后端的真实变量，由 setup 脚本生成 |
+| `frontend/web/.env*` | ✅ | Vite 前端配置（只有公开的 `VITE_*` 变量） |
+
+> **变量名必须与底座 `backend/app/config/setting.py` 一致**：
+> 数据库用 `DATABASE_TYPE` / `DATABASE_HOST` / `DATABASE_PORT` / `DATABASE_USER` /
+> `DATABASE_PASSWORD` / `DATABASE_NAME`，**不是** `DB_TYPE` / `DB_HOST`（写错不报错，只会静默回落默认值）。
+
 ## 开发命令
 
 ```bash
-# 后端
-cd backend && uv sync && uv run uvicorn app.main:app --reload
+# ---- 整套栈（推荐：与生产同构）----
+make dev                              # docker compose up -d + ps
+docker compose -f docker/docker-compose.dev.yaml logs -f backend
+docker compose -f docker/docker-compose.dev.yaml down
 
-# 前端
-cd frontend/web && pnpm install && pnpm dev
+# ---- 本机直跑（需要先起 PG + Redis）----
+cd backend && uv sync --extra postgres && uv run main.py run --env=dev
+cd frontend/web && pnpm install && pnpm dev     # http://localhost:9527
 
-# 测试
-cd backend && uv run pytest
-cd frontend/web && pnpm test
+# ---- 测试 ----
+make test                             # 后端 pytest + 前端 vitest
+make collect                          # 只收集后端用例（验证依赖装对）
 ```
+
+后端首次启动会自动建表并灌种子数据（底座 `init_db` 行为），**不需要手工跑迁移**。
 
 ## 版本管理
 
