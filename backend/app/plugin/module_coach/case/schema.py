@@ -1,14 +1,8 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.base_schema import BaseQueryParam, BaseSchema, UserByQueryParam, UserBySchema
 
-# 案件阶段取值（与 coach_case.stage 注释一致）
-STAGE_TODO_SCREEN = 0  # 待筛
-STAGE_TODO_CONTACT = 1  # 待沟通
-STAGE_COACHING = 2  # 辅导中
-STAGE_INTERVIEWED = 3  # 已面试
-STAGE_DEALED = 4  # 已成交
-STAGE_LOST = 5  # 已流失
+from .stage import allowed_next_stages
 
 
 class CaseCreateSchema(BaseModel):
@@ -61,6 +55,25 @@ class CaseOutSchema(CaseCreateSchema, BaseSchema, UserBySchema):
 
     stage: int = Field(default=0, description="阶段")
     owner_id: int | None = Field(default=None, description="当前归属顾问ID")
+    allowed_next_stages: list[int] = Field(default_factory=list, description="允许流转到的下一阶段(阶段机口径)")
+
+    @model_validator(mode="after")
+    def _fill_allowed_next_stages(self) -> "CaseOutSchema":
+        """按阶段机补齐「允许的下一阶段」。
+
+        **为什么由后端给**：合法去向是后端阶段机的口径（``case/stage.py``），
+        前端若自己猜下一步（早先的 ``(stage + 1) % 6``）就会在「已流失」这种
+        终态上发出必然被拒的请求 —— 后端给了，前端只展示，不猜。
+
+        参数:
+        - 无（校验器入参为模型自身）。
+
+        返回:
+        - CaseOutSchema: 自身。
+        """
+        if not self.allowed_next_stages:
+            self.allowed_next_stages = allowed_next_stages(self.stage)
+        return self
 
 
 class CaseQueryParam(BaseQueryParam, UserByQueryParam):

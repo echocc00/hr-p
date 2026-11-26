@@ -27,6 +27,7 @@ from app.common.enums import RET
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 
+from ..case.event_service import EVENT_DIAGNOSIS_COMPLETED, CaseEventService
 from ..feedback.schema import FEEDBACK_TARGET_DIAGNOSIS
 from ..feedback.service import FeedbackService
 from ..llm.client import LLMClient
@@ -166,6 +167,15 @@ class DiagnosisService:
                     source_ref=finding.source_ref,
                 )
             )
+
+        # 诊断闭环落库成功后写一条事件（裁决 M1）：
+        # 「客户停在某个阶段，却没有任何记录说明发生过什么」—— 事件流让流水可见、可校验。
+        # 幂等路径（上面命中已有报告并直接返回）**不写事件**：重复诊断不是新事实。
+        await CaseEventService(self.auth, self.db).record(
+            case_id=case_id,
+            event_type=EVENT_DIAGNOSIS_COMPLETED,
+            payload={"report_id": report.id, "rubric_version": rubric.version},
+        )
         return await self.report_detail(report.id)
 
     async def _current_rubric(self) -> RubricSnapshot:

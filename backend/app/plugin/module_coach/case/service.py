@@ -8,6 +8,7 @@ from app.core.exceptions import CustomException
 from app.utils.common_util import search_to_dict
 
 from .crud import CoachCaseCRUD
+from .event_service import EVENT_CASE_STAGE_CHANGED, CaseEventService
 from .model import CoachCaseModel
 from .schema import (
     CaseCreateSchema,
@@ -17,6 +18,7 @@ from .schema import (
     CaseUpdateSchema,
 )
 from .scope import build_case_scope_condition
+from .stage import assert_stage_transition
 
 
 class CaseService:
@@ -123,6 +125,12 @@ class CaseService:
     async def update_stage(self, id: int, stage: int) -> CaseOutSchema:
         """流转案件阶段。
 
+        **流转合法性由阶段机把关**（``case/stage.py``）：不允许跳过中间阶段、
+        不允许从已成交回退 —— 非法流转直接 4xx，**原阶段保持不变**。
+
+        流转成功后写一条 ``case.stage_changed`` 事件（payload 记 from/to），
+        让「阶段是怎么走到这一步的」在时间轴上看得见。
+
         参数:
         - id (int): 案件 ID。
         - stage (int): 目标阶段（0待筛 1待沟通 2辅导中 3已面试 4已成交 5已流失）。
@@ -131,13 +139,21 @@ class CaseService:
         - CaseOutSchema: 案件响应模型。
 
         异常:
-        - CustomException: 案件不存在或当前用户无权操作时抛出。
+        - CustomException: 案件不存在或当前用户无权操作时抛出；
+          阶段流转非法时抛出（4xx，客户端可修正）。
         """
         crud = await self.scoped_crud()
         obj = await crud.get(id=id)
         if not obj:
             raise CustomException(msg="更新失败，该案件不存在或无权操作")
+        previous_stage = obj.stage
+        assert_stage_transition(previous_stage, stage)
         obj = await crud.update(id=id, data=CaseStageUpdateSchema(stage=stage))
+        await CaseEventService(self.auth, self.db).record(
+            case_id=id,
+            event_type=EVENT_CASE_STAGE_CHANGED,
+            payload={"from": previous_stage, "to": stage},
+        )
         return CaseOutSchema.model_validate(obj)
 
     async def delete(self, ids: list[int]) -> None:

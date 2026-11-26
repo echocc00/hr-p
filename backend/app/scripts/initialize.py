@@ -119,6 +119,22 @@ class InitializeData:
             "title": "方法论查看",
             "order": 4,
         },
+        # 案件详情（Task 1 · 修复轮 1 · D-2）：动态路由**完全由后端菜单驱动** ——
+        # 前端 route-loader 用 component_path 找 src/views/{component_path}.vue，
+        # 没有这条菜单 → 视图文件存在也挂不上路由 → 页面在真实应用里打不开。
+        # hidden=True：详情页不该占侧边栏的位置，靠案件列表页的「详情」入口进入
+        # （hidden 只影响前端渲染，不影响路由注册，也不影响后端权限下发）。
+        {
+            "name": "案件详情",
+            "route_name": "CoachCaseDetail",
+            "route_path": "detail",
+            "component_path": "module_coach/case/detail",
+            "permission": "module_coach:case:detail",
+            "icon": "ri:file-list-3-line",
+            "title": "案件详情",
+            "order": 5,
+            "hidden": True,
+        },
     ]
     _COACH_PERMISSION_BUTTONS: list[dict[str, Any]] = [
         {"name": "案件查询", "permission": "module_coach:case:query", "order": 1},
@@ -398,7 +414,9 @@ class InitializeData:
                 route_path=item["route_path"],
                 component_path=item["component_path"],
                 redirect=None,
-                hidden=False,
+                # hidden 由页面自己声明（详情页 hidden=True：不该占侧边栏的位置，
+                # 但路由照常注册 → 靠列表页跳转进入）。未声明时沿用可见。
+                hidden=bool(item.get("hidden", False)),
                 keep_alive=True,
                 icon=item["icon"],
                 title=item["title"],

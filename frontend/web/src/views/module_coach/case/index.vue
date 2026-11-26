@@ -136,7 +136,16 @@
             <td class="py-1">{{ stageText(row.stage) }}</td>
             <td class="py-1">{{ row.created_time || "—" }}</td>
             <td class="py-1">
-              <div class="flex gap-2">
+              <div class="flex gap-2 items-center">
+                <button
+                  type="button"
+                  class="px-2 py-1 rounded border border-(--default-border)"
+                  :disabled="row.id === undefined"
+                  data-testid="case-detail-entry"
+                  @click="openDetail(row)"
+                >
+                  详情
+                </button>
                 <button
                   type="button"
                   class="px-2 py-1 rounded border border-(--default-border)"
@@ -151,14 +160,22 @@
                 >
                   上传简历
                 </button>
-                <button
-                  type="button"
-                  class="px-2 py-1 rounded border border-(--default-border)"
-                  :disabled="row.id === undefined"
-                  @click="advanceStage(row)"
+                <!--
+                  阶段流转：**只展示后端给的合法去向**（allowed_next_stages），
+                  前端不再用 `(stage + 1) % 6` 猜下一步 —— 猜法在「已流失」这种终态上
+                  会发出必然被拒的请求（5→0）。无合法去向时整个控件不渲染。
+                -->
+                <select
+                  v-if="row.allowed_next_stages?.length"
+                  class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+                  data-testid="case-stage-select"
+                  @change="advanceStage(row, $event)"
                 >
-                  推进阶段
-                </button>
+                  <option value="">流转阶段…</option>
+                  <option v-for="target in row.allowed_next_stages" :key="target" :value="target">
+                    {{ stageText(target) }}
+                  </option>
+                </select>
               </div>
             </td>
           </tr>
@@ -385,13 +402,25 @@ async function submitCreate(): Promise<void> {
   }
 }
 
-async function advanceStage(row: CaseTable): Promise<void> {
+/** 打开案件详情页（路由由后端菜单驱动：/coach + detail = /coach/detail） */
+function openDetail(row: CaseTable): void {
   if (row.id === undefined) return;
-  const next = ((row.stage ?? 0) + 1) % STAGE_TEXT.length;
+  void router.push({ path: "/coach/detail", query: { id: String(row.id) } });
+}
+
+/** 阶段流转：只允许后端给的合法去向 */
+async function advanceStage(row: CaseTable, event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  const raw = select.value;
+  const target = Number(raw);
+  if (row.id === undefined || !raw || !Number.isFinite(target)) return;
+  // 复位：同一个目标不重复提交（浏览器不刷新，select 保持原值）
+  select.value = "";
   try {
-    const res = await CaseAPI.updateCaseStage(row.id, { stage: next });
-    row.stage = res.data.data.stage ?? next;
-    ElMessage.success(`案件阶段已推进到「${stageText(row.stage)}」`);
+    const res = await CaseAPI.updateCaseStage(row.id, { stage: target });
+    row.stage = res.data.data.stage ?? target;
+    row.allowed_next_stages = res.data.data.allowed_next_stages ?? [];
+    ElMessage.success(`案件阶段已流转到「${stageText(row.stage)}」`);
   } catch (err) {
     errorMsg.value = readableError(err, "阶段流转失败");
   }

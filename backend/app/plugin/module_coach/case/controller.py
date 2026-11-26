@@ -9,6 +9,9 @@ from app.core.base_schema import AuthSchema, PageResultSchema, PaginationQueryPa
 from app.core.dependencies import AuthPermission, db_getter
 from app.core.router_class import OperationLogRoute
 
+# 底座动态路由发现只扫文件名恰为 `controller.py` 的文件 → `event_controller.py` 自己
+# 不会被扫到，必须在这里 import 进来，发现机制才会把它的 router 一并注册。
+from .event_controller import CoachCaseEventRouter  # noqa: F401
 from .schema import CaseCreateSchema, CaseOutSchema, CaseQueryParam, CaseStageUpdateSchema, CaseUpdateSchema
 from .service import CaseService
 
