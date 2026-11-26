@@ -74,6 +74,23 @@ ADOPT_STATE_UNREVIEWED = 0
 ADOPT_STATE_ADOPTED = 1
 ADOPT_STATE_REJECTED = 2
 
+# 提示词里**材料块**的标题（与 callprep/prompt.py 的渲染逐字一致；独立写死，
+# 避免「实现改了标题、用例跟着改」的同源漂移 —— 那会让守护失效）
+PROMPT_HEADER_JD = "岗位 JD："
+PROMPT_HEADER_FINDINGS = "未处理的诊断漏洞（adopt_state=未审）："
+PROMPT_HEADER_COMMUNICATIONS = "上一轮沟通记录："
+
+# 「材料缺失」的约定文案（独立写死，同上）
+PROMPT_NO_JD = "暂无岗位JD"
+PROMPT_NO_FINDINGS = "暂无未处理漏洞"
+PROMPT_NO_COMMUNICATIONS = "暂无上轮沟通"
+
+# 案件可见性闸门（case/scope.py::ensure_case_visible）的**自有文案**：
+# 「案件不存在或无权查看」+ 动作名。本服务传的动作名是「无法生成沟通提纲」，
+# 与沟通服务那道闸门（「无法查看该案件的沟通记录」）区分得开。
+GATE_NO_VISIBILITY = "无权查看"
+GATE_ACTION_CALL_PREP = "无法生成沟通提纲"
+
 # 顾问账号需要的权限串（诊断 + 案件读写；call-prep 复用 ``module_coach:case:create``）
 CONSULTANT_PERMISSIONS: tuple[str, ...] = (
     "module_coach:case:query",
@@ -269,6 +286,27 @@ async def _set_adopt_state(finding_id: int, adopt_state: int) -> None:
         assert row is not None, f"漏洞不存在：{finding_id}"
         row.adopt_state = adopt_state
         await db.commit()
+
+
+def _material_block(prompt: str, header: str) -> str:
+    """取提示词里某个**材料块**的内容（标题之后、下一个空行之前）。
+
+    **为什么必须按块取**：规则区里「暂无上轮沟通 / 暂无未处理漏洞 / 暂无岗位JD」
+    这三个文案是**无条件**出现的（规则 #3 逐字写着「没有…就按「…」处理」）。
+    在整条 prompt 里搜这几个字**恒真** → 断言成了同义反复，
+    挡不住「材料区把缺失的输入编造成一段内容」的变异。
+
+    参数:
+    - prompt (str): 完整提示词。
+    - header (str): 材料块标题（如「上一轮沟通记录：」）。
+
+    返回:
+    - str: 该材料块的内容（已去首尾空白）。
+    """
+    if header not in prompt:
+        raise AssertionError(f"提示词里找不到材料块标题：{header!r}")
+    start = prompt.rindex(header) + len(header)
+    return prompt[start:].split("\n\n", 1)[0].strip()
 
 
 def _api_path(test_client, path: str) -> str:
@@ -535,7 +573,10 @@ def test_call_prep_rejects_case_without_diagnosis(test_client, auth_headers) -> 
 
     assert 400 <= resp.status_code < 500, f"无诊断报告必须是 4xx，实际 {resp.status_code}：{resp.text}"
     msg = str(resp.json().get("msg", ""))
-    assert "诊断" in msg, f"错误信息要能读懂（应说明缺诊断报告），实际：{msg}"
+    # 钉住**是哪道闸门**：缺诊断报告这道闸门的文案与「案件可见性」那道**互斥**
+    # （后者写「无权查看」，前者写「尚无诊断报告」）→ 两道闸门不会互相冒充。
+    assert "尚无诊断报告" in msg, f"必须由「尚无诊断报告」这道闸门拦下，实际：{msg}"
+    assert GATE_NO_VISIBILITY not in msg, f"不该是案件可见性那道闸门（可见性闸门写「{GATE_NO_VISIBILITY}」），实际：{msg}"
     assert _run(_call_prep_count(case_id)) == before, "被拒的请求不得留下提纲行"
 
 
@@ -646,11 +687,24 @@ def test_call_prep_is_scoped_to_own_case(test_client, auth_headers, monkeypatch)
     _diagnose(test_client, owner_headers, case_id, resume_id)
     before = _run(_call_prep_count(case_id))
 
+    # 前提：案件对归属顾问可见、对入侵者**不可见** —— 否则这条用例测的不是可见性
+    owner_view = test_client.get(f"/coach/case/detail/{case_id}", headers=owner_headers)
+    assert owner_view.status_code == 200, owner_view.text
+    intruder_view = test_client.get(f"/coach/case/detail/{case_id}", headers=other_headers)
+    assert 400 <= intruder_view.status_code < 500, f"前提：入侵者本就看不见该案件，实际 {intruder_view.status_code}：{intruder_view.text}"
+
     resp = test_client.post("/coach/case/call-prep", json={"case_id": case_id}, headers=other_headers)
 
     assert 400 <= resp.status_code < 500, f"别人的案件必须 4xx，实际 {resp.status_code}：{resp.text}"
     msg = str(resp.json().get("msg", ""))
-    assert "案件" in msg, f"错误信息要能读懂（应说明案件不可见），实际：{msg}"
+    # 必须钉住**是哪道闸门**拦的：断言**闸门自己的**文案，而不是「含『案件』」。
+    # ① 「无权查看」是 ensure_case_visible 独有的措辞（别的 4xx 闸门都不这么写）；
+    # ② 「无法生成沟通提纲」是本服务传给闸门的**动作名** —— 把沟通服务自己那道
+    #    ensure_case_visible（「无法查看该案件的沟通记录」）区分开。
+    # 只断言「含『案件』」是不够的：诊断报告对入侵者不可见时也会 4xx，
+    # 且那条消息里同样有「案件」二字 → 把 ensure_case_visible 整行删掉，用例照样绿。
+    assert GATE_NO_VISIBILITY in msg, f"必须由 ensure_case_visible 这道闸门拦下（它的文案是「案件不存在或无权查看，无法生成沟通提纲」），实际：{msg}"
+    assert GATE_ACTION_CALL_PREP in msg, f"必须是本服务自己的闸门（动作名「{GATE_ACTION_CALL_PREP}」），实际：{msg}"
     assert _run(_call_prep_count(case_id)) == before, "越权请求不得留下提纲行"
 
 
@@ -687,7 +741,12 @@ def test_call_prep_rejects_round_from_another_case(test_client, auth_headers, mo
 
 
 def test_call_prep_prompt_says_when_input_is_missing(test_client, auth_headers, monkeypatch) -> None:
-    """没有上轮沟通 / 没有未处理漏洞 / 没有 JD 时，提示词要**显式写明** —— 不许编造。
+    """没有上轮沟通 / 没有未处理漏洞 / 没有 JD 时，提示词的**材料块**要显式写明 —— 不许编造。
+
+    **断言必须打在材料块上**（不能只看「整条 prompt 里有没有这几个字」）：
+    规则 #3 逐字写着「没有上轮沟通就按「暂无上轮沟通」处理…」→ 那三个文案
+    **无条件**出现在 prompt 里，整条搜索恒真 → 断言成了同义反复，
+    挡不住「材料区把缺失的输入编造成一段内容」（如「上轮沟通已回顾（候选人关心薪资…）」）。
 
     参数:
     - test_client: 应用 TestClient。
@@ -709,9 +768,18 @@ def test_call_prep_prompt_says_when_input_is_missing(test_client, auth_headers, 
     assert resp.status_code == 200, resp.text
 
     prompt = prompts[-1]
-    assert "暂无上轮沟通" in prompt, "没有上轮沟通时提示词必须显式写明，不得让模型编造"
-    assert "暂无未处理漏洞" in prompt, "没有未处理漏洞时提示词必须显式写明"
-    assert "暂无岗位JD" in prompt, "没有 JD 时提示词必须显式写明"
+    assert _material_block(prompt, PROMPT_HEADER_COMMUNICATIONS) == PROMPT_NO_COMMUNICATIONS, (
+        f"「{PROMPT_HEADER_COMMUNICATIONS}」这一块必须**只有**「{PROMPT_NO_COMMUNICATIONS}」——"
+        f"没有上轮沟通时不得编造出任何内容，实际：{_material_block(prompt, PROMPT_HEADER_COMMUNICATIONS)!r}"
+    )
+    assert _material_block(prompt, PROMPT_HEADER_FINDINGS) == PROMPT_NO_FINDINGS, (
+        f"「{PROMPT_HEADER_FINDINGS}」这一块必须**只有**「{PROMPT_NO_FINDINGS}」，"
+        f"实际：{_material_block(prompt, PROMPT_HEADER_FINDINGS)!r}"
+    )
+    assert _material_block(prompt, PROMPT_HEADER_JD) == PROMPT_NO_JD, (
+        f"「{PROMPT_HEADER_JD}」这一块必须**只有**「{PROMPT_NO_JD}」，"
+        f"实际：{_material_block(prompt, PROMPT_HEADER_JD)!r}"
+    )
 
 
 def test_call_prep_rejects_dimension_outside_the_methodology(test_client, auth_headers, monkeypatch) -> None:
