@@ -25,12 +25,14 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from app.core.base_schema import AuthSchema, CoreUserSchema
 from app.core.exceptions import CustomException
-from app.plugin.module_coach.rubric.loader import parse_rubric_yaml
+from app.plugin.module_coach.rubric.loader import RubricLoader, parse_rubric_yaml
 from app.plugin.module_coach.rubric.schema import RubricSnapshot
+from app.plugin.module_coach.rubric.service import RubricService
 from app.plugin.module_coach.rubric.skill import compile_skill, render_dimension_markdown, validate_frontmatter
 from app.plugin.module_coach.rubric.skill_schema import SkillFrontmatter
-from app.plugin.module_coach.setting import REPO_ROOT
+from app.plugin.module_coach.setting import REPO_ROOT, coach_settings
 
 # 一份**完全合法**的方法论 YAML（权重和 1.0、每个维度带 source_ref 与 criteria）：
 # 两个维度才能覆盖「多维度」这条真实形状（权重和仍是**整个场景**的约束）。
@@ -82,6 +84,21 @@ def _read_tree(root: Path) -> dict[str, bytes]:
     - dict[str, bytes]: 相对路径 → 文件字节（用于逐字节比对幂等性）。
     """
     return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+class _FakeDb:
+    """``AsyncSession`` 的最小替身：编译路径只读文件、不落库。"""
+
+    async def execute(self, statement: object) -> None:
+        """编译路径不查库 —— 真被调到说明服务层越界了。
+
+        参数:
+        - statement (object): SQLAlchemy 语句。
+
+        返回:
+        - None: 不返回结果。
+        """
+        raise AssertionError("编译路径不应访问数据库")
 
 
 def test_compile_produces_skill_md_and_references(tmp_path: Path) -> None:
@@ -188,11 +205,54 @@ def test_committed_resume_skill_package_matches_compiler_output(tmp_path: Path) 
     编译产物是**仓库资产**（入 Git）：方法论改了却忘了重编译，产物就会静默停留在旧版本。
     这条守护让「忘了重编译」变成一次明确的失败，而不是运行期才发现的口径漂移。
     """
-    snapshot = parse_rubric_yaml((REPO_ROOT / "rubric" / "resume" / "v1.yaml").read_text(encoding="utf-8"), "resume/v1.yaml")
+    snapshot = RubricLoader(root=REPO_ROOT / "rubric").load("resume", 1)
     out_dir = tmp_path / "skills" / "resume"
 
     compile_skill(snapshot, out_dir)
 
     committed = REPO_ROOT / "skills" / "resume" / "v1"
     assert committed.is_dir(), "仓库里缺少已编译的技能包 skills/resume/v1/"
-    assert _read_tree(out_dir) == _read_tree(committed), "已入库的技能包与编译器输出不一致，请重新编译并提交"
+    # 两边都按**版本目录**为根比对（否则相对路径层级不同，比的不是同一棵树）
+    assert _read_tree(out_dir / "v1") == _read_tree(committed), "已入库的技能包与编译器输出不一致，请重新编译并提交"
+
+
+async def test_service_compile_writes_skill_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """服务层编译：产物落到 ``SKILLS_DIR/<scene>/v<n>/``，返回目录、文件清单与清单体。
+
+    路径一律**相对技能包根目录** —— 不外泄宿主机绝对路径（G1）。
+    """
+    rubric_root = tmp_path / "rubric"
+    (rubric_root / "resume").mkdir(parents=True)
+    (rubric_root / "resume" / "v1.yaml").write_text(VALID_RUBRIC, encoding="utf-8")
+    skills_root = tmp_path / "skills"
+    monkeypatch.setattr(coach_settings, "RUBRIC_DIR", rubric_root)
+    monkeypatch.setattr(coach_settings, "SKILLS_DIR", skills_root)
+
+    service = RubricService(AuthSchema(user=CoreUserSchema(id=1, username="tester")), _FakeDb())
+    result = await service.compile(scene="resume", file_path="resume/v1.yaml")
+
+    assert result.skill_dir == "resume/v1"
+    assert result.files[0] == "resume/v1/SKILL.md"
+    assert "resume/v1/references/impact_quantification.md" in result.files
+    assert result.manifest.scene == "resume"
+    assert result.manifest.version == 1
+    assert (skills_root / "resume" / "v1" / "SKILL.md").is_file()
+    assert (skills_root / "resume" / "v1" / "meta.yaml").is_file()
+
+
+async def test_service_compile_rejects_path_outside_rubric_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """编译入参的文件路径必须限定在方法论根目录内（防目录穿越）。
+
+    拒绝理由必须是「路径越界」而不是「YAML 不合法」—— 根外的合法 YAML 同样要拒。
+    """
+    rubric_root = tmp_path / "rubric"
+    (rubric_root / "resume").mkdir(parents=True)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(VALID_RUBRIC, encoding="utf-8")
+    monkeypatch.setattr(coach_settings, "RUBRIC_DIR", rubric_root)
+    monkeypatch.setattr(coach_settings, "SKILLS_DIR", tmp_path / "skills")
+
+    service = RubricService(AuthSchema(user=CoreUserSchema(id=1, username="tester")), _FakeDb())
+    with pytest.raises(CustomException) as exc:
+        await service.compile(scene="resume", file_path=str(outside))
+    assert "方法论目录内" in str(exc.value)
