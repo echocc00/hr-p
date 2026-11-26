@@ -2,7 +2,7 @@
 项目: hr-p
 名称: 猎头 AI 辅导工作台 · 深化轮（辅导工作台内核）
 日期: 2026-11-26
-状态: 待定版（P4 停下等确认）
+状态: 已定版（P4 用户确认 2026-11-26）
 取代: docs/wheel-first-方案-20261125.md 的 §1 成功标准、§4.2、§4.3、§4.5 与模块清单
 ---
 
@@ -11,6 +11,19 @@
 > **本文档是深化轮的唯一事实源**。骨架轮（`wheel-first-方案-20261125.md` + `2026-11-25-骨架实施计划.md`）的既有产出**继续有效**，本文档只覆盖「辅导工作台内核深化」这一轮。
 >
 > **本轮不推翻骨架**：底座、RBAC、案件/简历/方法论/诊断/反馈闭环**一行不改**；本轮是在其上补「流程可见 + 方法论技能化 + 员工视图」。
+
+---
+
+## 0. P4 定版记录（用户确认 2026-11-26）
+
+| 项 | 确认内容 |
+|---|---|
+| ① 底座改动申请 | **批准**改 3 处前端底座文件（`router/index.ts:30`、`menu.store.ts:67`、`MenuProcessor.ts:344-353`，≤10 行）。守护：先写「员工落地路径/菜单」红测试 + 改后补「管理员侧不变」对照测试 |
+| ② 两段式诊断 | **默认单段**（一次 LLM 调用、全量注入），**两段式作为可选开关**；两段式只在「维度数超阈值」或「显式开启」时启用。阈值在 Task 5 用 spike 对比「漏检率 vs 成本」后定 |
+| ③ 方案定版 | **定版**，进 writing-plans（9 个 Task），再进 executing-plans |
+
+> ② 的含义很重要：**本轮不把成本翻倍**。两段式是**为长上下文预留的能力**，不是默认路径。
+> 这也意味着 M8 的实现顺序后移到 Task 5（与 M7 同批），且「维度数超阈值自动切换」默认**关闭**。
 
 ---
 
@@ -343,8 +356,8 @@ POST   /coach/case/{id}/call-prep          → CallPrep { round_id, goals[], mus
 | # | 文件:行 | 现状 | 要改成 | 预估 |
 |---|---|---|---|---|
 | 1 | `frontend/web/src/router/index.ts:30` | `export const HOME_PAGE_PATH = "/home";` | 改为**按角色派生**（或改为从首菜单取） | 1–3 行 |
-| 2 | `frontend/web/src/store/modules/menu.store.ts:67` | `setHomePath(HOME_PAGE_PATH \|\| getFirstMenuPath(merged));` | `HOME_PAGE_PATH` 非空 → `\|\|` **短路**，`getFirstMenuPath` 永远用不上 | 1 行（配合 #1） |
-| 3 | `frontend/web/src/router/MenuProcessor.ts:344-353` | `tryPush(mergeShellHomeMenu)` + 无条件注入 `/dashboard` | 对**员工角色**跳过壳层注入 | 3–6 行 |
+| 2 | `frontend/web/src/store/modules/menu.store.ts:64-68`（`setMenuList`） | `setHomePath(HOME_PAGE_PATH \|\| getFirstMenuPath(merged));` | `HOME_PAGE_PATH` 非空 → `\|\|` **短路**，`getFirstMenuPath` 永远用不上 | 1 行（配合 #1） |
+| 3 | `frontend/web/src/router/MenuProcessor.ts:326-356`（`mergeShellRoutesIntoMenu`） | `tryPush(mergeShellHomeMenu)` + 无条件注入 `/dashboard` | 对**员工角色**跳过壳层注入 | 3–6 行 |
 
 **为什么「零底座改动的替代路径」不成立**（逐条验证过，不是推测）：
 
@@ -369,7 +382,7 @@ POST   /coach/case/{id}/call-prep          → CallPrep { round_id, goals[], mus
 | **底座改动申请**：M9 必须改 `frontend/web/src/router/index.ts`、`router/MenuProcessor.ts`、`store/modules/menu.store.ts` 三个底座文件（骨架轮零改动清单禁止） | M9 | **需用户批准**（详见 §7.1）；改动量预估 ≤10 行、行为可回滚；不改则员工视图不成立 |
 | **事件写入点分散，漏写就断链** | M1 | 所有写入点必须有测试；M5 的时间轴用例会断言「诊断完成事件存在」 |
 | 候选审批后 rubric 草案的**正确性**无自动校验 | M13 | 草案走 M6 的编译校验（结构）→ 人工复核内容 → 才允许 publish（G9） |
-| 员工角色的判定字段未定 | M9 | **待确认**：用角色码而非 `is_superuser` 判定？需在定版前确认 |
+| 员工角色的判定字段 | M9 | ✅ **已定（2026-11-26 实测核实）**：**管理员 = `is_superuser == True` 或 持有启用中（`status == 0`）的 `ADMIN`/`SUPER_ADMIN` 角色**；其余为员工。**与已上线的发布闸门同口径**（`rubric/service.py:98-114` 的 `_assert_publish_permission` + `has_admin_role`，角色码来自 `initialize.py:147`）→ 不引入新角色码约定，且不会出现「后端说你是管理员、前端说你是员工」的矛盾。**前端信号已就位**：`/user/current/info` 的 `CurrentUserOutSchema.roles[].code/status` + `is_superuser` 已下发（`user/schema.py:240-245`、`user/service.py:229`），且 `guards.ts:145` 先取 userinfo、`:153` 才合并菜单 → 时序可用。**弃用**「按菜单权限串 `module_system:` 反推身份」（数据驱动二次推导，会与角色授权漂移） |
 | 骨架轮遗留：C-9 未覆盖真实 `publish` → 诊断的端到端链路 | M6/M13 | 本轮 M6 落地后补 |
 
 ---
