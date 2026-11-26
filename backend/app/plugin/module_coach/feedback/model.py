@@ -48,6 +48,11 @@ class CoachRubricCandidateModel(ModelMixin, UserMixin):
     - ``draft_yaml``：管理员**采纳**时产出的**方法论草案 YAML 文本**（可空）。
       草案**必须落库**：只在内存里生成会让「审批结果」与「事后取草案」漂移；
       它是**未发布**的资产 —— 生效仍需管理员显式发布（G9）。
+    - ``reject_note``：管理员**驳回**时填的**驳回理由**（可空）。
+      理由是**治理记录**（为什么不采纳这条候选）—— 不落库，「驳回必须填理由」
+      就只剩形式，方法论团队也学不到「这条建议为什么被否」。
+      与裁决 P 不冲突：裁决 P 禁的是**猎头**的用户自由文本（跨用户泄露），
+      而这里是**管理员**对全局方法论资产的判断 —— 与「谁可以发布方法论」同一信任层。
     """
 
     __tablename__: str = "coach_rubric_candidate"
@@ -60,3 +65,4 @@ class CoachRubricCandidateModel(ModelMixin, UserMixin):
     evidence_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="证据计数(被否过的不同漏洞数)")
     status: Mapped[int] = mapped_column(Integer, default=0, nullable=False, index=True, comment="状态(0待审 1已采纳 2已驳回)")
     draft_yaml: Mapped[str | None] = mapped_column(Text, default=None, nullable=True, comment="审批产出的方法论草案YAML文本(未审批过时为空)")
+    reject_note: Mapped[str | None] = mapped_column(Text, default=None, nullable=True, comment="驳回理由(管理员填写)")

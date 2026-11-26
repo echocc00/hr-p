@@ -332,7 +332,9 @@ class FeedbackService:
         两种动作：
         - ``accept``（采纳）：在**当前生效**的方法论快照上产出一份**草案 YAML**，
           落 ``coach_rubric_candidate.draft_yaml``，候选状态置 1（已采纳）；
-        - ``reject``（驳回）：**必须**填理由，候选状态置 2（已驳回），**不产出草案**。
+        - ``reject``（驳回）：**必须**填理由，理由逐字落
+          ``coach_rubric_candidate.reject_note``（治理记录），
+          候选状态置 2（已驳回），**不产出草案**。
 
         **审批不是发布（G9）**：本方法**不写方法论版本表**、不动生效版本 ——
         草案只是「人写方法论」的一个起点，管理员定稿后仍需显式
@@ -345,9 +347,9 @@ class FeedbackService:
         参数:
         - candidate_id (int): 候选 ID。
         - action (str): 审批动作（``accept`` / ``reject``）。
-        - note (str | None): 审批备注；``reject`` 时**必填**。
-          ``accept`` 时可选，且**不落库** —— 候选表不套 data_scope，
-          只承载**系统派生**内容（裁决 P），管理员的备注不塞进这张全局可见的表。
+        - note (str | None): 审批备注；``reject`` 时**必填**，且**逐字落库**
+          （``reject_note`` 列 —— 理由是治理记录，不落库就只剩形式）。
+          ``accept`` 时可选且**不落库**：那是「草案」的路子，与「驳回理由」无关。
 
         返回:
         - ApprovalResult: 草案文本 + 下一个版本号 + 候选状态。
@@ -372,6 +374,9 @@ class FeedbackService:
         if action == APPROVAL_ACTION_REJECT:
             if not (note or "").strip():
                 raise CustomException(msg="驳回候选必须填写理由")
+            # 理由必须**落库**：填了就没了 =「驳回必须填理由」只剩形式，
+            # 方法论团队也学不到「这条建议为什么被否」（逐字存，不做裁剪）
+            candidate.reject_note = note
             candidate.status = CANDIDATE_STATUS_REJECTED
             candidate.updated_id = self.auth.user.id if self.auth.user else None
             await self.db.flush()
