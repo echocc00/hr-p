@@ -1,6 +1,6 @@
 """候选审批与发布草案的集成测试（Task 7：把方法论回路闭上）。
 
-守护九条：
+守护十条：
 
 1. **审批只产草案、不发布**（G9）：approve 返回草案 YAML，但生效方法论版本**不变**
    （版本号、内容指纹、版本行数三者都不动）；
@@ -14,7 +14,9 @@
 6. **驳回必须填理由**：不填理由的驳回被拒（400），且候选**保持待审**；
 7. **驳回不产草案**：驳回后 status → 2（已驳回），草案为空、读草案接口明确提示；
 8. **候选离开待审池**：采纳后 status → 1；重复审批被拒；
-9. **动作与候选合法性**：未知动作 / 不存在的候选 / 维度已不在方法论里 → 4xx。
+9. **动作与候选合法性**：未知动作 / 不存在的候选 / 维度已不在方法论里 → 4xx；
+10. **驳回理由落库**：理由**逐字**存下（填了就没了 = 这条要求只剩形式）；
+    驳回未成立不落任何理由；采纳不写理由。
 
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
@@ -221,6 +223,30 @@ async def _candidate_row(candidate_id: int) -> tuple[int, str | None]:
         ).first()
         assert row is not None, f"候选不存在：{candidate_id}"
         return int(row[0]), (None if row[1] is None else str(row[1]))
+
+
+async def _candidate_reject_note(candidate_id: int) -> str | None:
+    """读候选的**驳回理由**（未驳回过时为 None）。
+
+    单独一个读取口（不并进 ``_candidate_row``）：驳回理由是**后加**的载体，
+    独立读取让「这一列还不存在」的失败只砸在**关心它的那条用例**上，
+    不会把其它用例一起拖下水。
+
+    参数:
+    - candidate_id (int): 候选 ID。
+
+    返回:
+    - str | None: 驳回理由原文；未落库时为 None。
+    """
+    async with _db() as db:
+        row = (
+            await db.execute(
+                text("select reject_note from coach_rubric_candidate where id = :cid"),
+                {"cid": candidate_id},
+            )
+        ).first()
+        assert row is not None, f"候选不存在：{candidate_id}"
+        return None if row[0] is None else str(row[0])
 
 
 async def _published_versions(scene: str) -> list[int]:
@@ -470,6 +496,34 @@ def test_approved_candidate_leaves_pending_pool(test_client, auth_headers, make_
     assert not [item for item in items if item["id"] == candidate_id and item["status"] == CANDIDATE_STATUS_PENDING], (
         "已采纳的候选不得留在待审池里"
     )
+
+
+def test_reject_reason_is_persisted(test_client, auth_headers, make_candidate) -> None:
+    """驳回理由必须**落库**：填了就没了 = 「驳回必须填理由」这条要求只剩形式。
+
+    理由是**治理记录**（管理员写的「为什么不采纳这条候选」）——
+    不落库的话，方法论团队永远学不到「这条建议为什么被否」。
+    """
+    _ensure_rubric_published(test_client, auth_headers)
+
+    # ① 驳回填了理由 → 理由逐字落库
+    candidate_id = make_candidate()
+    note = "该维度的判断标准仍适用：本批反馈集中在个别简历，不足以修订方法论"
+    resp = _approve(test_client, auth_headers, candidate_id, {"action": "reject", "note": note})
+    assert resp.status_code == 200, resp.text
+    assert asyncio_run(_candidate_reject_note(candidate_id)) == note, "驳回理由必须逐字落库"
+
+    # ② 驳回不填理由 → 4xx，且**不落任何理由**
+    other_id = make_candidate()
+    resp = _approve(test_client, auth_headers, other_id, {"action": "reject"})
+    assert resp.status_code == 400, resp.text
+    assert asyncio_run(_candidate_reject_note(other_id)) is None, "驳回未成立时不得落库任何理由"
+
+    # ③ 采纳 → 驳回理由列保持 NULL（那是「驳回理由」，与草案无关）
+    accepted_id = make_candidate()
+    resp = _approve(test_client, auth_headers, accepted_id, {"action": "accept"})
+    assert resp.status_code == 200, resp.text
+    assert asyncio_run(_candidate_reject_note(accepted_id)) is None, "采纳不得写驳回理由"
 
 
 def test_candidate_cannot_be_approved_twice(test_client, auth_headers, make_candidate) -> None:
