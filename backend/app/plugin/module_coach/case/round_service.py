@@ -108,7 +108,12 @@ class CaseRoundService:
         异常:
         - CustomException: 案件不存在或无权查看时抛出（4xx）。
         """
-        await ensure_case_visible(case_id=case_id, auth=self.auth, db=self.db)
+        await ensure_case_visible(
+            case_id=case_id,
+            auth=self.auth,
+            db=self.db,
+            action="无法在该案件下创建沟通轮次",
+        )
         round_no = await self._next_round_no(case_id=case_id)
         obj = await CoachCaseRoundCRUD(self.auth, self.db).create(data=CaseRoundInsertSchema(case_id=case_id, round_no=round_no, goal=goal))
         return obj
@@ -189,7 +194,12 @@ class CaseRoundService:
         异常:
         - CustomException: 案件不存在或无权查看时抛出（4xx）。
         """
-        await ensure_case_visible(case_id=case_id, auth=self.auth, db=self.db)
+        await ensure_case_visible(
+            case_id=case_id,
+            auth=self.auth,
+            db=self.db,
+            action="无法查看该案件的沟通轮次",
+        )
         objs = await (await self.scoped_crud()).get_list(
             search={"case_id": case_id},
             order_by=[{"round_no": "asc"}, {"id": "asc"}],

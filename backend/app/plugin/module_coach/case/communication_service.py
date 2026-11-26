@@ -101,8 +101,18 @@ class CommunicationService:
         """录入一条沟通记录，并写一条 ``communication.created`` 事件。
 
         **写前两道闸门**：
-        ① 案件可见（不许往别人的案子里塞东西）；
+        ① 案件可见（不许往别人的案子里塞东西）—— **本服务自己的闸门**，
+           错误信息指名「无法录入沟通记录」，用例据此断言「拦下它的是哪一道闸门」；
         ② 轮次可见**且**属于该案件（轮次与案件不匹配 = 数据串味，直接拒）。
+
+        **顺序**：先校验、后写行 —— 闸门在任何 INSERT **之前**触发，
+        越权请求**不会留下任何行**（用例按事务内计数断言这一点）。
+        事件写入在行之后：事件语义是「沟通已录入」，必须晚于那一行存在。
+
+        **两道闸门不是重复实现**：本服务这道守「写沟通行」，事件服务那道守「写事件」
+        （Task 1 的契约：直接调 ``CaseEventService.record`` 也必须被拦）。本路径上
+        本服务这道**先**触发 → 该路径的**唯一拦截点**可被用例指名（靠错误信息里的
+        业务动作名区分；事件服务那道抛的是通用文案）。
 
         参数:
         - case_id (int): 所属案件 ID。
@@ -120,7 +130,12 @@ class CommunicationService:
         异常:
         - CustomException: 案件不存在或无权查看、轮次不存在或与案件不匹配时抛出（4xx）。
         """
-        await ensure_case_visible(case_id=case_id, auth=self.auth, db=self.db)
+        await ensure_case_visible(
+            case_id=case_id,
+            auth=self.auth,
+            db=self.db,
+            action="无法录入沟通记录",
+        )
         if round_id is not None:
             await self._ensure_round_in_case(round_id=round_id, case_id=case_id)
 
@@ -177,7 +192,12 @@ class CommunicationService:
         异常:
         - CustomException: 案件不存在或无权查看时抛出（4xx）。
         """
-        await ensure_case_visible(case_id=case_id, auth=self.auth, db=self.db)
+        await ensure_case_visible(
+            case_id=case_id,
+            auth=self.auth,
+            db=self.db,
+            action="无法查看该案件的沟通记录",
+        )
         objs = await (await self.scoped_crud()).get_list(
             search={"case_id": case_id},
             order_by=[{"id": "asc"}],

@@ -24,6 +24,20 @@
   没有 ``created_id`` → 底座 ``_filter_by_data_scope`` 判定「不受限」→
   案件可见性条件整条失效 → 顾问 A 能读到顾问 B 的沟通记录（F1）。
 
+修复轮 1 再加四条守护（补的是「改坏实现不会红」的缺口）：
+
+- **轮次侧的跨顾问隔离**（``test_round_is_visible_only_within_own_case``）：
+  读写都覆盖 —— A 读不到 B 的轮次、改不动 B 的轮次、也不能在 B 的案件下建轮次。
+- **沟通服务自己的闸门是唯一拦截点**
+  （``test_communication_write_gate_is_the_service_own_gate``）：
+  服务层直调（不走 HTTP）→ 抛的是**沟通服务自己**那道闸门（消息指名业务动作），
+  且越权请求**不留下任何行**（先校验、后写）。
+- **并发取号**（``test_concurrent_round_creation_allocates_distinct_round_numbers``）：
+  多个**独立进程**同时给同一个案件建轮次 → 全部成功且 ``round_no`` 互不重复、连续
+  （``SELECT ... FOR UPDATE`` 是承重的，去掉它会撞唯一键 → HTTP 500）。
+- **(case_id, round_no) 唯一约束**（``test_round_unique_constraint_blocks_duplicate_round_no``）：
+  模型里有、真实库里也在、绕过服务层插重复行必须被数据库拒绝。
+
 两条实现约定在本文件里被钉死：
 
 - **路由注册必须响亮**：底座动态路由发现只扫文件名恰为 ``controller.py`` 的文件；
@@ -38,12 +52,17 @@
 from __future__ import annotations
 
 import asyncio
+import multiprocessing
 import os
+import queue as queue_module
+import time
 import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import UniqueConstraint, delete, func, select
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -57,7 +76,8 @@ from app.plugin.module_coach.case.communication_service import CoachCommunicatio
 from app.plugin.module_coach.case.event_service import CaseEventService
 from app.plugin.module_coach.case.model import CoachCaseModel
 from app.plugin.module_coach.case.round_model import CoachCaseRoundModel
-from app.plugin.module_coach.case.round_service import CaseRoundService
+from app.plugin.module_coach.case.round_service import CaseRoundService, CoachCaseRoundCRUD
+from app.scripts.initialize import InitializeData  # noqa: F401 —— 导入全部系统模型（子进程里 ORM 的 mapper 配置需要它们）
 from app.utils.password_util import PwdUtil
 
 pytestmark = pytest.mark.skipif(
@@ -253,6 +273,42 @@ def _repo_files_containing(marker: str) -> list[str]:
             if marker in content:
                 hits.append(str(path.relative_to(_REPO_ROOT)))
     return hits
+
+
+def _concurrent_round_creator(case_id: int, admin_id: int, barrier, result_queue) -> None:
+    """子进程：用自己的连接在同一案件下建一轮沟通。
+
+    **必须是独立进程（= 独立连接 + 独立事务）**：同一事件循环里的
+    ``asyncio.gather`` 会被 asyncpg 的调度掩盖 —— 取号与写入被串起来，
+    复现不出「算出同一个 round_no」的竞态，也就守不住 ``SELECT ... FOR UPDATE``。
+
+    参数:
+    - case_id (int): 目标案件 ID。
+    - admin_id (int): 超管用户 ID（超管不受 data_scope 限制，看得见该案件）。
+    - barrier: 进程屏障 —— 所有子进程在这里对齐后再同时开打。
+    - result_queue: 结果队列；写入 ``("ok", round_no)`` 或 ``("error", 描述)``。
+    """
+
+    async def _main() -> None:
+        """建连接 → 过屏障 → 建轮次 → 提交 → 回传结果。"""
+        engine = create_async_engine(settings.ASYNC_DB_URI, poolclass=NullPool)
+        try:
+            async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+                auth = AuthSchema(user=CoreUserSchema(id=admin_id, username="admin", name="管理员", dept_id=1, is_superuser=True))
+                # 预热：把建连耗时挪到屏障之前，避免连接快慢造成错峰
+                await db.execute(select(1))
+                barrier.wait(timeout=60)
+                try:
+                    round_row = await CaseRoundService(auth, db).create(case_id=case_id, goal="并发取号")
+                    await db.commit()
+                    result_queue.put(("ok", int(round_row.round_no)))
+                except Exception as exc:  # noqa: BLE001 —— 任何失败都要回传给父进程断言
+                    await db.rollback()
+                    result_queue.put(("error", f"{type(exc).__name__}: {exc}"))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_main())
 
 
 # ============================================================
@@ -617,3 +673,330 @@ def test_downstream_models_carry_created_id(test_client) -> None:
     assert communication_columns["kind"].default.arg == 0, "沟通记录 kind 默认值应为 0（人工录入）"
     for column in ("goal", "discussed", "concerns", "outcome", "next_action"):
         assert column in communication_columns, f"沟通记录表缺少 {column} 列"
+
+
+# ============================================================
+# 修复轮 1 · 守护（补「改坏实现不会红」的缺口）
+# ============================================================
+
+
+def test_round_is_visible_only_within_own_case(test_client) -> None:
+    """顾问 A 看不见顾问 B 案件的轮次，也改不动 —— 轮次侧的跨顾问守护。
+
+    与沟通表的 ``test_communication_is_visible_only_within_own_case`` **对称**：
+    沟通表有跨顾问守护，轮次表此前**一条都没有** → 改坏轮次的可见性条件
+    （``CaseRoundService.scoped_crud`` 不再注入案件维度条件）不会让任何用例变红，
+    而顾问 A 就能**改**顾问 B 的轮次（跨顾问越权写）。
+
+    读写都覆盖：
+    ① **读**：A 拿到的轮次里**不含** B 的轮次（服务层枚举 / 数据层列表 / 按 id /
+       未注入条件的兜底，四条路径）；
+    ② **改状态**：A 改 B 的轮次 → 抛错，且 B 的状态与小结**一字未动**；
+    ③ **建轮次**：A 在 B 的案件下建轮次 → 抛错，且**不留下任何行**。
+
+    参数:
+    - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
+    """
+    tag = uuid.uuid4().hex[:8]
+
+    async def _scenario(db: AsyncSession) -> None:
+        """构造两个顾问与一个属于 B 的案件（含一轮沟通），断言 A 看不见也改不动。
+
+        参数:
+        - db (AsyncSession): 数据库会话。
+        """
+        role = (await db.execute(select(RoleModel).where(RoleModel.code == "USER"))).scalar_one()
+        assert role.data_scope == 1, "测试前提：USER 角色应为「仅本人」数据范围"
+
+        users = []
+        for idx in range(2):
+            user = UserModel(
+                username=f"it_roundscope_{tag}_{idx}",
+                password=PwdUtil.hash_password("roundscope123456"),
+                name=f"轮次隔离顾问{idx}",
+                is_superuser=False,
+            )
+            db.add(user)
+            await db.flush()
+            db.add(UserRolesModel(user_id=user.id, role_id=role.id))
+            await db.flush()
+            users.append(user)
+
+        admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+        admin_auth = AuthSchema(user=CoreUserSchema(id=admin_id, username="admin", name="管理员", dept_id=1, is_superuser=True))
+        case_b = CoachCaseModel(name=f"轮次-scope-B-{tag}", stage=0, created_id=admin_id, owner_id=users[1].id)
+        db.add(case_b)
+        await db.flush()
+        round_row = await CaseRoundService(admin_auth, db).create(case_id=case_b.id, goal="B 案件的第一轮")
+        await db.commit()
+        case_id = case_b.id
+
+        try:
+            consultant_a = _consultant_auth(users[0])
+            service = CaseRoundService(consultant_a, db)
+
+            # ① 读：服务层直接拒绝枚举别人的案件
+            with pytest.raises(CustomException):
+                await service.list_by_case(case_id=case_id)
+
+            # ① 读：数据层（注入可见性条件）—— 列表里不含 B 的轮次
+            scoped = await service.scoped_crud()
+            listed = await scoped.get_list(search={"case_id": case_id})
+            assert listed == [], f"可见性条件失效：顾问 A 读到了别人的轮次 {[r.id for r in listed]}"
+            assert await scoped.get(id=round_row.id) is None, "可见性条件失效：顾问 A 按 id 读到了别人的轮次"
+
+            # ① 读：数据层（**未注入**条件 → 走兜底）—— 兜底必须是案件维度
+            fallback = CoachCaseRoundCRUD(consultant_a, db)
+            assert await fallback.get_list(search={"case_id": case_id}) == [], "兜底口径用错了维度：顾问 A 读到了别人的轮次"
+
+            # ② 改状态：必须被拒，且 B 的状态与小结一字未动
+            with pytest.raises(CustomException):
+                await service.update_status(round_id=round_row.id, status=2, summary="越权改写")
+            current = await CoachCaseRoundCRUD(admin_auth, db).get(id=round_row.id)
+            assert current is not None, "轮次不应凭空消失"
+            assert current.status == 0, f"顾问 A 改动了别人的轮次状态（当前 {current.status}）"
+            assert not current.summary, "顾问 A 改动了别人的轮次小结"
+
+            # ③ 建轮次：必须在别人的案件下被拒，且不留下任何行
+            with pytest.raises(CustomException):
+                await CaseRoundService(consultant_a, db).create(case_id=case_id, goal="越权建轮次")
+            rounds_count = (await db.execute(select(func.count()).select_from(CoachCaseRoundModel).where(CoachCaseRoundModel.case_id == case_id))).scalar_one()
+            assert rounds_count == 1, f"越权建轮次留下了数据行（共 {rounds_count} 行，应只有 B 自己那一轮）"
+        finally:
+            await db.execute(delete(CoachCaseRoundModel).where(CoachCaseRoundModel.case_id == case_id))
+            await db.execute(delete(CoachCaseModel).where(CoachCaseModel.id == case_id))
+            await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id.in_([u.id for u in users])))
+            await db.execute(delete(UserModel).where(UserModel.id.in_([u.id for u in users])))
+            await db.commit()
+
+    _with_db(_scenario)
+
+
+def test_communication_write_gate_is_the_service_own_gate(test_client) -> None:
+    """沟通服务**自己**的可见性闸门就是唯一拦截点（服务层直调，不走 HTTP）。
+
+    这条路径上本来有两道闸门：沟通服务写行前那道 + 写事件时事件服务那道。
+    两道抛的都是「案件不存在或无权查看」，用例**分不清是哪一道拦的** →
+    删掉沟通服务那道，用例照样全绿（异常被事件层代抛）。
+
+    本用例把拦截点**指名**：
+    ① 抛出的消息必须**指名业务动作**（「无法录入沟通记录」）—— 事件服务那道抛的是
+       **通用**文案，两者可区分 → 用例能断言「拦下它的是沟通服务自己的闸门」；
+    ② 顺序必须是**先校验、后写**：越权请求**不留下任何行**（按事务内计数断言）。
+
+    参数:
+    - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
+    """
+    tag = uuid.uuid4().hex[:8]
+
+    async def _scenario(db: AsyncSession) -> None:
+        """构造顾问 A 与顾问 B，A 直调沟通服务往 B 的案件写入 → 必须被**自己**的闸门拦下。
+
+        参数:
+        - db (AsyncSession): 数据库会话。
+        """
+        role = (await db.execute(select(RoleModel).where(RoleModel.code == "USER"))).scalar_one()
+        assert role.data_scope == 1, "测试前提：USER 角色应为「仅本人」数据范围"
+
+        users = []
+        for idx in range(2):
+            user = UserModel(
+                username=f"it_commgate_{tag}_{idx}",
+                password=PwdUtil.hash_password("commgate123456"),
+                name=f"闸门顾问{idx}",
+                is_superuser=False,
+            )
+            db.add(user)
+            await db.flush()
+            db.add(UserRolesModel(user_id=user.id, role_id=role.id))
+            await db.flush()
+            users.append(user)
+
+        admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+        case_b = CoachCaseModel(name=f"闸门-scope-B-{tag}", stage=0, created_id=admin_id, owner_id=users[1].id)
+        db.add(case_b)
+        await db.flush()
+        await db.commit()
+        case_id = case_b.id
+        user_ids = [u.id for u in users]
+
+        try:
+            consultant_a = _consultant_auth(users[0])
+            with pytest.raises(CustomException) as exc_info:
+                await CommunicationService(consultant_a, db).create(
+                    case_id=case_id,
+                    round_id=None,
+                    kind=0,
+                    goal="越权录入",
+                    discussed="越权录入",
+                    concerns=None,
+                    outcome=None,
+                    next_action=None,
+                )
+            msg = str(exc_info.value)
+
+            # ① 拦截点必须可指名：抛的是**沟通服务自己**那道闸门（消息指名业务动作），
+            #    而不是事件服务那道通用闸门（消息 = 「案件不存在或无权查看」）
+            assert "无法录入沟通记录" in msg, f"拦下的不是沟通服务自己的闸门（消息：{msg}）"
+            assert msg != "案件不存在或无权查看", f"抛的是事件层的通用闸门，不是沟通服务自己的闸门（消息：{msg}）"
+
+            # ② 先校验、后写：越权请求不留下任何行（同一事务内计数）
+            leaked = (await db.execute(select(func.count()).select_from(CoachCommunicationModel).where(CoachCommunicationModel.case_id == case_id))).scalar_one()
+            assert leaked == 0, f"越权沟通请求留下了数据行（共 {leaked} 行）"
+        finally:
+            # 丢弃可能已写入的脏行，再清理现场
+            await db.rollback()
+            await db.execute(delete(CoachCommunicationModel).where(CoachCommunicationModel.case_id == case_id))
+            await db.execute(delete(CoachCaseModel).where(CoachCaseModel.id == case_id))
+            await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id.in_(user_ids)))
+            await db.execute(delete(UserModel).where(UserModel.id.in_(user_ids)))
+            await db.commit()
+
+    _with_db(_scenario)
+
+
+def test_concurrent_round_creation_allocates_distinct_round_numbers(test_client) -> None:
+    """真并发建轮次：多个**独立进程**同时给同一个案件建轮次 → 全部成功且 round_no 互不重复。
+
+    ``round_no`` 由「该案件已有最大序号 + 1」得出，两个并发请求可能算出同一个值
+    → 靠 ``SELECT ... FOR UPDATE`` 锁案件行把取号与写入串行化；
+    ``(case_id, round_no)`` 唯一约束是最后一道防线。去掉锁 → 并发请求撞唯一键
+    → ``IntegrityError`` → 对用户就是 **HTTP 500**。
+
+    **这条守护只能在真实 PostgreSQL 上验**（故本文件整体受 PG 门控）：
+    SQLite 会**静默丢弃** ``FOR UPDATE``（没有行锁），且同一事件循环里的
+    ``asyncio.gather`` 会被 asyncpg 的调度掩盖 → 复现不出丢号。
+    故这里用**独立进程**（独立连接 + 独立事务）真并发。
+
+    参数:
+    - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
+    """
+    workers = 5
+    tag = uuid.uuid4().hex[:8]
+    ctx = multiprocessing.get_context("spawn")
+
+    async def _prepare(db: AsyncSession) -> tuple[int, int]:
+        """建一个超管可见的案件，返回 (case_id, admin_id)。
+
+        参数:
+        - db (AsyncSession): 数据库会话。
+
+        返回:
+        - tuple[int, int]: 案件 ID 与超管用户 ID。
+        """
+        admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+        case_row = CoachCaseModel(name=f"并发取号-{tag}", stage=0, created_id=admin_id, owner_id=admin_id)
+        db.add(case_row)
+        await db.flush()
+        await db.commit()
+        return case_row.id, admin_id
+
+    case_id, admin_id = _with_db(_prepare)
+
+    barrier = ctx.Barrier(workers)
+    result_queue = ctx.Queue()
+    procs = [ctx.Process(target=_concurrent_round_creator, args=(case_id, admin_id, barrier, result_queue), daemon=True) for _ in range(workers)]
+    results: list[tuple[str, object]] = []
+    try:
+        for proc in procs:
+            proc.start()
+        deadline = time.monotonic() + 120
+        while len(results) < workers and time.monotonic() < deadline:
+            try:
+                results.append(result_queue.get(timeout=1))
+            except queue_module.Empty:
+                if all(not proc.is_alive() for proc in procs):
+                    break
+    finally:
+        for proc in procs:
+            proc.join(timeout=30)
+            if proc.is_alive():
+                proc.terminate()
+                proc.join(timeout=10)
+        result_queue.close()
+        result_queue.join_thread()
+
+    try:
+        assert len(results) == workers, f"并发进程没有全部回传结果：{results}"
+        errors = [detail for status, detail in results if status == "error"]
+        assert not errors, f"并发建轮次失败（去掉 FOR UPDATE 就会撞唯一键 → HTTP 500）：{errors}"
+        numbers = sorted(int(detail) for status, detail in results if status == "ok")
+        assert numbers == list(range(1, workers + 1)), f"round_no 必须互不重复且连续，实际 {numbers}"
+    finally:
+
+        async def _cleanup(db: AsyncSession) -> None:
+            """清掉并发用例留下的轮次与案件。
+
+            参数:
+            - db (AsyncSession): 数据库会话。
+            """
+            await db.execute(delete(CoachCaseRoundModel).where(CoachCaseRoundModel.case_id == case_id))
+            await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name == f"并发取号-{tag}"))
+            await db.commit()
+
+        _with_db(_cleanup)
+
+
+def test_round_unique_constraint_blocks_duplicate_round_no(test_client) -> None:
+    """(case_id, round_no) 唯一约束：模型里有、真实库里也在、重复行必须被数据库拒绝。
+
+    这是并发取号的**最后一道防线**：``round_no`` 由「已有最大序号 + 1」得出，
+    没有唯一约束的话，两个并发请求会写出两行同号轮次，谁也发现不了。
+    需求书要求唯一约束**真的落到数据库**，故三层都断言：
+    ① 模型 metadata 里有这条**组合**唯一约束；
+    ② 真实库里（inspector 反射，不看模型）也有；
+    ③ 绕过服务层直接插重复行 → 必须抛 ``IntegrityError``。
+
+    参数:
+    - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
+    """
+    model_uniques = {tuple(sorted(column.name for column in constraint.columns)) for constraint in CoachCaseRoundModel.__table__.constraints if isinstance(constraint, UniqueConstraint)}
+    assert ("case_id", "round_no") in model_uniques, f"模型缺少 (case_id, round_no) 组合唯一约束，现有的：{sorted(model_uniques)}"
+
+    tag = uuid.uuid4().hex[:8]
+
+    async def _scenario(db: AsyncSession) -> None:
+        """反射真实库的唯一约束，并直接插一行重复的 (case_id, round_no)。
+
+        参数:
+        - db (AsyncSession): 数据库会话。
+        """
+
+        # ② 真实库里的唯一约束（inspector 反射，不看模型）
+        def _reflect(sync_conn):
+            """反射真实库的表约束。
+
+            参数:
+            - sync_conn: 同步连接。
+
+            返回:
+            - list[dict]: 唯一约束清单。
+            """
+            return sa_inspect(sync_conn).get_unique_constraints(CoachCaseRoundModel.__tablename__)
+
+        conn = await db.connection()
+        db_uniques = await conn.run_sync(_reflect)
+        db_column_sets = {tuple(sorted(item["column_names"])) for item in db_uniques}
+        assert ("case_id", "round_no") in db_column_sets, f"数据库里缺少 (case_id, round_no) 唯一约束，现有的：{sorted(db_column_sets)}"
+
+        admin_id = (await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one()
+        case_row = CoachCaseModel(name=f"唯一约束-{tag}", stage=0, created_id=admin_id, owner_id=admin_id)
+        db.add(case_row)
+        await db.flush()
+        case_id = case_row.id
+
+        try:
+            db.add(CoachCaseRoundModel(case_id=case_id, round_no=1, status=0, goal="第 1 轮", created_id=admin_id))
+            await db.flush()
+
+            # ③ 行为断言：绕过服务层直接插重复行 → 数据库必须拒绝
+            db.add(CoachCaseRoundModel(case_id=case_id, round_no=1, status=0, goal="重复的第 1 轮", created_id=admin_id))
+            with pytest.raises(IntegrityError):
+                await db.flush()
+        finally:
+            await db.rollback()
+            await db.execute(delete(CoachCaseRoundModel).where(CoachCaseRoundModel.case_id == case_id))
+            await db.execute(delete(CoachCaseModel).where(CoachCaseModel.id == case_id))
+            await db.commit()
+
+    _with_db(_scenario)

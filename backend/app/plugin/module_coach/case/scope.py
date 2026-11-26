@@ -51,16 +51,28 @@ async def build_case_scope_condition(
     return or_(base_condition, model.owner_id == user_id)
 
 
-async def ensure_case_visible(case_id: int, auth: AuthSchema, db: AsyncSession) -> None:
+async def ensure_case_visible(
+    case_id: int,
+    auth: AuthSchema,
+    db: AsyncSession,
+    *,
+    action: str | None = None,
+) -> None:
     """校验案件存在且在当前用户可见范围内。
 
     **写操作的前置闸门**：不允许给「看不见的案件」写任何下游数据 ——
     那等于往别人的案子里塞东西（轮次 / 沟通记录 / 事件都走这道闸门）。
 
+    **``action`` 是给闸门「指名」的**：同一道闸门被多个服务复用时，
+    错误信息要能指出**是哪条业务动作**被拦下的（否则用例分不清是哪道闸门拦的，
+    真出问题时定位不了）。例如沟通服务传 ``action="无法录入沟通记录"`` →
+    消息为「案件不存在或无权查看，无法录入沟通记录」；不传则沿用通用文案。
+
     参数:
     - case_id (int): 案件 ID。
     - auth (AuthSchema): 认证上下文。
     - db (AsyncSession): 数据库会话。
+    - action (str | None): 业务动作描述（用于指名被拦下的动作）。
 
     异常:
     - CustomException: 案件不存在或无权查看时抛出（4xx）。
@@ -68,4 +80,7 @@ async def ensure_case_visible(case_id: int, auth: AuthSchema, db: AsyncSession) 
     condition = await build_case_scope_condition(CoachCaseModel, auth, db)
     case_row = await CoachCaseCRUD(auth, db, scope_condition=condition).get(id=case_id)
     if not case_row:
-        raise CustomException(msg="案件不存在或无权查看")
+        msg = "案件不存在或无权查看"
+        if action:
+            msg = f"{msg}，{action}"
+        raise CustomException(msg=msg)
