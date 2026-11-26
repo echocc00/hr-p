@@ -123,6 +123,22 @@ const CaseAPI = {
       data: body,
     });
   },
+
+  /**
+   * 生成沟通提纲（沟通前准备）
+   *
+   * 契约来源：backend/app/plugin/module_coach/callprep/controller.py
+   * 权限串：module_coach:case:create（与「建轮次」「录沟通」同一档）
+   *
+   * `round_id` 留空 → 后端自动开一轮；提纲正文只入库、只经接口读出。
+   */
+  generateCallPrep(body: CallPrepGenerateForm) {
+    return request<ApiResponse<CallPrep>>({
+      url: `${API_PATH}/call-prep`,
+      method: "post",
+      data: body,
+    });
+  },
 };
 
 export default CaseAPI;
@@ -259,4 +275,34 @@ export interface CaseCommunicationCreateForm {
   concerns?: string;
   outcome?: string;
   next_action?: string;
+}
+
+/**
+ * 沟通提纲（沟通前准备的产出）
+ *
+ * 五段都是**自由文本**：本次目标 / 必问清单 / 建议话术 / 风险预警 / 收尾确认项。
+ * 后端按行存、按行读出 —— 前端**不解析**内容，只原样展示（不加工、不补写）。
+ */
+export interface CallPrep extends BaseType {
+  case_id?: number;
+  /** 提纲归属的轮次 ID */
+  round_id?: number;
+  /** 装配本次提纲所用的方法论版本号 */
+  rubric_version?: number;
+  /** 本次目标 */
+  goals?: string;
+  /** 必问清单 */
+  must_ask?: string;
+  /** 建议话术 */
+  talking_points?: string;
+  /** 风险预警 */
+  risks?: string;
+  /** 收尾确认项 */
+  closings?: string;
+}
+
+/** 生成沟通提纲表单（round_id 留空则由后端自动开一轮） */
+export interface CallPrepGenerateForm {
+  case_id: number;
+  round_id?: number | null;
 }
