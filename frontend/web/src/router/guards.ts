@@ -90,6 +90,12 @@ export function setupBeforeEachGuard(router: Router): void {
     if (to.path === "/") {
       return { path: HOME_PAGE_PATH, replace: true };
     }
+
+    // 员工首次落地：/home 是静态注册的演示仪表盘 → 改判到角色落地路径（管理员的 homePath 仍是 /home，逐字不变）
+    const roleHome = useMenuStore().getHomePath();
+    if (roleHome && roleHome !== to.path && to.path === HOME_PAGE_PATH) {
+      return { path: roleHome, replace: true };
+    }
   });
 }
 
