@@ -1,0 +1,185 @@
+"""沟通记录的服务层 —— 一轮沟通的内容。
+
+**职责**：
+
+- ``create``：录入一条沟通记录，并写一条 ``communication.created`` 事件；
+- ``list_by_case``：列出案件的沟通记录。
+
+**数据权限（G8）**：沟通记录是**案件的下游数据**，可见性随案件走 ——
+每一条查询都经 ``scoped_crud()`` 拿到带**案件维度**条件的 CRUD，
+写操作前先过 ``ensure_case_visible`` 这道闸门。
+
+**事件载荷**：只写 ``{"round_id": ...}`` —— 沟通原文**绝不进事件**。
+这条约束由 ``case/event_service.py`` 的**载荷键白名单**强制（不是口头约定）：
+``communication.created`` 只允许 ``round_id`` 一个键，多带一个键就报错。
+
+**G10**：沟通原文只入库、只经接口读出，**不落到任何仓库文件**。
+"""
+
+from __future__ import annotations
+
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.core.base_schema import AuthSchema
+from app.core.exceptions import CustomException
+
+from ..diagnosis.scope import build_case_scoped_condition
+from .communication_model import CoachCommunicationModel
+from .communication_schema import CommunicationCreateSchema
+from .event_service import EVENT_COMMUNICATION_CREATED, CaseEventService
+from .round_service import CoachCaseRoundCRUD
+from .scope import ensure_case_visible
+from .scoped_crud import CaseDownstreamCRUD
+
+
+class CoachCommunicationCRUD(CaseDownstreamCRUD[CoachCommunicationModel, CommunicationCreateSchema, dict]):
+    """沟通记录数据层 —— 可见性随案件走（兜底口径见 ``case/scoped_crud.py``）。"""
+
+    def __init__(
+        self,
+        auth: AuthSchema,
+        db: AsyncSession,
+        scope_condition: ColumnElement | None = None,
+    ) -> None:
+        """初始化沟通记录数据层。
+
+        参数:
+        - auth (AuthSchema): 认证信息模型。
+        - db (AsyncSession): 数据库会话。
+        - scope_condition (ColumnElement | None): 可见性条件；None 时退回案件维度条件。
+        """
+        super().__init__(
+            model=CoachCommunicationModel,
+            auth=auth,
+            db=db,
+            scope_condition=scope_condition,
+        )
+
+
+class CommunicationService:
+    """沟通记录服务层 —— 对外唯一入口。"""
+
+    def __init__(self, auth: AuthSchema, db: AsyncSession) -> None:
+        """初始化服务层。
+
+        参数:
+        - auth (AuthSchema): 认证信息模型。
+        - db (AsyncSession): 数据库会话（事务边界在 HTTP 层，CRUD 只 flush 不 commit）。
+        """
+        self.auth = auth
+        self.db = db
+
+    # ============================================================
+    # 可见性入口（G8）
+    # ============================================================
+
+    async def scoped_crud(self) -> CoachCommunicationCRUD:
+        """构造带可见性条件的沟通 CRUD（案件维度）。
+
+        返回:
+        - CoachCommunicationCRUD: 已带可见性条件的沟通 CRUD。
+        """
+        condition = await build_case_scoped_condition(CoachCommunicationModel, self.auth, self.db)
+        return CoachCommunicationCRUD(self.auth, self.db, scope_condition=condition)
+
+    # ============================================================
+    # 写
+    # ============================================================
+
+    async def create(
+        self,
+        case_id: int,
+        round_id: int | None = None,
+        kind: int = 0,
+        goal: str | None = None,
+        discussed: str | None = None,
+        concerns: str | None = None,
+        outcome: str | None = None,
+        next_action: str | None = None,
+    ) -> CoachCommunicationModel:
+        """录入一条沟通记录，并写一条 ``communication.created`` 事件。
+
+        **写前两道闸门**：
+        ① 案件可见（不许往别人的案子里塞东西）；
+        ② 轮次可见**且**属于该案件（轮次与案件不匹配 = 数据串味，直接拒）。
+
+        参数:
+        - case_id (int): 所属案件 ID。
+        - round_id (int | None): 所属轮次 ID（可空 —— 未归轮的沟通先记着）。
+        - kind (int): 来源（0 人工录入 / 1 AI 产出）。
+        - goal (str | None): 沟通目标。
+        - discussed (str | None): 沟通内容原文。
+        - concerns (str | None): 候选人顾虑。
+        - outcome (str | None): 沟通结论。
+        - next_action (str | None): 下一步动作。
+
+        返回:
+        - CoachCommunicationModel: 新建的沟通记录。
+
+        异常:
+        - CustomException: 案件不存在或无权查看、轮次不存在或与案件不匹配时抛出（4xx）。
+        """
+        await ensure_case_visible(case_id=case_id, auth=self.auth, db=self.db)
+        if round_id is not None:
+            await self._ensure_round_in_case(round_id=round_id, case_id=case_id)
+
+        obj = await CoachCommunicationCRUD(self.auth, self.db).create(
+            data=CommunicationCreateSchema(
+                case_id=case_id,
+                round_id=round_id,
+                kind=kind,
+                goal=goal,
+                discussed=discussed,
+                concerns=concerns,
+                outcome=outcome,
+                next_action=next_action,
+            )
+        )
+
+        # 留痕：时间轴上多一条 communication.created（载荷只有 round_id —— 原文不进事件）
+        await CaseEventService(self.auth, self.db).record(
+            case_id=case_id,
+            event_type=EVENT_COMMUNICATION_CREATED,
+            payload={"round_id": round_id},
+        )
+        return obj
+
+    async def _ensure_round_in_case(self, round_id: int, case_id: int) -> None:
+        """校验轮次存在、可见，且属于该案件。
+
+        参数:
+        - round_id (int): 轮次 ID。
+        - case_id (int): 案件 ID。
+
+        异常:
+        - CustomException: 轮次不存在 / 无权查看，或轮次与案件不匹配时抛出（4xx）。
+        """
+        round_row = await CoachCaseRoundCRUD(self.auth, self.db).get(id=round_id)
+        if not round_row:
+            raise CustomException(msg="该沟通轮次不存在或无权操作")
+        if round_row.case_id != case_id:
+            raise CustomException(msg="沟通轮次与案件不匹配")
+
+    # ============================================================
+    # 读
+    # ============================================================
+
+    async def list_by_case(self, case_id: int) -> list[CoachCommunicationModel]:
+        """列出某个案件的沟通记录（按写入顺序）。
+
+        参数:
+        - case_id (int): 案件 ID。
+
+        返回:
+        - list[CoachCommunicationModel]: 沟通记录列表。
+
+        异常:
+        - CustomException: 案件不存在或无权查看时抛出（4xx）。
+        """
+        await ensure_case_visible(case_id=case_id, auth=self.auth, db=self.db)
+        objs = await (await self.scoped_crud()).get_list(
+            search={"case_id": case_id},
+            order_by=[{"id": "asc"}],
+        )
+        return list(objs)

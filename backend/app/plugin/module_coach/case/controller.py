@@ -11,7 +11,11 @@ from app.core.router_class import OperationLogRoute
 
 # 底座动态路由发现只扫文件名恰为 `controller.py` 的文件 → `event_controller.py` 自己
 # 不会被扫到，必须在这里 import 进来，发现机制才会把它的 router 一并注册。
+from .communication_schema import CommunicationCreateSchema, CommunicationOutSchema
+from .communication_service import CommunicationService
 from .event_controller import CoachCaseEventRouter  # noqa: F401
+from .round_schema import CaseRoundCreateSchema, CaseRoundOutSchema, CaseRoundStatusUpdateSchema
+from .round_service import CaseRoundService
 from .schema import CaseCreateSchema, CaseOutSchema, CaseQueryParam, CaseStageUpdateSchema, CaseUpdateSchema
 from .service import CaseService
 
@@ -84,3 +88,78 @@ async def delete_case_controller(
 ) -> JSONResponse:
     await CaseService(auth, db).delete(ids=ids)
     return SuccessResponse(msg="删除案件成功")
+
+
+# ── 沟通轮次（一轮沟通的容器）──────────────────────────────────────────
+# 端点直接加在本文件里：底座动态路由发现**只扫文件名恰为 `controller.py` 的文件**
+# （`app/core/discover.py`）→ 新建 `round_controller.py` 不会被扫到，端点必然 404。
+# 权限串复用既有的 `module_coach:case:*`，不新增权限按钮（避免改动底座种子数据）。
+
+
+@CoachCaseRouter.post("/rounds", status_code=status.HTTP_201_CREATED, summary="创建沟通轮次", response_model=ResponseSchema[CaseRoundOutSchema])
+async def create_case_round_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:case:create"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    data: Annotated[CaseRoundCreateSchema, Body(description="创建参数")],
+) -> JSONResponse:
+    round_row = await CaseRoundService(auth, db).create(case_id=data.case_id, goal=data.goal)
+    return SuccessResponse(data=CaseRoundOutSchema.model_validate(round_row), msg="创建沟通轮次成功")
+
+
+@CoachCaseRouter.get("/rounds/{case_id}", summary="获取案件的沟通轮次", response_model=ResponseSchema[list[CaseRoundOutSchema]])
+async def list_case_rounds_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:case:detail"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    case_id: Annotated[int, Path(description="案件ID", ge=1)],
+) -> JSONResponse:
+    rounds = await CaseRoundService(auth, db).list_by_case(case_id=case_id)
+    result_list: list[CaseRoundOutSchema] = [CaseRoundOutSchema.model_validate(round_row) for round_row in rounds]
+    return SuccessResponse(data=result_list, msg="获取沟通轮次成功")
+
+
+@CoachCaseRouter.patch("/round/{id}", summary="流转沟通轮次状态", response_model=ResponseSchema[CaseRoundOutSchema])
+async def update_case_round_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:case:patch"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    id: Annotated[int, Path(description="轮次ID", ge=1)],
+    data: Annotated[CaseRoundStatusUpdateSchema, Body(description="目标状态")],
+) -> JSONResponse:
+    round_row = await CaseRoundService(auth, db).update_status(round_id=id, status=data.status, summary=data.summary)
+    return SuccessResponse(data=CaseRoundOutSchema.model_validate(round_row), msg="更新沟通轮次状态成功")
+
+
+# ── 沟通记录（一轮沟通的内容）──────────────────────────────────────────
+
+
+@CoachCaseRouter.post("/communications", status_code=status.HTTP_201_CREATED, summary="录入沟通记录", response_model=ResponseSchema[CommunicationOutSchema])
+async def create_case_communication_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:case:create"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    data: Annotated[CommunicationCreateSchema, Body(description="录入参数")],
+) -> JSONResponse:
+    communication = await CommunicationService(auth, db).create(
+        case_id=data.case_id,
+        round_id=data.round_id,
+        kind=data.kind,
+        goal=data.goal,
+        discussed=data.discussed,
+        concerns=data.concerns,
+        outcome=data.outcome,
+        next_action=data.next_action,
+    )
+    return SuccessResponse(data=CommunicationOutSchema.model_validate(communication), msg="录入沟通记录成功")
+
+
+@CoachCaseRouter.get(
+    "/communications/{case_id}",
+    summary="获取案件的沟通记录",
+    response_model=ResponseSchema[list[CommunicationOutSchema]],
+)
+async def list_case_communications_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:case:detail"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    case_id: Annotated[int, Path(description="案件ID", ge=1)],
+) -> JSONResponse:
+    communications = await CommunicationService(auth, db).list_by_case(case_id=case_id)
+    result_list: list[CommunicationOutSchema] = [CommunicationOutSchema.model_validate(item) for item in communications]
+    return SuccessResponse(data=result_list, msg="获取沟通记录成功")

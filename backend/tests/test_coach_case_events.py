@@ -352,7 +352,11 @@ def test_event_table_rejects_update_and_delete(test_client, auth_headers) -> Non
         event = await CaseEventService(auth, db).record(
             case_id=case_id,
             event_type="test.appended",
-            payload={"marker": "只追加"},
+            # Task 2 起，事件载荷的键必须**事先登记**（EVENT_PAYLOAD_ALLOWED_KEYS），
+            # 未登记的事件类型不再允许携带载荷 —— 「payload 只装系统派生事实」
+            # 从口头约定变成代码强制。故这条测试事件**不带载荷**；
+            # 本用例断言的是「事件只追加」这条不变量，与载荷无关（断言未变）。
+            payload=None,
         )
         await db.commit()
 

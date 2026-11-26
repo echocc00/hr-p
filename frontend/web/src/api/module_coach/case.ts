@@ -70,6 +70,59 @@ const CaseAPI = {
       method: "get",
     });
   },
+
+  /**
+   * 案件的沟通轮次（一轮沟通的**容器**）
+   *
+   * 契约来源：backend/app/plugin/module_coach/case/controller.py
+   * 权限串：module_coach:case:detail
+   */
+  listRounds(caseId: number) {
+    return request<ApiResponse<CaseRound[]>>({
+      url: `${API_PATH}/rounds/${caseId}`,
+      method: "get",
+    });
+  },
+
+  /** 新建一轮沟通（轮次序号由后端按案件内递增分配） */
+  createRound(body: CaseRoundCreateForm) {
+    return request<ApiResponse<CaseRound>>({
+      url: `${API_PATH}/rounds`,
+      method: "post",
+      data: body,
+    });
+  },
+
+  /** 流转轮次状态（0 准备中 / 1 沟通中 / 2 已复盘 / 3 已放弃） */
+  updateRoundStatus(id: number, body: CaseRoundStatusForm) {
+    return request<ApiResponse<CaseRound>>({
+      url: `${API_PATH}/round/${id}`,
+      method: "patch",
+      data: body,
+    });
+  },
+
+  /**
+   * 案件的沟通记录（一轮沟通的**内容**）
+   *
+   * 契约来源：backend/app/plugin/module_coach/case/controller.py
+   * 权限串：module_coach:case:detail
+   */
+  listCommunications(caseId: number) {
+    return request<ApiResponse<CaseCommunication[]>>({
+      url: `${API_PATH}/communications/${caseId}`,
+      method: "get",
+    });
+  },
+
+  /** 录入一条沟通记录 */
+  createCommunication(body: CaseCommunicationCreateForm) {
+    return request<ApiResponse<CaseCommunication>>({
+      url: `${API_PATH}/communications`,
+      method: "post",
+      data: body,
+    });
+  },
 };
 
 export default CaseAPI;
@@ -132,4 +185,78 @@ export interface CaseEvent {
   actor_id?: number | null;
   /** 发生时间 */
   occurred_at?: string | null;
+}
+
+/**
+ * 沟通轮次（一轮沟通的容器）
+ *
+ * 轮次序号是**案件内**递增（从 1 开始），不是全局序号。
+ */
+export interface CaseRound {
+  id?: number;
+  case_id?: number;
+  /** 轮次序号（案件内递增，从 1 开始） */
+  round_no?: number;
+  /** 轮次状态：0 准备中 1 沟通中 2 已复盘 3 已放弃 */
+  status?: number;
+  /** 本轮目标 */
+  goal?: string | null;
+  /** 沟通开始时间 */
+  started_at?: string | null;
+  /** 沟通结束时间 */
+  ended_at?: string | null;
+  /** 本轮小结 */
+  summary?: string | null;
+  created_time?: string | null;
+}
+
+/** 新建轮次表单（轮次序号由后端分配，不接受前端指定） */
+export interface CaseRoundCreateForm {
+  case_id: number;
+  goal?: string;
+}
+
+/** 轮次状态流转表单 */
+export interface CaseRoundStatusForm {
+  status: number;
+  summary?: string;
+}
+
+/**
+ * 沟通记录（一轮沟通的内容）
+ *
+ * 内容字段是**用户自由文本**：只入库、只经接口读出，不落任何仓库文件（G10）。
+ */
+export interface CaseCommunication {
+  id?: number;
+  case_id?: number;
+  /** 所属轮次 ID（可空 —— 未归轮的沟通先记着） */
+  round_id?: number | null;
+  /** 来源：0 人工录入 1 AI 产出 */
+  kind?: number;
+  /** 沟通目标 */
+  goal?: string | null;
+  /** 沟通内容原文 */
+  discussed?: string | null;
+  /** 候选人顾虑 */
+  concerns?: string | null;
+  /** 沟通结论 */
+  outcome?: string | null;
+  /** 下一步动作 */
+  next_action?: string | null;
+  /** 写者 ID */
+  created_id?: number | null;
+  created_time?: string | null;
+}
+
+/** 录入沟通记录表单 */
+export interface CaseCommunicationCreateForm {
+  case_id: number;
+  round_id?: number | null;
+  kind?: number;
+  goal?: string;
+  discussed?: string;
+  concerns?: string;
+  outcome?: string;
+  next_action?: string;
 }

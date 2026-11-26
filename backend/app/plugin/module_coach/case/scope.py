@@ -17,7 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.base_schema import AuthSchema
+from app.core.exceptions import CustomException
 from app.core.permission import Permission
+
+from .crud import CoachCaseCRUD
+from .model import CoachCaseModel
 
 
 async def build_case_scope_condition(
@@ -45,3 +49,23 @@ async def build_case_scope_condition(
         return None
 
     return or_(base_condition, model.owner_id == user_id)
+
+
+async def ensure_case_visible(case_id: int, auth: AuthSchema, db: AsyncSession) -> None:
+    """校验案件存在且在当前用户可见范围内。
+
+    **写操作的前置闸门**：不允许给「看不见的案件」写任何下游数据 ——
+    那等于往别人的案子里塞东西（轮次 / 沟通记录 / 事件都走这道闸门）。
+
+    参数:
+    - case_id (int): 案件 ID。
+    - auth (AuthSchema): 认证上下文。
+    - db (AsyncSession): 数据库会话。
+
+    异常:
+    - CustomException: 案件不存在或无权查看时抛出（4xx）。
+    """
+    condition = await build_case_scope_condition(CoachCaseModel, auth, db)
+    case_row = await CoachCaseCRUD(auth, db, scope_condition=condition).get(id=case_id)
+    if not case_row:
+        raise CustomException(msg="案件不存在或无权查看")

@@ -20,34 +20,46 @@
 
 **「绕过 Service 也不会更宽」是真命题**（修复轮 1 · D-4）：CRUD 层未注入可见性条件时的兜底
 也走**同一份案件维度条件**（而不是「事件创建人维度」—— 那个维度对 ``data_scope=2`` 的用户
-可能比案件口径**更宽**，详见 ``CoachCaseEventCRUD`` 的类说明）。
+可能比案件口径**更宽**，详见 ``CoachCaseEventCRUD`` 的类说明）。该兜底由
+``case/scoped_crud.py`` 的 ``CaseDownstreamCRUD`` 提供 —— 事件 / 轮次 / 沟通三张表共用同一份实现。
+
+**载荷键白名单（Task 1 遗留 D-9，本轮落地）**：``record`` 的「payload 只装系统派生事实」
+此前**只是口头约定，没有代码强制**。沟通记录里全是用户自由文本 —— 约定一旦失效，
+原文就会顺着事件流被抄走。故按**事件类型**声明允许的键（``EVENT_PAYLOAD_ALLOWED_KEYS``），
+``record`` 拒绝未登记的键：沟通原文**不可能**被塞进事件 payload（G10 的兜底）。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import false
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_crud import CRUDBase
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 
 from ..diagnosis.scope import build_case_scoped_condition
-from .crud import CoachCaseCRUD
 from .event_model import CoachCaseEventModel
 from .event_schema import CaseEventCreateSchema
-from .model import CoachCaseModel
-from .scope import build_case_scope_condition
+from .scope import ensure_case_visible
+from .scoped_crud import CaseDownstreamCRUD
 
 # ── 事件类型字面量（唯一事实来源；调用方一律用常量，不写裸字符串）──
 EVENT_CASE_STAGE_CHANGED = "case.stage_changed"
 EVENT_DIAGNOSIS_COMPLETED = "diagnosis.completed"
+EVENT_COMMUNICATION_CREATED = "communication.created"
+
+# ── 事件载荷的键白名单（按事件类型声明）──────────────────────
+# 未登记的事件类型**不允许携带任何载荷** —— 「登记」是载荷入场的唯一门票。
+EVENT_PAYLOAD_ALLOWED_KEYS: dict[str, frozenset[str]] = {
+    EVENT_CASE_STAGE_CHANGED: frozenset({"from", "to"}),
+    EVENT_DIAGNOSIS_COMPLETED: frozenset({"report_id", "rubric_version"}),
+    EVENT_COMMUNICATION_CREATED: frozenset({"round_id"}),
+}
 
 
-class CoachCaseEventCRUD(CRUDBase[CoachCaseEventModel, CaseEventCreateSchema, dict[str, Any]]):
+class CoachCaseEventCRUD(CaseDownstreamCRUD[CoachCaseEventModel, CaseEventCreateSchema, dict[str, Any]]):
     """案件事件数据层 —— **只追加**。
 
     **可见性条件由 Service 层显式注入**（G8，见 ``CaseEventService.scoped_crud``），
@@ -60,6 +72,9 @@ class CoachCaseEventCRUD(CRUDBase[CoachCaseEventModel, CaseEventCreateSchema, di
     （反例：案件由 Z 创建、归属 U；U 写过事件；案件转交给 W → U 按案件口径看不见，
     按事件创建人维度却看得见）。故兜底一律复用 ``build_case_scoped_condition``，
     让「绕过 Service 也不会更宽」成为**真命题**（而不是只对 ``data_scope=1`` 成立）。
+
+    **兜底口径由基类 ``CaseDownstreamCRUD`` 提供**（``case/scoped_crud.py``）——
+    事件 / 轮次 / 沟通三张案件下游表共用同一份实现：改一处即可，不会漏改。
 
     **只追加是真守护**：``update`` / ``delete`` / ``clear`` / ``set`` 一律覆写成抛错。
     底座 ``CRUDBase`` 本就提供这四个方法，只是不给调用方用就不生效 ——
@@ -75,44 +90,14 @@ class CoachCaseEventCRUD(CRUDBase[CoachCaseEventModel, CaseEventCreateSchema, di
         参数:
         - auth (AuthSchema): 认证信息模型。
         - db (AsyncSession): 数据库会话。
-        - scope_condition (ColumnElement | None): 可见性条件；None 时退回底座权限条件（fail closed）。
+        - scope_condition (ColumnElement | None): 可见性条件；None 时退回**案件维度**条件。
         """
-        super().__init__(model=CoachCaseEventModel, auth=auth, db=db)
-        self.scope_condition = scope_condition
-
-    async def _build_conditions(self, include_deleted: bool = False, **kwargs) -> list[ColumnElement]:
-        """拼装查询条件：软删除过滤 + 数据权限（案件维度）+ 查询条件。
-
-        参数:
-        - include_deleted (bool): 是否包含已删除记录（事件表无软删除列，该参数无实际作用）。
-        - **kwargs: 字段名=值 的查询条件（值支持 ``(操作符, 值)`` 元组）。
-
-        返回:
-        - list[ColumnElement]: WHERE 条件列表。
-        """
-        conditions: list[ColumnElement] = []
-
-        if hasattr(self.model, "is_deleted") and not include_deleted:
-            conditions.append(getattr(self.model, "is_deleted") == false())
-
-        scope_condition = self.scope_condition
-        if scope_condition is None:
-            # 兜底：**与 Service 路径同一份条件**（案件维度）——
-            # 不用「事件创建人维度」（D-4：对 data_scope=2 的用户它可能比案件口径更宽）。
-            # 超管 / data_scope=全部 时该条件为 None（底座语义：不受限），与底座逐字一致。
-            scope_condition = await build_case_scoped_condition(CoachCaseEventModel, self.auth, self.db)
-        if scope_condition is not None:
-            conditions.append(scope_condition)
-
-        for key, value in kwargs.items():
-            if value is None or value == "":
-                continue
-            attr = getattr(self.model, key)
-            if isinstance(value, tuple):
-                conditions.extend(self._resolve_condition(attr, value))
-            else:
-                conditions.append(attr == value)
-        return conditions
+        super().__init__(
+            model=CoachCaseEventModel,
+            auth=auth,
+            db=db,
+            scope_condition=scope_condition,
+        )
 
     # ── 只追加：以下四个方法一律抛错 ────────────────────────────────
 
@@ -190,16 +175,15 @@ class CaseEventService:
     async def _ensure_case_visible(self, case_id: int) -> None:
         """校验案件存在且在当前用户可见范围内。
 
+        口径统一在 ``case/scope.py::ensure_case_visible``（轮次 / 沟通服务复用同一份）。
+
         参数:
         - case_id (int): 案件 ID。
 
         异常:
         - CustomException: 案件不存在或无权查看时抛出（4xx）。
         """
-        condition = await build_case_scope_condition(CoachCaseModel, self.auth, self.db)
-        case_row = await CoachCaseCRUD(self.auth, self.db, scope_condition=condition).get(id=case_id)
-        if not case_row:
-            raise CustomException(msg="案件不存在或无权查看")
+        await ensure_case_visible(case_id=case_id, auth=self.auth, db=self.db)
 
     # ============================================================
     # 写（只追加）
@@ -220,6 +204,11 @@ class CaseEventService:
         **写入前校验案件可见**：可见性由 Service 层负责（G8），
         不允许给「看不见的案件」写事件（那等于往别人的时间轴里塞东西）。
 
+        **载荷键白名单**：``payload`` 的键必须在 ``EVENT_PAYLOAD_ALLOWED_KEYS``
+        里**事先登记**过，否则直接抛错 —— 「payload 只装系统派生事实」从此是
+        **代码强制**的约定，而不是口头约定。未登记的事件类型**不允许携带任何载荷**。
+        这条约束让沟通原文**不可能**顺着事件流被抄走（G10 的兜底）。
+
         参数:
         - case_id (int): 案件 ID。
         - event_type (str): 事件类型（如 ``case.stage_changed``）。
@@ -230,9 +219,10 @@ class CaseEventService:
         - CoachCaseEventModel: 写入的事件行。
 
         异常:
-        - CustomException: 案件不存在或无权查看时抛出（4xx）。
+        - CustomException: 案件不存在或无权查看（4xx）；载荷含未登记的键（4xx）时抛出。
         """
         await self._ensure_case_visible(case_id)
+        self._assert_payload_allowed(event_type, payload)
         actor = actor_id if actor_id is not None else (self.auth.user.id if self.auth.user else None)
         obj = await CoachCaseEventCRUD(self.auth, self.db).create(
             data=CaseEventCreateSchema(
@@ -243,6 +233,31 @@ class CaseEventService:
             )
         )
         return obj
+
+    @staticmethod
+    def _assert_payload_allowed(event_type: str, payload: dict[str, Any] | None) -> None:
+        """校验事件载荷的键**事先登记**过（Task 1 遗留 D-9 的落地）。
+
+        参数:
+        - event_type (str): 事件类型。
+        - payload (dict[str, Any] | None): 事件载荷。
+
+        异常:
+        - CustomException: 事件类型未登记、或载荷含未登记的键时抛出（4xx，中文可读）。
+        """
+        keys = set(payload or {})
+        allowed = EVENT_PAYLOAD_ALLOWED_KEYS.get(event_type)
+        if allowed is None:
+            if keys:
+                raise CustomException(
+                    msg=f"事件类型「{event_type}」未登记载荷键，不允许携带载荷：{'、'.join(sorted(keys))}",
+                )
+            return
+        unknown = sorted(keys - allowed)
+        if unknown:
+            raise CustomException(
+                msg=f"事件类型「{event_type}」的载荷含未登记的键：{'、'.join(unknown)}（允许的键：{'、'.join(sorted(allowed))}）",
+            )
 
     # ============================================================
     # 读
