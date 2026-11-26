@@ -6,6 +6,7 @@
 - ``scope.py``    数据可见范围（经**案件维度**推导，G8 / 裁决 K）
 - ``crud.py``     数据层
 - ``prompt.py``   诊断提示词构造（把方法论维度与出处喂给模型）
+- ``select.py``   两段式第一段：让模型先挑本次该看的评判维度
 - ``service.py``   业务层（对外唯一入口）
 - ``controller.py`` HTTP 路由（前缀 ``/diagnosis``，底座动态发现挂到 ``/coach/diagnosis``）
 """

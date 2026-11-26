@@ -32,6 +32,7 @@ from app.modules.system.user.model import UserRolesModel
 from ..setting import coach_settings
 from .crud import CoachRubricVersionCRUD
 from .loader import RubricLoader, ensure_supported_scene
+from .manifest import build_manifest
 from .model import CoachRubricVersionModel
 from .schema import (
     RUBRIC_STATUS_ACTIVE,
@@ -42,8 +43,8 @@ from .schema import (
     RubricSnapshot,
     RubricVersionOutSchema,
 )
-from .skill import compile_skill, skill_file_names
-from .skill_schema import SkillCompileResult
+from .skill import skill_file_names
+from .skill_schema import SkillCompileResult, SkillManifest
 
 # 平台管理员角色码：与 initialize.py 的授权矩阵保持一致
 # （module_coach:rubric:publish 授给 ADMIN + SUPER_ADMIN 两个角色）
@@ -247,6 +248,10 @@ class RubricService:
             # 幂等：同一份内容重复发布 → 不新增行、不改动生效状态与发布时间
             return self._to_out_schema(target, snapshot)
 
+        # 技能包清单（含每维度**真实 token 数**）—— 装载预算按它算，故随发布记录落库。
+        # 只算清单、**不落盘**：发布是版本治理动作，不该顺手改写仓库里的编译产物（G6）。
+        manifest = build_manifest(snapshot)
+
         now = datetime.now(UTC)
         # ① 先把旧的生效版本置 0（历史）
         for row in rows:
@@ -263,6 +268,7 @@ class RubricService:
                 status=RUBRIC_STATUS_ACTIVE,
                 file_path=relative,
                 checksum=checksum,
+                manifest=manifest.model_dump(),
                 published_at=now,
                 published_by=publisher,
                 created_id=user_id,
@@ -273,6 +279,7 @@ class RubricService:
             target.status = RUBRIC_STATUS_ACTIVE
             target.file_path = relative
             target.checksum = checksum
+            target.manifest = manifest.model_dump()
             target.published_at = now
             target.published_by = publisher
             target.updated_id = user_id
@@ -323,7 +330,7 @@ class RubricService:
             raise CustomException(msg=f"方法论文件版本号不一致：{self.loader.source_name(path)} 内容为 {snapshot.version}，文件名应为 v{snapshot.version}.yaml")
 
         try:
-            manifest = compile_skill(snapshot, coach_settings.SKILLS_DIR / scene)
+            manifest = build_manifest(snapshot, coach_settings.SKILLS_DIR / scene)
         except CustomException:
             # 业务异常原样上抛（底座 AST 护栏要求：宽泛 except 转换异常前必须先放行业务异常）
             raise
@@ -417,6 +424,31 @@ class RubricService:
         if snapshot.checksum != row.checksum:
             raise CustomException(msg=f"方法论文件内容已变更（{row.file_path}），该版本在发布后被改动过，请重新发布后再对比")
         return snapshot
+
+    async def manifest(self, scene: str, version: int) -> SkillManifest:
+        """读取某个已发布版本的**技能包清单**（含每维度真实 token 数）。
+
+        清单随发布记录落库（``coach_rubric_version.manifest``）——
+        装载预算按它算，故「当时按多少 token 的方法论判的」事后可查。
+
+        参数:
+        - scene (str): 场景（resume / call）。
+        - version (int): 版本号。
+
+        返回:
+        - SkillManifest: 技能包清单。
+
+        异常:
+        - CustomException: 场景不支持、版本未发布过，或该版本没有清单
+          （清单功能之前发布的版本）。
+        """
+        ensure_supported_scene(scene)
+        row = await self.crud().get(scene=scene, version=version)
+        if row is None:
+            raise CustomException(msg=f"方法论版本 {version} 未发布过，无法读取技能包清单")
+        if not row.manifest:
+            raise CustomException(msg=f"方法论版本 {version} 没有技能包清单，请重新发布后再读取")
+        return SkillManifest.model_validate(row.manifest)
 
     async def diff(self, scene: str, from_version: int, to_version: int) -> RubricDiffSchema:
         """对比两个方法论版本。

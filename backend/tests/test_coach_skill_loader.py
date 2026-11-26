@@ -21,7 +21,7 @@ from __future__ import annotations
 import importlib
 import textwrap
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 import requests
@@ -232,15 +232,14 @@ def test_loader_raises_instead_of_truncating(manifest: SkillManifest) -> None:
     宁可失败也不注入超预算内容 —— 截断会让模型拿到「半套方法论」，
     产出看起来正常、实则按残缺标准判分的结果。
     """
-    needed = manifest.total_tokens
-
     with pytest.raises(CustomException) as exc:
         load_dimension_payload(manifest, ["impact_quantification"], budget=1)
 
     message = str(exc.value)
     assert "预算" in message
     assert "token" in message
-    # 边界：恰好等于所需 token 数 → 放行；少 1 个 → 拒绝
+    # 边界：恰好等于该维度所需 token 数 → 放行；少 1 个 → 拒绝
+    needed = next(ref.tokens for ref in manifest.dimensions if ref.key == "impact_quantification")
     load_dimension_payload(manifest, ["impact_quantification"], budget=needed)
     with pytest.raises(CustomException):
         load_dimension_payload(manifest, ["impact_quantification"], budget=needed - 1)
@@ -315,12 +314,13 @@ class _FakePublishDb:
         return _EmptyResult()
 
     def add(self, obj: Any) -> None:
-        """收下要落库的对象，并补上主键（模拟自增）。
+        """收下要落库的对象，并补上落库时才会有的默认值（模拟自增与列默认值）。
 
         参数:
         - obj (Any): 待落库对象。
         """
         obj.id = 1
+        obj.is_deleted = False
         self.added.append(obj)
 
     async def flush(self) -> None:
@@ -362,6 +362,101 @@ async def test_publish_stores_manifest_with_token_counts(tmp_path: Path, monkeyp
 # ============================================================
 # 5. manifest 列的跨方言类型 + 新迁移
 # ============================================================
+
+
+class _SingleResult:
+    """``db.execute()`` 的最小替身：一行。"""
+
+    def __init__(self, row: Any) -> None:
+        self._row = row
+
+    def scalars(self) -> _SingleResult:
+        """返回自身（模拟 ``ScalarResult`` 的链式调用）。
+
+        返回:
+        - _SingleResult: 自身。
+        """
+        return self
+
+    def first(self) -> Any:
+        """返回那一行。
+
+        返回:
+        - Any: 那一行。
+        """
+        return self._row
+
+
+class _FakeManifestRow:
+    """版本行的最小替身（只带清单）。"""
+
+    def __init__(self, manifest: dict[str, Any] | None) -> None:
+        self.manifest = manifest
+
+
+class _FakeManifestDb:
+    """读取清单的最小数据库替身。"""
+
+    def __init__(self, row: Any) -> None:
+        self.row = row
+
+    async def execute(self, statement: Any) -> _SingleResult:
+        """执行语句（不落库），返回那一行。
+
+        参数:
+        - statement (Any): SQLAlchemy 语句。
+
+        返回:
+        - _SingleResult: 携带那一行的结果。
+        """
+        return _SingleResult(self.row)
+
+
+async def test_service_manifest_reads_stored_manifest() -> None:
+    """服务层能读回落库的清单（含每维度真实 token 数）。"""
+    stored = {
+        "scene": "resume",
+        "version": 1,
+        "checksum": "abc123",
+        "dimensions": [{"key": "impact_quantification", "name": "成果量化", "weight": 1.0, "summary": "s", "tokens": 42}],
+        "total_tokens": 42,
+    }
+    service = RubricService(
+        AuthSchema(user=CoreUserSchema(id=1, username="tester")),
+        _FakeManifestDb(_FakeManifestRow(stored)),
+    )
+
+    manifest = await service.manifest(scene="resume", version=1)
+
+    assert manifest.scene == "resume"
+    assert manifest.version == 1
+    assert manifest.dimensions[0].tokens == 42
+    assert manifest.total_tokens == 42
+
+
+async def test_service_manifest_rejects_version_without_manifest() -> None:
+    """清单功能之前发布的版本（清单为 NULL）→ 明确报错，不返回空清单糊弄。"""
+    service = RubricService(
+        AuthSchema(user=CoreUserSchema(id=1, username="tester")),
+        _FakeManifestDb(_FakeManifestRow(None)),
+    )
+
+    with pytest.raises(CustomException) as exc:
+        await service.manifest(scene="resume", version=1)
+
+    assert "清单" in str(exc.value)
+
+
+def test_manifest_endpoint_route_is_registered() -> None:
+    """清单接口已注册（路径与响应模型都要对）。"""
+    from app.plugin.module_coach.rubric.controller import CoachRubricRouter
+
+    routes = [route for route in CoachRubricRouter.routes if getattr(route, "path", "") == "/rubric/versions/{version}/manifest"]
+    assert routes, "清单接口未注册"
+    response_model = getattr(routes[0], "response_model", None)
+    assert response_model is not None
+    data_annotation = response_model.model_fields["data"].annotation
+    assert SkillManifest in get_args(data_annotation), f"响应体必须包着 SkillManifest，实际 {data_annotation}"
 
 
 def test_manifest_column_uses_cross_dialect_json_type() -> None:

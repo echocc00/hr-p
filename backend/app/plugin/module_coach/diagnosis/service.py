@@ -15,6 +15,10 @@
 
 **G9**：本层**不写方法论版本表**。「不采纳」的反馈只会生成「方法论修订候选」
 （``status`` 恒为 0 待审），候选的生效只走管理员 ``RubricService.publish``。
+
+**按需装载（Task 5）**：评判标准可以**只装载被挑中维度**的分片（两段式），
+但两段式**默认关闭**（多一次模型调用 = 成本翻倍），由配置
+``LLM_TWO_STAGE_ENABLED`` 控制；装载量超预算时**抛错**，绝不静默截断。
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.enums import RET
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
+from app.core.logger import logger
 
 from ..case.event_service import EVENT_DIAGNOSIS_COMPLETED, CaseEventService
 from ..feedback.schema import FEEDBACK_TARGET_DIAGNOSIS
@@ -33,8 +38,10 @@ from ..feedback.service import FeedbackService
 from ..llm.client import LLMClient
 from ..resume.service import ResumeService
 from ..resume.structure import extract_resume_structure
+from ..rubric.manifest import build_manifest, load_dimension_payload
 from ..rubric.schema import RubricSnapshot
 from ..rubric.service import RubricService
+from ..setting import coach_settings
 from .crud import CoachDiagnosisFindingCRUD, CoachDiagnosisReportCRUD
 from .model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
 from .prompt import build_diagnosis_prompt
@@ -50,6 +57,7 @@ from .schema import (
     FindingOutSchema,
 )
 from .scope import build_case_scoped_condition
+from .select import select_dimensions
 
 
 class DiagnosisService:
@@ -132,7 +140,8 @@ class DiagnosisService:
             return await self.report_detail(existing.id)
 
         structure = await extract_resume_structure(resume.raw_text)
-        prompt = build_diagnosis_prompt(rubric, structure, resume.raw_text)
+        criteria_text = await self._criteria_text(rubric, resume.raw_text)
+        prompt = build_diagnosis_prompt(rubric, structure, resume.raw_text, criteria_text=criteria_text)
         result = await LLMClient().chat_json(
             system="你是资深求职辅导顾问，只输出 JSON。",
             user=prompt,
@@ -177,6 +186,43 @@ class DiagnosisService:
             payload={"report_id": report.id, "rubric_version": rubric.version},
         )
         return await self.report_detail(report.id)
+
+    async def _criteria_text(self, rubric: RubricSnapshot, raw_text: str) -> str | None:
+        """按需装载评判标准（两段式）。
+
+        **默认是单段**（返回 None → 走既有全量渲染，逐字不变）：
+        两段式要多发一次模型请求，默认开着会让成本翻倍，故由配置
+        ``LLM_TWO_STAGE_ENABLED`` 控制，**默认关闭**。
+
+        开启后的流程：
+        ① 维度数**超过** ``LLM_TWO_STAGE_MIN_DIMENSIONS`` 才进两段式
+        （维度本来就少时，多一次调用不划算）；
+        ② 先让模型挑维度（``fast`` 档），再只装载被挑中维度的分片；
+        ③ 装载量超预算 → **抛错**（N1：绝不静默截断）。
+
+        参数:
+        - rubric (RubricSnapshot): 当前生效的方法论快照。
+        - raw_text (str): 简历原文（供模型挑维度）。
+
+        返回:
+        - str | None: 装载好的评判标准文本；None 表示走单段全量渲染。
+
+        异常:
+        - CustomException: 装载量超出上下文预算（超预算不截断，直接失败）。
+        """
+        if not coach_settings.LLM_TWO_STAGE_ENABLED:
+            return None
+        if len(rubric.dimensions) <= coach_settings.LLM_TWO_STAGE_MIN_DIMENSIONS:
+            return None
+
+        keys = await select_dimensions(LLMClient(), rubric, raw_text)
+        if not keys:
+            # 模型没挑出有效维度 → 退回单段全量渲染（宁可多给标准，也不给模型一套残缺标准）
+            logger.warning("两段式未选出有效评判维度，本次退回单段全量渲染")
+            return None
+
+        manifest = build_manifest(rubric)
+        return load_dimension_payload(manifest, keys, coach_settings.LLM_CONTEXT_BUDGET)
 
     async def _current_rubric(self) -> RubricSnapshot:
         """取当前生效的方法论快照。

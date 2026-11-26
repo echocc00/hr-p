@@ -59,15 +59,15 @@ class SkillDimensionRef(BaseModel):
 
     字段说明：
     - ``summary``：一句摘要 —— 取该维度**最高档位**的判定描述（rubric 没有 summary 字段）；
-    - ``tokens``：该维度分片的 token 数 —— 本轮（Task 4）**先占位 0**，
-      由 Task 5 用 tiktoken 真实计数后回填。
+    - ``tokens``：该维度分片的 token 数 —— ``compile_skill`` 出骨架时先占位 0，
+      由 ``rubric.manifest.build_manifest`` 用 tiktoken 真实计数后回填。
     """
 
     key: str = Field(..., min_length=1, description="维度标识")
     name: str = Field(..., min_length=1, description="维度名称")
     weight: float = Field(..., gt=0, description="权重（场景内所有维度之和为 1.0）")
     summary: str = Field(..., min_length=1, description="一句摘要（取最高档位判定描述）")
-    tokens: int = Field(default=0, ge=0, description="该维度分片的 token 数（Task 4 占位 0，Task 5 回填）")
+    tokens: int = Field(default=0, ge=0, description="该维度分片的 token 数（骨架版占位 0，装载器回填真实计数）")
 
 
 class SkillManifest(BaseModel):
@@ -81,7 +81,7 @@ class SkillManifest(BaseModel):
     version: int = Field(..., ge=1, description="方法论版本号")
     checksum: str = Field(default="", description="方法论内容指纹(sha256 前16位)")
     dimensions: list[SkillDimensionRef] = Field(default_factory=list, description="维度索引清单")
-    total_tokens: int = Field(default=0, ge=0, description="全量 token 数（Task 4 占位 0，Task 5 回填）")
+    total_tokens: int = Field(default=0, ge=0, description="全量 token 数（骨架版占位 0，装载器回填真实计数）")
 
 
 class SkillCompileResult(BaseModel):

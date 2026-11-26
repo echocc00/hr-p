@@ -174,6 +174,7 @@ def _install_service_fakes(
     run: _Run,
     selected_keys: list[str],
     findings: list[Finding],
+    created_findings: list[Any] | None = None,
 ) -> DiagnosisService:
     """把诊断流程里的协作者换成替身，只留「模型调用」与「提示词装配」是真的。
 
@@ -183,10 +184,12 @@ def _install_service_fakes(
     - run (_Run): 调用记录。
     - selected_keys (list[str]): 选维度那一次模型返回的维度 key。
     - findings (list[Finding]): 诊断那一次模型返回的漏洞。
+    - created_findings (list[Any] | None): 落库的漏洞收集器（None 表示不收集）。
 
     返回:
     - DiagnosisService: 装配好的诊断服务层。
     """
+    sink: list[Any] = created_findings if created_findings is not None else []
 
     class _FakeResumeCrud:
         async def get(self, **kwargs: Any) -> _FakeResume:
@@ -251,7 +254,7 @@ def _install_service_fakes(
             self.db = db
 
         async def create(self, data: Any) -> None:
-            """假装落了漏洞。
+            """假装落了漏洞（并记录下来，供断言用）。
 
             参数:
             - data (Any): 入库数据。
@@ -259,6 +262,7 @@ def _install_service_fakes(
             返回:
             - None: 无。
             """
+            sink.append(data)
             return None
 
     class _FakeEventService:
@@ -515,11 +519,14 @@ async def test_two_stage_aligns_source_ref_to_methodology(monkeypatch: pytest.Mo
         suggestion="补充量化结果",
         source_ref="模型自己编的出处",
     )
-    service = _install_service_fakes(monkeypatch, _snapshot(), run, ["impact_quantification"], [finding])
+    created: list[Any] = []
+    service = _install_service_fakes(monkeypatch, _snapshot(), run, ["impact_quantification"], [finding], created)
 
     await service.diagnose(case_id=7, resume_id=3)
 
-    assert run.diagnosis_prompt  # 诊断确实跑到了模型那一步
+    assert created, "诊断必须落漏洞记录"
+    assert created[0].source_ref == "方法论手册 §2.3", "出处必须取方法论里的值，不得采信模型回写的出处"
+    assert created[0].source_ref != "模型自己编的出处"
 
 
 # ============================================================
@@ -548,7 +555,12 @@ def test_criteria_text_replaces_only_the_criteria_block() -> None:
 
 
 def test_single_stage_prompt_keeps_all_dimensions() -> None:
-    """不传 criteria_text → 三个维度全在（单段路径逐字不变）。"""
+    """不传 criteria_text → 三个维度全在（单段路径逐字不变）。
+
+    断言的**形状**也要钉住：单段用的是既有渲染格式（``  - key: …`` +
+    ``      - level N: …``），不是分片 markdown 格式（``- 维度 key：`…```）——
+    否则「不小心把单段也换成装载口径」这种回归就测不出来了。
+    """
     prompt = build_diagnosis_prompt(_snapshot(), ResumeStructure(name="张三"), RESUME_TEXT)
 
     assert "impact_quantification" in prompt
@@ -557,3 +569,8 @@ def test_single_stage_prompt_keeps_all_dimensions() -> None:
     assert "每段经历含可验证的数字" in prompt
     assert "经历时间线连续" in prompt
     assert "简历核心卖点与 JD 首要要求一一对应" in prompt
+    # 既有渲染格式（逐字不变的那条路）
+    assert "  - key: impact_quantification\n    名称: 成果量化\n    权重: 0.4\n" in prompt
+    assert "      - level 3: 每段经历含可验证的数字" in prompt
+    # 分片 markdown 格式**不该**出现在单段提示词里
+    assert "- 维度 key：" not in prompt

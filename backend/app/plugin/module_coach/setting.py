@@ -129,6 +129,20 @@ class CoachSettings(BaseSettings):
     # 绝对路径原样用；相对路径按仓库根解析；留空兜底 <仓库根>/skills。
     SKILLS_DIR: Path = Path(SKILLS_DIR_NAME)
 
+    # ================= 方法论装载预算与两段式（G3：全外置） =================
+    # 单次装载的方法论 token 预算（超预算**抛错**，绝不静默截断）。
+    LLM_CONTEXT_BUDGET: int = 8000
+    # 两段式开关：**默认关** —— 两段式多一次模型调用，默认开着会让成本翻倍。
+    LLM_TWO_STAGE_ENABLED: bool = False
+    # 维度数**超过**它才考虑两段式。默认 2：resume 场景恰好 3 个维度（会真正进两段式），
+    # call 场景维度更少（保持单段）。⚠️ 不能取 3 —— 那会让两段式永远触发不了。
+    LLM_TWO_STAGE_MIN_DIMENSIONS: int = 2
+    # token 计数用的编码名（tiktoken 编码表）。
+    LLM_TOKENIZER_ENCODING: str = "cl100k_base"
+    # 编码表缓存目录：**随包走**（容器内无需额外挂载），由 ``Path(__file__)`` 推导（G1/G2）。
+    # 仓库里已 vendored 一份编码表 → 计数完全离线，不受网络抖动影响。
+    LLM_TOKENIZER_CACHE_DIR: Path = Path(__file__).parent / "rubric" / "_tokenizer_cache"
+
     # ================= LLM 网关（配置全外置，G3） =================
     # LiteLLM 网关地址（OpenAI 兼容协议）；**留空则退回底座 settings.OPENAI_BASE_URL**
     # （端点选择顺序见 llm/client.py，裁决 C）。
@@ -149,7 +163,8 @@ class CoachSettings(BaseSettings):
         """把相对路径解析为绝对路径。
 
         简历相关的相对路径按 ``BASE_DIR`` 解析（容器内 BASE_DIR=/app）；
-        ``RUBRIC_DIR`` 与 ``SKILLS_DIR`` 按**仓库根**解析（方法论资产与技能包产物都比 BASE_DIR 高一层）。
+        ``RUBRIC_DIR`` 与 ``SKILLS_DIR`` 按**仓库根**解析（方法论资产与技能包产物都比 BASE_DIR 高一层）；
+        ``LLM_TOKENIZER_CACHE_DIR`` 是**包内**相对路径（编码表随包走），按本文件所在目录解析。
 
         参数:
         - 无（校验器入参为模型自身）。
@@ -163,6 +178,9 @@ class CoachSettings(BaseSettings):
                 setattr(self, field_name, (BASE_DIR / value).resolve())
         self.RUBRIC_DIR = resolve_rubric_dir(self.RUBRIC_DIR)
         self.SKILLS_DIR = resolve_skills_dir(self.SKILLS_DIR)
+        if not self.LLM_TOKENIZER_CACHE_DIR.is_absolute():
+            # 编码表随包走：相对路径按「本文件所在目录」（模块包目录）解析，不按 BASE_DIR/仓库根
+            self.LLM_TOKENIZER_CACHE_DIR = (Path(__file__).parent / self.LLM_TOKENIZER_CACHE_DIR).resolve()
         return self
 
     def storage_adapter_config(self) -> StorageAdapterConfig:

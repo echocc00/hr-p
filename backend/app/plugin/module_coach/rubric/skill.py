@@ -231,7 +231,7 @@ def render_meta_yaml(manifest: SkillManifest) -> str:
     """
     header = (
         "# 方法论技能包元信息（由 rubric 编译生成，请勿手改）\n"
-        "# tokens / total_tokens：本轮先占位 0 —— Task 5 用 tiktoken 真实计数后回填\n"
+        "# tokens / total_tokens：各维度分片的**真实 token 数**（tiktoken 计数，见 rubric/manifest.py）\n"
     )
     body = yaml.safe_dump(manifest.model_dump(), allow_unicode=True, sort_keys=False, default_flow_style=False)
     return header + body
@@ -314,7 +314,8 @@ def compile_skill(snapshot: RubricSnapshot, out_dir: Path) -> SkillManifest:
             name=dim.name,
             weight=dim.weight,
             summary=dimension_summary(dim),
-            tokens=0,  # Task 4 占位 0，Task 5 用 tiktoken 真实计数后回填
+            tokens=0,  # 本函数产出「骨架版」产物（token 数为 0 占位）；
+            # 真实计数与 meta.yaml 回填由 rubric/manifest.py 的 build_manifest 负责
         )
         for dim in snapshot.dimensions
     ]
@@ -323,7 +324,7 @@ def compile_skill(snapshot: RubricSnapshot, out_dir: Path) -> SkillManifest:
         version=snapshot.version,
         checksum=snapshot.checksum,
         dimensions=dimensions,
-        total_tokens=0,  # 同上：本轮占位
+        total_tokens=0,  # 同上：本函数只出骨架
     )
 
     frontmatter = SkillFrontmatter(

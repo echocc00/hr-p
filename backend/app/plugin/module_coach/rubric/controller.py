@@ -28,7 +28,7 @@ from app.core.router_class import OperationLogRoute
 
 from .schema import RubricDiffSchema, RubricOutSchema, RubricPublishSchema, RubricSnapshot, RubricVersionOutSchema
 from .service import RubricService
-from .skill_schema import SkillCompileRequest, SkillCompileResult
+from .skill_schema import SkillCompileRequest, SkillCompileResult, SkillManifest
 
 CoachRubricRouter = APIRouter(route_class=OperationLogRoute, prefix="/rubric", tags=["方法论引擎"])
 
@@ -86,6 +86,23 @@ async def get_rubric_diff_controller(
 ) -> JSONResponse:
     result_dict: RubricDiffSchema = await RubricService(auth, db).diff(scene=scene, from_version=from_version, to_version=to_version)
     return SuccessResponse(data=result_dict, msg="对比方法论版本成功")
+
+
+@CoachRubricRouter.get(
+    "/versions/{version}/manifest",
+    summary="获取某版本的方法论技能包清单（含每维度真实 token 数）",
+    response_model=ResponseSchema[SkillManifest],
+)
+async def get_rubric_manifest_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:detail"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    scene: Annotated[str, Query(description="场景(resume|call)")],
+    version: Annotated[int, Path(description="方法论版本号", ge=1)],
+) -> JSONResponse:
+    # 清单是「只读」语义（与当前生效快照同属 detail 口径），复用 detail 权限串，不新增权限串。
+    # 场景走 query 参数：版本号在场景内唯一，跨场景可重号，路径里只带版本号会指向不明。
+    result_dict: SkillManifest = await RubricService(auth, db).manifest(scene=scene, version=version)
+    return SuccessResponse(data=result_dict, msg="获取方法论技能包清单成功")
 
 
 @CoachRubricRouter.post("/compile", summary="编译方法论技能包（agentskills.io 规范）", response_model=ResponseSchema[SkillCompileResult])

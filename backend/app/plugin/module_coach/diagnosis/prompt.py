@@ -11,6 +11,9 @@
 而 ``LLMClient.chat_json`` 只发 ``response_format={"type":"json_object"}``，
 **pydantic 的字段描述到不了模型** → 方向只能靠提示词字符串声明，
 否则模型会把 level 的档位直觉套到 severity 上 → 严重度系统性反转 → 得分反向。
+
+**``criteria_text`` 是可选的末位参数**：给了就用它替换「评判维度」块
+（两段式只装载被挑中维度的分片）；不给走既有全量渲染 → **单段路径逐字不变**。
 """
 
 from __future__ import annotations
@@ -19,25 +22,37 @@ from app.plugin.module_coach.resume.schema import ResumeStructure
 from app.plugin.module_coach.rubric.schema import RubricSnapshot
 
 
-def build_diagnosis_prompt(rubric: RubricSnapshot, resume: ResumeStructure, raw_text: str) -> str:
+def build_diagnosis_prompt(
+    rubric: RubricSnapshot,
+    resume: ResumeStructure,
+    raw_text: str,
+    criteria_text: str | None = None,
+) -> str:
     """构造诊断提示词。
 
     参数:
     - rubric (RubricSnapshot): 当前生效的方法论快照。
     - resume (ResumeStructure): 结构化简历。
     - raw_text (str): 简历原文。
+    - criteria_text (str | None): **可选**的评判标准文本 ——
+      给了就用它替换「评判维度」块（两段式：只装载被挑中维度的分片）；
+      不给走既有全量渲染（单段路径**逐字不变**）。
 
     返回:
     - str: 完整提示词。
     """
-    dim_lines: list[str] = []
-    for d in rubric.dimensions:
-        criteria = "\n".join(f"      - level {c.level}: {c.desc}" for c in d.criteria)
-        dim_lines.append(
-            f"  - key: {d.key}\n    名称: {d.name}\n    权重: {d.weight}\n"
-            f"    方法论出处: {d.source_ref}\n    评判标准:\n{criteria}"
-        )
-    dims = "\n".join(dim_lines)
+    if criteria_text is None:
+        dim_lines: list[str] = []
+        for d in rubric.dimensions:
+            criteria = "\n".join(f"      - level {c.level}: {c.desc}" for c in d.criteria)
+            dim_lines.append(
+                f"  - key: {d.key}\n    名称: {d.name}\n    权重: {d.weight}\n"
+                f"    方法论出处: {d.source_ref}\n    评判标准:\n{criteria}"
+            )
+        dims = "\n".join(dim_lines)
+    else:
+        # 两段式：注入的是**按需装载**的分片文本（与装载预算计数的文本同源）
+        dims = criteria_text
 
     return (
         "你是资深求职辅导顾问，必须严格按照下面给定的评判维度（方法论）诊断简历。\n"

@@ -15,11 +15,12 @@
 """
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.base_model import ModelMixin, UserMixin
+from app.core.base_model import JSONType, ModelMixin, UserMixin
 
 
 class CoachRubricVersionModel(ModelMixin, UserMixin):
@@ -31,7 +32,8 @@ class CoachRubricVersionModel(ModelMixin, UserMixin):
     - ``status``：1 生效 / 0 历史；
     - ``file_path``：方法论文件相对路径（相对 ``RUBRIC_DIR``）；
     - ``checksum``：文件内容指纹（sha256 前 16 位）；
-    - ``published_at`` / ``published_by``：发布时间与发布人。
+    - ``manifest``：该版本编译出的**技能包清单**（含每维度真实 token 数与合计）——
+      装载预算要按它算，故随发布记录一起落库；存量行为 NULL（未发布过清单的版本）。
     """
 
     __tablename__: str = "coach_rubric_version"
@@ -42,5 +44,11 @@ class CoachRubricVersionModel(ModelMixin, UserMixin):
     status: Mapped[int] = mapped_column(Integer, default=0, nullable=False, index=True, comment="状态(1生效 0历史)")
     file_path: Mapped[str] = mapped_column(String(512), nullable=False, comment="方法论文件相对路径(相对 RUBRIC_DIR)")
     checksum: Mapped[str] = mapped_column(String(64), nullable=False, comment="内容指纹(sha256前16位)")
+    manifest: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONType,
+        default=None,
+        nullable=True,
+        comment="技能包清单(含每维度真实token数)",
+    )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None, nullable=True, comment="发布时间")
     published_by: Mapped[int | None] = mapped_column(Integer, default=None, nullable=True, index=True, comment="发布人ID")

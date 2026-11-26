@@ -44,6 +44,7 @@ dependencies = [
     "pypdf==7.1.1",                           # PDF 纯文本抽取（简历解析）
     "python-docx==1.2.0",                     # DOCX 纯文本抽取（简历解析）
     "pyyaml==6.0.3",                          # 方法论 YAML 解析（rubric 方法论引擎；显式声明，不靠 agno 的传递依赖）
+    "tiktoken>=0.14",                         # 方法论装载预算的 token 计数（编码表 vendored 进仓库，测试离线可跑）
 ]
 
 # 数据库驱动按需安装：uv sync --extra mysql / --extra postgres / --extra sqlite

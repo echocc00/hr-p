@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from app.core.base_schema import AuthSchema, CoreUserSchema
 from app.core.exceptions import CustomException
 from app.plugin.module_coach.rubric.loader import RubricLoader, parse_rubric_yaml
+from app.plugin.module_coach.rubric.manifest import build_manifest
 from app.plugin.module_coach.rubric.schema import RubricSnapshot
 from app.plugin.module_coach.rubric.service import RubricService
 from app.plugin.module_coach.rubric.skill import compile_skill, render_dimension_markdown, validate_frontmatter
@@ -204,16 +205,22 @@ def test_committed_resume_skill_package_matches_compiler_output(tmp_path: Path) 
 
     编译产物是**仓库资产**（入 Git）：方法论改了却忘了重编译，产物就会静默停留在旧版本。
     这条守护让「忘了重编译」变成一次明确的失败，而不是运行期才发现的口径漂移。
+
+    **比对对象是 ``build_manifest``**（现行编译器）而不是 ``compile_skill``：
+    Task 5 起，编译器会用 tiktoken 真实计数并把真实 token 数回填进 ``meta.yaml``
+    —— 入库的产物带的是真实计数，拿骨架版（0 占位）去比必然对不上。
     """
     snapshot = RubricLoader(root=REPO_ROOT / "rubric").load("resume", 1)
     out_dir = tmp_path / "skills" / "resume"
 
-    compile_skill(snapshot, out_dir)
+    build_manifest(snapshot, out_dir)
 
     committed = REPO_ROOT / "skills" / "resume" / "v1"
     assert committed.is_dir(), "仓库里缺少已编译的技能包 skills/resume/v1/"
     # 两边都按**版本目录**为根比对（否则相对路径层级不同，比的不是同一棵树）
     assert _read_tree(out_dir / "v1") == _read_tree(committed), "已入库的技能包与编译器输出不一致，请重新编译并提交"
+    # 入库产物必须带**真实** token 数（不是 0 占位）
+    assert "tokens: 0" not in (committed / "meta.yaml").read_text(encoding="utf-8")
 
 
 async def test_service_compile_writes_skill_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
