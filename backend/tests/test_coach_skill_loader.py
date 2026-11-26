@@ -4,7 +4,8 @@
 
 1. **token 计数是真的**：tiktoken 真实计数 —— 非零、随文本变长单调不减，
    且与 tiktoken 自身的口径一致（不是「随便估个数」）；
-2. **计数离线**：编码表 vendored 进仓库 → 计数过程**不联网**（掐掉网络也不炸）；
+2. **计数离线**：编码表 vendored 进仓库 → 计数过程**不联网**（掐掉 socket 也不炸）；
+   这条守护必须**真能杀死**「表不在仓库里」的回归（见该用例的注释）；
 3. **编码表取不到要报错**：绝不静默返回 0 —— 静默 0 会让装载预算形同虚设；
 4. **超预算抛错、绝不截断**（N1）：宁可失败也不注入超预算内容；
 5. **只装载被点名的维度**：未点名的维度文本一个字符都不许出现；
@@ -18,7 +19,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
+import socket
 import textwrap
 from pathlib import Path
 from typing import Any, get_args
@@ -26,12 +29,14 @@ from typing import Any, get_args
 import pytest
 import requests
 import sqlalchemy as sa
+import tiktoken.registry
 from sqlalchemy.dialects import postgresql, sqlite
 
 from app.config.path_conf import ALEMBIC_VERSION_DIR
 from app.core.base_schema import AuthSchema, CoreUserSchema
 from app.core.exceptions import CustomException
-from app.plugin.module_coach.rubric.loader import parse_rubric_yaml
+from app.plugin.module_coach.rubric import manifest as manifest_module
+from app.plugin.module_coach.rubric.loader import RubricLoader, parse_rubric_yaml
 from app.plugin.module_coach.rubric.manifest import (
     build_manifest,
     count_tokens,
@@ -43,6 +48,12 @@ from app.plugin.module_coach.rubric.service import RubricService
 from app.plugin.module_coach.rubric.skill import render_dimension_markdown
 from app.plugin.module_coach.rubric.skill_schema import SkillManifest
 from app.plugin.module_coach.setting import coach_settings
+
+# tiktoken 缓存文件的命名规则：``sha1(blob 下载 URL)`` 的十六进制
+# （见 ``tiktoken.load.read_file_cached``）—— 文件名必须**逐字**是这个值，
+# 改了名 tiktoken 就找不到它、转去联网下载。
+CL100K_BASE_BLOB_URL: str = "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken"
+VENDORED_CACHE_FILE: str = hashlib.sha1(CL100K_BASE_BLOB_URL.encode()).hexdigest()
 
 # 一份**完全合法**的方法论 YAML（权重和 1.0、每维度带 source_ref 与 criteria）：
 # 三个维度 —— 与仓库里 resume 场景的真实形状一致（两段式阈值是 2，三维度才会进两段式）。
@@ -87,6 +98,20 @@ def _snapshot() -> RubricSnapshot:
     - RubricSnapshot: 解析校验通过的方法论快照。
     """
     return parse_rubric_yaml(VALID_RUBRIC, "resume/v1.yaml")
+
+
+def _reset_encoding_cache() -> None:
+    """清掉进程内的编码器缓存（自己的 lru_cache + tiktoken 的全局注册表）。
+
+    不清的话，后面的用例会直接拿到**前面用例已经建好**的编码器 ——
+    那时既不会去碰缓存目录、也不会联网，「离线」这条守护就成了摆设
+    （变异 M4：把缓存目录指到空目录，守护依然存活）。
+
+    返回:
+    - None: 无。
+    """
+    manifest_module._get_encoding.cache_clear()
+    tiktoken.registry.ENCODINGS.clear()
 
 
 @pytest.fixture
@@ -142,20 +167,61 @@ def test_count_tokens_is_monotonic_across_lengths() -> None:
 
 
 def test_count_tokens_works_offline_with_vendored_table(monkeypatch: pytest.MonkeyPatch) -> None:
-    """编码表 vendored 进仓库 → 计数**不联网**（掐掉网络也不炸）。
+    """编码表 vendored 进仓库 → 计数**完全离线**（掐掉 socket 也不炸）。
 
     为什么这条重要：装载预算依赖真实计数，而真实计数依赖那张 1.6MB 的编码表 ——
     它若在运行期下载，容器首次启动就要出网，测试也会随网络抖动而失败。
+
+    **这条守护必须真能杀死「表不在仓库里」这个回归**，所以四件事一件都不能省：
+    ① 断言**精确的**缓存文件名存在且非空（只断言「目录非空」会被 README.md 骗过）；
+    ② 清掉进程内的编码器缓存（自己的 lru_cache **和** tiktoken 的全局注册表）——
+       不清的话本例会**复用**前面用例已经建好的编码器，等于一次网络都没试过；
+    ③ 堵 **socket 层**（不只是 ``requests.get``）：下载走的是 socket，堵 HTTP 库不够；
+    ④ 断言这次运行**没有**把编码表重新下载出来（mtime 不变）。
     """
     cache_dir = Path(coach_settings.LLM_TOKENIZER_CACHE_DIR)
-    assert cache_dir.is_dir(), f"仓库里缺少 vendored 编码表目录：{cache_dir}"
-    assert any(cache_dir.iterdir()), f"vendored 编码表目录是空的：{cache_dir}"
+    table_path = cache_dir / VENDORED_CACHE_FILE
+    assert table_path.is_file(), f"仓库里缺少 vendored 编码表：{table_path}"
+    assert table_path.stat().st_size > 1_000_000, f"vendored 编码表不完整：{table_path}"
+    mtime_before = table_path.stat().st_mtime_ns
+
+    # ② 清缓存：否则本例拿到的是前面用例建好的编码器，压根不会去碰缓存目录
+    _reset_encoding_cache()
 
     def _no_network(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("token 计数不得联网（编码表应已 vendored 进仓库）")
 
+    monkeypatch.setattr(socket.socket, "connect", _no_network)
     monkeypatch.setattr(requests, "get", _no_network)
+
     assert count_tokens("成果量化") > 0
+
+    # ④ 这次运行没有把表重新下载出来（否则「离线」就是假的）
+    assert table_path.is_file(), "vendored 编码表不得被删掉"
+    assert table_path.stat().st_mtime_ns == mtime_before, "vendored 编码表被重新下载了（mtime 变了）"
+
+
+def test_count_tokens_fails_loudly_when_vendored_table_is_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """缓存目录里没有编码表 → **立刻失败**（不许静默去网上下载）。
+
+    这条是「离线」那条的**反面**：缓存目录指到空目录 + 断网 → 必须抛可读错误。
+    没有它，缺表时 tiktoken 会**默默联网下载**（容器首次启动就要出网，
+    无出网环境里则表现为运行期 500，而不是一条红测试）。
+    """
+    monkeypatch.setattr(coach_settings, "LLM_TOKENIZER_CACHE_DIR", tmp_path / "empty-cache")
+    _reset_encoding_cache()
+
+    def _no_network(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("缓存目录里没有编码表时不得联网下载")
+
+    monkeypatch.setattr(socket.socket, "connect", _no_network)
+    monkeypatch.setattr(requests, "get", _no_network)
+
+    with pytest.raises(CustomException) as exc:
+        count_tokens("成果量化")
+
+    assert "no-such" not in str(exc.value)
+    assert str(coach_settings.LLM_TOKENIZER_CACHE_DIR) in str(exc.value), "错误消息必须指明缓存目录"
 
 
 def test_count_tokens_raises_readable_error_when_encoding_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -274,44 +340,61 @@ def test_loader_reports_missing_skill_package(tmp_path: Path, monkeypatch: pytes
 # ============================================================
 
 
-class _EmptyResult:
-    """``db.execute()`` 的最小替身：一行也没有。"""
+class _FakeRows:
+    """``db.execute()`` 的最小替身：一组行（支持 ``all()`` 与 ``first()``）。"""
 
-    def scalars(self) -> _EmptyResult:
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def scalars(self) -> _FakeRows:
         """返回自身（模拟 ``ScalarResult`` 的链式调用）。
 
         返回:
-        - _EmptyResult: 自身。
+        - _FakeRows: 自身。
         """
         return self
 
     def all(self) -> list[Any]:
-        """返回空列表。
+        """返回全部行。
 
         返回:
-        - list[Any]: 空列表。
+        - list[Any]: 全部行。
         """
-        return []
+        return list(self._rows)
+
+    def first(self) -> Any:
+        """返回第一行（没有则 None）。
+
+        返回:
+        - Any: 第一行。
+        """
+        return self._rows[0] if self._rows else None
 
 
 class _FakePublishDb:
-    """发布路径的最小数据库替身：记录 ``add`` 进去的版本行。"""
+    """发布路径的最小数据库替身：记录 ``add`` 进去的版本行，并可预置存量行。"""
 
-    def __init__(self) -> None:
+    def __init__(self, rows: list[Any] | None = None) -> None:
+        """初始化替身。
+
+        参数:
+        - rows (list[Any] | None): 预置的存量行（模拟库里已有的版本记录）。
+        """
         self.added: list[Any] = []
         self.statements: list[Any] = []
+        self.rows: list[Any] = list(rows or [])
 
-    async def execute(self, statement: Any) -> _EmptyResult:
-        """执行语句（不落库），返回空结果集。
+    async def execute(self, statement: Any) -> _FakeRows:
+        """执行语句（不落库），返回预置的行。
 
         参数:
         - statement (Any): SQLAlchemy 语句。
 
         返回:
-        - _EmptyResult: 空结果集。
+        - _FakeRows: 预置的行。
         """
         self.statements.append(statement)
-        return _EmptyResult()
+        return _FakeRows(self.rows)
 
     def add(self, obj: Any) -> None:
         """收下要落库的对象，并补上落库时才会有的默认值（模拟自增与列默认值）。
@@ -357,6 +440,67 @@ async def test_publish_stores_manifest_with_token_counts(tmp_path: Path, monkeyp
     snapshot = _snapshot()
     for dim, ref in zip(snapshot.dimensions, stored["dimensions"], strict=True):
         assert ref["tokens"] == count_tokens(render_dimension_markdown(dim))
+
+
+def _legacy_row(checksum: str) -> CoachRubricVersionModel:
+    """造一条「Task 5 之前发布过」的存量行（清单为空、生效中）。
+
+    参数:
+    - checksum (str): 方法论文件的内容指纹。
+
+    返回:
+    - CoachRubricVersionModel: 存量版本行。
+    """
+    row = CoachRubricVersionModel(
+        scene="resume",
+        version=1,
+        status=1,
+        file_path="resume/v1.yaml",
+        checksum=checksum,
+        manifest=None,
+    )
+    row.id = 5
+    row.is_deleted = False
+    return row
+
+
+async def test_publish_backfills_manifest_for_legacy_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """存量已发布行（清单为空）→ 幂等发布时**回填**清单，且回填是幂等的。
+
+    为什么必须有这条：``publish`` 对「同一 checksum 且已生效」会**早退**（幂等），
+    早退点在写清单**之前** → Task 5 之前发布过的行永远拿不到清单，
+    而清单接口给的补救建议「重新发布后再读取」恰好走的是这条早退路径 —— **空操作**。
+    """
+    rubric_root = tmp_path / "rubric"
+    (rubric_root / "resume").mkdir(parents=True)
+    (rubric_root / "resume" / "v1.yaml").write_text(VALID_RUBRIC, encoding="utf-8")
+    monkeypatch.setattr(coach_settings, "RUBRIC_DIR", rubric_root)
+    monkeypatch.setattr(coach_settings, "SKILLS_DIR", tmp_path / "skills")
+
+    checksum = RubricLoader(root=rubric_root).checksum_of(rubric_root / "resume" / "v1.yaml")
+    legacy = _legacy_row(checksum)
+    db = _FakePublishDb([legacy])
+    service = RubricService(AuthSchema(user=CoreUserSchema(id=1, username="tester", is_superuser=True)), db)
+
+    await service.publish(scene="resume", file_path="resume/v1.yaml")
+
+    assert not db.added, "幂等发布不得新增行"
+    assert legacy.manifest is not None, "存量行必须被回填清单（否则接口给的补救建议是空操作）"
+    assert legacy.manifest["total_tokens"] > 0
+    assert all(dim["tokens"] > 0 for dim in legacy.manifest["dimensions"])
+    # 回填的内容与正常发布落库的一致（同一段文本、同一套计数）
+    expected = build_manifest(_snapshot())
+    assert legacy.manifest == expected.model_dump()
+
+    # 再发布一次：内容逐字相同（回填幂等，不产生不同内容）
+    first = dict(legacy.manifest)
+    await service.publish(scene="resume", file_path="resume/v1.yaml")
+    assert legacy.manifest == first, "重复发布不得改变已回填的清单"
+
+    # 清单接口此时能读出清单（不再报「没有技能包清单」）
+    read = await service.manifest(scene="resume", version=1)
+    assert read.total_tokens == legacy.manifest["total_tokens"]
+    assert read.dimensions[0].tokens == legacy.manifest["dimensions"][0]["tokens"]
 
 
 # ============================================================
