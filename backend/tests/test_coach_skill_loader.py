@@ -489,7 +489,7 @@ async def test_publish_backfills_manifest_for_legacy_row(tmp_path: Path, monkeyp
     assert legacy.manifest["total_tokens"] > 0
     assert all(dim["tokens"] > 0 for dim in legacy.manifest["dimensions"])
     # 回填的内容与正常发布落库的一致（同一段文本、同一套计数）
-    expected = build_manifest(_snapshot())
+    expected = build_manifest(RubricLoader(root=rubric_root).load("resume", 1))
     assert legacy.manifest == expected.model_dump()
 
     # 再发布一次：内容逐字相同（回填幂等，不产生不同内容）

@@ -246,6 +246,16 @@ class RubricService:
             )
         if target is not None and target.checksum == checksum and target.status == RUBRIC_STATUS_ACTIVE:
             # 幂等：同一份内容重复发布 → 不新增行、不改动生效状态与发布时间
+            if target.manifest is None:
+                # 存量行（Task 5 之前发布过的）没有清单 → **回填**它。
+                # 不回填的话，这条早退路径会让存量版本**永远**拿不到清单，
+                # 而清单接口给的补救建议「重新发布后再读取」恰好走的就是这条早退路径 ——
+                # **空操作**（用户照做多少次都读不到）。
+                # 回填内容与正常发布落库的一致（同一段文本、同一套计数），且**幂等**：
+                # 同一份快照算出来的清单逐字相同，重复发布不会产生不同内容。
+                target.manifest = build_manifest(snapshot).model_dump()
+                target.updated_id = user_id
+                await self.db.flush()
             return self._to_out_schema(target, snapshot)
 
         # 技能包清单（含每维度**真实 token 数**）—— 装载预算按它算，故随发布记录落库。

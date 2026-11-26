@@ -31,6 +31,7 @@ redis==7.1.0                           # 缓存 / 会话
 rich==15.0.0                           # 终端输出美化
 sqlalchemy==2.0.51                     # ORM
 sqlglot[rs]==27.8.0                    # SQL 解析
+tiktoken>=0.14                         # 方法论装载预算的 token 计数（编码表随包 vendored，运行时不出网）
 tinycss2==1.5.1                        # bleach 依赖
 typer==0.26.7                          # CLI 入口（main.py）
 ua-parser==1.0.2                       # UA 解析
