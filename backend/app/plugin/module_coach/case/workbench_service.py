@@ -168,6 +168,22 @@ class WorkbenchService:
         """
         self.auth = auth
         self.db = db
+        # 本次聚合的**可见案件集合**（实例状态，聚合期间只有一份）。
+        # None = 尚未算出 → 下游统计一律拒绝执行（fail loud，绝不退化成「不过滤」）。
+        self._visible_ids: list[int] | None = None
+
+    def _scope_ids(self) -> list[int]:
+        """取本次聚合的可见案件集合。
+
+        返回:
+        - list[int]: 可见案件 id 集合。
+
+        异常:
+        - RuntimeError: 集合尚未就位（内部调用顺序错误 —— 不允许「先聚合再过滤」）。
+        """
+        if self._visible_ids is None:
+            raise RuntimeError("工作台聚合的可见案件集合尚未就位（内部调用顺序错误）")
+        return self._visible_ids
 
     # ============================================================
     # 可见性（G8 的第一步）
@@ -189,11 +205,8 @@ class WorkbenchService:
         rows = (await self.db.execute(stmt)).scalars().all()
         return [int(row) for row in rows]
 
-    async def _visible_cases(self, visible_ids: list[int]) -> list[WorkbenchCaseBrief]:
+    async def _visible_cases(self) -> list[WorkbenchCaseBrief]:
         """取可见案件的摘要行。
-
-        参数:
-        - visible_ids (list[int]): 可见案件 id 集合。
 
         返回:
         - list[WorkbenchCaseBrief]: 案件摘要列表。
@@ -207,7 +220,7 @@ class WorkbenchService:
                     CoachCaseModel.job_title,
                     CoachCaseModel.job_company,
                     CoachCaseModel.owner_id,
-                ).where(CoachCaseModel.id.in_(visible_ids))
+                ).where(CoachCaseModel.id.in_(self._scope_ids()))
             )
         ).all()
         return [
@@ -225,7 +238,6 @@ class WorkbenchService:
     async def _case_ids_with(
         self,
         model: type,
-        visible_ids: list[int],
         **conditions: Any,
     ) -> set[int]:
         """取「可见案件里满足条件」的案件 id 集合。
@@ -234,18 +246,26 @@ class WorkbenchService:
         所以「先算可见集合、再过滤」的顺序是**结构性**成立的，
         不是靠调用方自觉。
 
+        **可见案件集合从实例状态取**（``self._visible_ids``），**不接受入参** ——
+        入参版只靠 4 处调用点「记得传对」，一次重构就可能悄悄传漏/传错，
+        于是「先聚合再过滤」重新长出来（这正是审查轮 I-1 记录的变异）。
+        集合在 ``summary()`` 里**先算一次**再置位；没置位就调用 = 内部顺序错误，
+        直接抛错（fail loud），不会退化成「不过滤」。
+
         参数:
         - model (type): 下游模型（需含 ``case_id`` 与 ``is_deleted`` 列）。
-        - visible_ids (list[int]): 可见案件 id 集合。
         - **conditions: 额外列条件（如 ``status == 0``）。
 
         返回:
         - set[int]: 命中的案件 id 集合。
+
+        异常:
+        - RuntimeError: 可见案件集合尚未就位（内部调用顺序错误）。
         """
         rows = (
             await self.db.execute(
                 select(model.case_id).where(
-                    model.case_id.in_(visible_ids),
+                    model.case_id.in_(self._scope_ids()),
                     model.is_deleted == false(),
                     *[getattr(model, key) == value for key, value in conditions.items()],
                 )
@@ -263,19 +283,20 @@ class WorkbenchService:
         返回:
         - WorkbenchSummary: 聚合结果。
         """
-        visible_ids = await self._visible_case_ids()
-        if not visible_ids:
+        # ① 先算可见案件集合（**整轮聚合只此一份**）→ 置为实例状态
+        self._visible_ids = await self._visible_case_ids()
+        if not self._visible_ids:
             return WorkbenchSummary(by_stage=_empty_by_stage())
 
-        cases = await self._visible_cases(visible_ids)
+        cases = await self._visible_cases()
         by_stage = _empty_by_stage()
         for case in cases:
             key = str(case.stage)
             by_stage[key] = by_stage.get(key, 0) + 1
 
-        todo = await self._todo(visible_ids, cases)
+        todo = await self._todo(cases)
         name_by_case_id = {case.id: case.name for case in cases}
-        recent_events = await self._recent_events(visible_ids, name_by_case_id)
+        recent_events = await self._recent_events(name_by_case_id)
 
         return WorkbenchSummary(
             todo=todo,
@@ -285,38 +306,35 @@ class WorkbenchService:
             total_cases=len(cases),
         )
 
-    async def _todo(self, visible_ids: list[int], cases: list[WorkbenchCaseBrief]) -> WorkbenchTodo:
+    async def _todo(self, cases: list[WorkbenchCaseBrief]) -> WorkbenchTodo:
         """算四类待办（全部按**案件**计数）。
 
         参数:
-        - visible_ids (list[int]): 可见案件 id 集合。
         - cases (list[WorkbenchCaseBrief]): 可见案件摘要。
 
         返回:
         - WorkbenchTodo: 四类待办计数。
         """
         # 待诊断：还没诊断过、且流程仍在进行中（已流失的案件不该再出现在待办里）
-        reported = await self._case_ids_with(CoachDiagnosisReportModel, visible_ids)
+        reported = await self._case_ids_with(CoachDiagnosisReportModel)
         diagnose = sum(1 for case in cases if case.stage != CASE_STAGE_LOST and case.id not in reported)
 
         # 待审核：有「未审」的诊断漏洞 → 猎头得逐条裁决 AI 的判断
-        review = len(await self._case_ids_with(CoachDiagnosisFindingModel, visible_ids, adopt_state=FINDING_ADOPT_UNREVIEWED))
+        review = len(await self._case_ids_with(CoachDiagnosisFindingModel, adopt_state=FINDING_ADOPT_UNREVIEWED))
 
         # 待准备 / 待跟进：沟通轮次的两个进行中状态
-        prep = len(await self._case_ids_with(CoachCaseRoundModel, visible_ids, status=ROUND_STATUS_PREPARING))
-        followup = len(await self._case_ids_with(CoachCaseRoundModel, visible_ids, status=ROUND_STATUS_IN_PROGRESS))
+        prep = len(await self._case_ids_with(CoachCaseRoundModel, status=ROUND_STATUS_PREPARING))
+        followup = len(await self._case_ids_with(CoachCaseRoundModel, status=ROUND_STATUS_IN_PROGRESS))
 
         return WorkbenchTodo(diagnose=diagnose, review=review, prep=prep, followup=followup)
 
     async def _recent_events(
         self,
-        visible_ids: list[int],
         name_by_case_id: dict[int, str],
     ) -> list[WorkbenchEventBrief]:
         """取最近事件流（只含可见案件的事件）。
 
         参数:
-        - visible_ids (list[int]): 可见案件 id 集合。
         - name_by_case_id (dict[int, str]): 案件 id → 候选人姓名。
 
         返回:
@@ -325,7 +343,7 @@ class WorkbenchService:
         rows = (
             await self.db.execute(
                 select(CoachCaseEventModel)
-                .where(CoachCaseEventModel.case_id.in_(visible_ids))
+                .where(CoachCaseEventModel.case_id.in_(self._scope_ids()))
                 .order_by(CoachCaseEventModel.occurred_at.desc(), CoachCaseEventModel.id.desc())
                 .limit(RECENT_EVENT_LIMIT)
             )

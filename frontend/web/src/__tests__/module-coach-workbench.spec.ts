@@ -203,6 +203,41 @@ describe("角色化菜单 —— 员工与管理员的分岔", () => {
     expect(menuStore.getHomePath()).toBe(HOME_PAGE_PATH);
   });
 
+  /**
+   * F1 的「启用中（status === 0）」子句 —— 与后端发布闸门逐字同口径。
+   *
+   * 后端 `rubric/service.py:120` 判 `RoleModel.status == 0`：
+   * **停用**的 ADMIN 角色不算管理员（不能发布方法论）。
+   * 前端若漏掉这个子句 → 后端判「你不是管理员」、前端判「你是管理员」
+   * → 出现 F1 要防的那种互相矛盾身份（一边给管理后台壳层，一边被拒发布）。
+   */
+  it("持停用(status=1)的 ADMIN 角色 → 员工（与发布闸门同口径）", () => {
+    const userStore = useUserStore();
+    userStore.info = {
+      is_superuser: false,
+      roles: [{ id: 2, name: "停用管理员", code: "ADMIN", status: 1 }],
+    };
+
+    const merged = merge(EMPLOYEE_MENU, { isEmployee: true });
+    expect(merged.map((m) => m.path)).not.toContain("/home");
+
+    const menuStore = useMenuStore();
+    menuStore.setMenuList(EMPLOYEE_MENU);
+    expect(menuStore.getHomePath()).toBe(EMPLOYEE_HOME_PATH);
+  });
+
+  /** F1 的「超管」子句 —— 超管不看角色列表（后端 `ensure_admin` 先判 `user.is_superuser`）。 */
+  it("is_superuser=true 但 roles 为空 → 管理员（超管不看角色列表）", () => {
+    const userStore = useUserStore();
+    userStore.info = { is_superuser: true, roles: [] };
+
+    const menuStore = useMenuStore();
+    menuStore.setMenuList(ADMIN_MENU);
+    expect(menuStore.getHomePath()).toBe(HOME_PAGE_PATH);
+    expect(menuStore.menuList.map((m) => m.path)).toContain("/home");
+    expect(menuStore.menuList.map((m) => m.path)).toContain("/dashboard");
+  });
+
   it("底座导出的员工落地路径常量与用例一致（/coach/workbench，不是 /module_coach/workbench）", () => {
     expect((routerIndex as Record<string, unknown>).EMPLOYEE_HOME_PATH).toBe(EMPLOYEE_HOME_PATH);
   });

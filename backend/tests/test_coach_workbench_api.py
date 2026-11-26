@@ -329,6 +329,11 @@ def test_workbench_routes_are_registered(test_client) -> None:
 def test_workbench_summary_only_contains_own_cases(test_client) -> None:
     """顾问 A 的工作台聚合不得出现顾问 B 的任何 case_id（G8 + F7）。
 
+    **断言面覆盖聚合的每一个出口**（事件流 / 阶段分布 / **四类待办计数**）——
+    只守事件流与阶段分布、不守待办计数，就是「覆盖不对称」：
+    下一次把待办统计的可见性条件改坏（= 先聚合再过滤），CI 照样全绿，
+    而顾问 A 的工作台上会直接出现顾问 B 的待办数字（跨顾问计数泄露）。
+
     参数:
     - test_client: 应用 TestClient。
     """
@@ -338,8 +343,12 @@ def test_workbench_summary_only_contains_own_cases(test_client) -> None:
     case_a = _make_case(consultant_a["user_id"], f"工作台-A-{tag}", STAGE_PENDING_SCREEN)
     case_b = _make_case(consultant_b["user_id"], f"工作台-B-{tag}", STAGE_PENDING_CONTACT)
     try:
+        # 顾问 A 的案件：无诊断报告（→ 待诊断 1）+ 一个准备中轮次（→ 待准备 1）
         _make_downstream(case_a, report=False, finding=False, rounds=(0,))
-        _make_downstream(case_b, report=True, finding=True, rounds=(1,))
+        # 顾问 B 的案件：**故意**带上全部三类下游数据 ——
+        # 一条未审漏洞（→ 待审核）+ 一个准备中轮次（→ 待准备）+ 一个沟通中轮次（→ 待跟进）。
+        # 可见性一旦失效，这三项都会跑到顾问 A 的计数里 → 断言立刻红。
+        _make_downstream(case_b, report=True, finding=True, rounds=(0, 1))
         _make_event(case_a, "test.workbench.a")
         _make_event(case_b, "test.workbench.b")
 
@@ -358,6 +367,14 @@ def test_workbench_summary_only_contains_own_cases(test_client) -> None:
         assert total_by_stage == 1, f"阶段分布应只含顾问 A 的 1 个案件，实际 {total_by_stage}"
         assert int(data["by_stage"][str(STAGE_PENDING_SCREEN)]) == 1
         assert int(data["by_stage"][str(STAGE_PENDING_CONTACT)]) == 0, "顾问 B 的案件不得计入阶段分布"
+
+        # ④ 四类待办计数：**只含顾问 A 自己的案件**
+        # （顾问 B 的案件带着未审漏洞 / 准备中轮次 / 沟通中轮次 —— 任何一条漏进来都算泄露）
+        todo = data["todo"]
+        assert int(todo["diagnose"]) == 1, f"待诊断应只算顾问 A 自己的无报告案件，实际 {todo['diagnose']}"
+        assert int(todo["review"]) == 0, f"顾问 B 的未审漏洞不得计入顾问 A 的待审核，实际 {todo['review']}"
+        assert int(todo["prep"]) == 1, f"待准备应只算顾问 A 自己的准备中轮次，实际 {todo['prep']}"
+        assert int(todo["followup"]) == 0, f"顾问 B 的沟通中轮次不得计入顾问 A 的待跟进，实际 {todo['followup']}"
     finally:
         _cleanup_cases(case_a, case_b)
         _cleanup_consultants(consultant_a, consultant_b)
