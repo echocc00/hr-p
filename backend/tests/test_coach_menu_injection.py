@@ -6,10 +6,10 @@
    （``app/core/validator.py``）硬要求 type=1（目录）必须填 ``redirect``，
    缺失时 ``MenuService.tree()`` 会抛「目录类型必须填写重定向地址」，
    底座菜单树接口 500（修复轮 1 的 C-1 回归）。
-2. **该目录节点 hidden=False** —— Task 6 交付了 4 个 type=2 子页面后，目录必须
-   可见，否则整个子树在侧边栏不可见（页面永远点不出来）。
+2. **该目录节点 hidden=False** —— Task 6 交付了 4 个 type=2 子页面后（Task 3 又加了
+   「我的工作台」，共 6 个），目录必须可见，否则整个子树在侧边栏不可见（页面永远点不出来）。
    hidden 只影响前端渲染，后端 ``_load_menus`` 不过滤 hidden，type=3 的权限串照常下发。
-3. **coach 的权限串齐备且已授权给管理员角色**，且 4 个 type=2 页面菜单也已授权
+3. **coach 的权限串齐备且已授权给管理员角色**，且 6 个 type=2 页面菜单也已授权
    （非超管顾问只看得见被授予角色的菜单）。
 """
 
@@ -64,6 +64,10 @@ COACH_PAGE_ROUTE_NAMES: tuple[str, ...] = (
     "CoachCandidate",
     "CoachRubric",
     "CoachCaseDetail",
+    # Task 3：「我的工作台」—— 员工（普通顾问）的落地页。
+    # order=0 → 排在「案件列表」前 → 它是 coach 目录的**第一个子页面**，
+    # 目录的 redirect 因此指向它（见下方 redirect 断言）。
+    "CoachWorkbench",
 )
 
 COACH_PAGE_COMPONENT_PATHS: dict[str, str] = {
@@ -72,6 +76,7 @@ COACH_PAGE_COMPONENT_PATHS: dict[str, str] = {
     "CoachCandidate": "module_coach/candidate/index",
     "CoachRubric": "module_coach/rubric/index",
     "CoachCaseDetail": "module_coach/case/detail",
+    "CoachWorkbench": "module_coach/workbench/index",
 }
 
 # 页面菜单的可见性：详情页 hidden=True（不该占侧边栏的位置，靠案件列表页跳转进入；
@@ -82,6 +87,7 @@ COACH_PAGE_HIDDEN: dict[str, bool] = {
     "CoachCandidate": False,
     "CoachRubric": False,
     "CoachCaseDetail": True,
+    "CoachWorkbench": False,
 }
 
 
@@ -130,14 +136,15 @@ async def test_menu_tree_survives_coach_injection(test_client) -> None:
         coach = _find_node(tree, "Coach")
         assert coach is not None, "菜单树里应能找到 coach 目录节点"
         assert str(coach.get("redirect") or "").strip(), "coach 目录节点必须有 redirect（底座校验器硬要求）"
-        # Task 6：前端页面已交付（4 个 type=2 子页面）→ 目录必须可见，
+        # Task 6：前端页面已交付（Task 3 起共 6 个 type=2 子页面）→ 目录必须可见，
         # 否则整个子树在侧边栏不可见，页面永远点不出来。
         assert coach.get("hidden") is False, "coach 目录节点必须可见（前端页面已交付）"
         assert coach.get("type") == 1
         # 目录自身不是可渲染页面（component_path=None），redirect 必须指向第一个子页面
-        assert str(coach.get("redirect")).strip() == "/coach/case", "coach 目录的 redirect 应指向第一个子页面"
+        # Task 3：「我的工作台」order=0 → 成为第一个子页面 → redirect 随之指向它
+        assert str(coach.get("redirect")).strip() == "/coach/workbench", "coach 目录的 redirect 应指向第一个子页面"
 
-        # 5 个 type=2 子节点必须真的出现在菜单树里（页面出不出来全看这一步）
+        # 6 个 type=2 子节点必须真的出现在菜单树里（页面出不出来全看这一步）
         children = [c for c in (coach.get("children") or []) if c.get("type") == 2]
         by_route_name = {c.get("route_name"): c for c in children}
         for route_name, component_path in COACH_PAGE_COMPONENT_PATHS.items():
@@ -176,7 +183,7 @@ async def test_coach_permissions_granted_to_admin_roles(test_client) -> None:
         assert all(menu.type == 3 for menu in menus), "coach 权限串应注册为 type=3 按钮节点"
         assert all(menu.parent_id is not None for menu in menus), "coach 权限串应挂在 coach 目录下"
 
-        # 5 个 type=2 页面菜单也要存在，且 component_path 与前端视图文件对应
+        # 6 个 type=2 页面菜单也要存在，且 component_path 与前端视图文件对应
         pages = (
             await db.execute(select(MenuModel).where(MenuModel.route_name.in_(list(COACH_PAGE_ROUTE_NAMES))))
         ).scalars().all()
