@@ -1,14 +1,15 @@
 /**
- * coach 案件详情（时间轴）+ 案件列表入口 —— 前端页面的行为守护
+ * coach 案件详情（时间轴 + 沟通轮次）+ 案件列表入口 —— 前端页面的行为守护
  *
- * 覆盖五件事：
+ * 覆盖六件事：
  * 1. 页面按路由里的案件 ID 拉时间轴，事件按「时间 + 类型 + payload 摘要」渲染；
  * 2. 阶段变更事件给出**人能看懂**的摘要（「待筛 → 待沟通」而不是 from=0, to=1）；
  * 3. 空时间轴给出明确提示（不是白屏）；
  * 4. **案件列表存在指向详情的入口**（修复轮 1 · D-2：动态路由由后端菜单驱动，
  *    没有入口 → 详情页在真实应用里打不开）；
  * 5. **列表只展示后端给的合法去向**（修复轮 1 · D-3：前端不再用 `(stage + 1) % 6`
- *    猜下一步 —— 猜法在「已流失」这种终态上会发出必然被拒的请求）。
+ *    猜下一步 —— 猜法在「已流失」这种终态上会发出必然被拒的请求）；
+ * 6. **沟通轮次区块**：每轮展开显示该轮目标、状态与该轮的沟通记录（Task 2）。
  */
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   timeline: vi.fn(),
   listCase: vi.fn(),
   updateCaseStage: vi.fn(),
+  listRounds: vi.fn(),
+  listCommunications: vi.fn(),
 }));
 
 vi.mock("@/api/module_coach/case", () => ({
@@ -27,6 +30,8 @@ vi.mock("@/api/module_coach/case", () => ({
     timeline: mocks.timeline,
     listCase: mocks.listCase,
     updateCaseStage: mocks.updateCaseStage,
+    listRounds: mocks.listRounds,
+    listCommunications: mocks.listCommunications,
   },
 }));
 
@@ -75,6 +80,56 @@ const CASES = [
   { id: 8, name: "李四", stage: 5, allowed_next_stages: [] },
 ];
 
+/** 沟通轮次：第 1 轮沟通中、第 2 轮已复盘 */
+const ROUNDS = [
+  {
+    id: 11,
+    case_id: 7,
+    round_no: 1,
+    status: 1,
+    goal: "对齐岗位画像",
+    summary: null,
+    started_at: "2026-11-26 10:00:00",
+    ended_at: null,
+  },
+  {
+    id: 12,
+    case_id: 7,
+    round_no: 2,
+    status: 2,
+    goal: "打磨简历第 2 版",
+    summary: "候选人认可改写方案",
+    started_at: "2026-11-26 14:00:00",
+    ended_at: "2026-11-26 15:00:00",
+  },
+];
+
+/** 沟通记录：两条分别挂在两轮上 */
+const COMMUNICATIONS = [
+  {
+    id: 21,
+    case_id: 7,
+    round_id: 11,
+    kind: 0,
+    goal: "对齐岗位画像",
+    discussed: "候选人关注面试官提问方式",
+    concerns: "担心项目深度不够",
+    outcome: "约下周复盘",
+    next_action: "改写项目描述",
+  },
+  {
+    id: 22,
+    case_id: 7,
+    round_id: 12,
+    kind: 0,
+    goal: "打磨简历第 2 版",
+    discussed: "认可改写方案",
+    concerns: null,
+    outcome: null,
+    next_action: null,
+  },
+];
+
 async function mountPage() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -109,6 +164,8 @@ describe("coach 案件详情（时间轴）", () => {
     vi.clearAllMocks();
     mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
     mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
   });
 
   it("按案件 ID 拉时间轴并渲染事件行", async () => {
@@ -142,6 +199,48 @@ describe("coach 案件详情（时间轴）", () => {
 
     expect(wrapper.find('[data-testid="case-timeline-empty"]').exists()).toBe(true);
     expect(wrapper.findAll('[data-testid="case-event-row"]')).toHaveLength(0);
+  });
+});
+
+describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+  });
+
+  it("按案件 ID 拉轮次与沟通记录，每轮显示目标、状态与该轮沟通内容", async () => {
+    const wrapper = await mountPage();
+
+    expect(mocks.listRounds).toHaveBeenCalledWith(7);
+    expect(mocks.listCommunications).toHaveBeenCalledWith(7);
+
+    const items = wrapper.findAll('[data-testid="case-round-item"]');
+    expect(items).toHaveLength(2);
+
+    // 第 1 轮：轮次序号、状态、目标 + 该轮的沟通记录
+    expect(items[0]?.text()).toContain("第 1 轮");
+    expect(items[0]?.text()).toContain("沟通中");
+    expect(items[0]?.text()).toContain("对齐岗位画像");
+    expect(items[0]?.text()).toContain("候选人关注面试官提问方式");
+    expect(items[0]?.text()).toContain("担心项目深度不够");
+
+    // 第 2 轮：状态与小结
+    expect(items[1]?.text()).toContain("第 2 轮");
+    expect(items[1]?.text()).toContain("已复盘");
+    expect(items[1]?.text()).toContain("候选人认可改写方案");
+  });
+
+  it("没有轮次时给出明确提示，不留白屏", async () => {
+    mocks.listRounds.mockResolvedValue({ data: { data: [] } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: [] } });
+
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="case-rounds-empty"]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="case-round-item"]')).toHaveLength(0);
   });
 });
 
