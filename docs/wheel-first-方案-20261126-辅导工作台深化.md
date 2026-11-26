@@ -21,6 +21,7 @@
 | ① 底座改动申请 | **批准**改 3 处前端底座文件（`router/index.ts:30`、`menu.store.ts:67`、`MenuProcessor.ts:344-353`，≤10 行）。守护：先写「员工落地路径/菜单」红测试 + 改后补「管理员侧不变」对照测试 |
 | ② 两段式诊断 | **默认单段**（一次 LLM 调用、全量注入），**两段式作为可选开关**；两段式只在「维度数超阈值」或「显式开启」时启用。阈值在 Task 5 用 spike 对比「漏检率 vs 成本」后定 |
 | ③ 方案定版 | **定版**，进 writing-plans（9 个 Task），再进 executing-plans |
+| ④ **底座改动第 4 处追加批准**（2026-11-27，Task 3 独立审查后） | **批准**再改 `frontend/web/src/router/guards.ts`（+4~6 行，0 删除）—— 审查者实测：vue-router **先**应用静态根路由的 `redirect:"/home"`、**再**跑守卫 → 员工登录后的**首次**落地页是演示仪表盘，原 3 处改动够不到。修法：在守卫里按 `menuStore.getHomePath()` 把 `/home` 改判到角色落地路径。<br>**用户同时裁定**：`menu.store.ts` 有效改动约 34 行、超出「≤10 行/处」字面约束 → **接受现状，不再收紧** |
 
 > ② 的含义很重要：**本轮不把成本翻倍**。两段式是**为长上下文预留的能力**，不是默认路径。
 > 这也意味着 M8 的实现顺序后移到 Task 5（与 M7 同批），且「维度数超阈值自动切换」默认**关闭**。
@@ -358,6 +359,7 @@ POST   /coach/case/{id}/call-prep          → CallPrep { round_id, goals[], mus
 | 1 | `frontend/web/src/router/index.ts:30` | `export const HOME_PAGE_PATH = "/home";` | 改为**按角色派生**（或改为从首菜单取） | 1–3 行 |
 | 2 | `frontend/web/src/store/modules/menu.store.ts:64-68`（`setMenuList`） | `setHomePath(HOME_PAGE_PATH \|\| getFirstMenuPath(merged));` | `HOME_PAGE_PATH` 非空 → `\|\|` **短路**，`getFirstMenuPath` 永远用不上 | 1 行（配合 #1） |
 | 3 | `frontend/web/src/router/MenuProcessor.ts:326-356`（`mergeShellRoutesIntoMenu`） | `tryPush(mergeShellHomeMenu)` + 无条件注入 `/dashboard` | 对**员工角色**跳过壳层注入 | 3–6 行 |
+| 4 | `frontend/web/src/router/guards.ts`（**2026-11-27 追加批准**） | 守卫用**常量** `HOME_PAGE_PATH`（`/home`）做兜底与改判，而 `/home` 是**静态注册**的演示仪表盘、且属壳层路径恒放行 | 在 `handleDynamicRoutes` 返回后按 `menuStore.getHomePath()` 把 `/home` 改判到角色落地路径 | 4–6 行（0 删除） |
 
 **为什么「零底座改动的替代路径」不成立**（逐条验证过，不是推测）：
 
