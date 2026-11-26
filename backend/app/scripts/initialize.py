@@ -60,7 +60,10 @@ class InitializeData:
         # redirect 指向**第一个子页面**（Task 6 · 裁决 K）：目录节点 component_path=None，
         # 前端 MenuProcessor.mapMenuNode 不给它挂组件 → /coach 自身不是可渲染页面，
         # 指向自己会白屏。只改 redirect，不动 route_path（仍是 /coach）。
-        "redirect": "/coach/case",
+        # Task 3：「我的工作台」order=0 → 成为第一个子页面 → redirect 随之指向它。
+        # （员工往往只被授予「我的工作台」这一页 → redirect 若还指着 /coach/case，
+        #   点目录就会跳到**没注册**的路由 = 空白页。）
+        "redirect": "/coach/workbench",
         # 前端页面已在 Task 6 交付（4 个 type=2 子页面），目录不再隐藏。
         # 仍保持隐藏只会让整个子树在侧边栏不可见；hidden 只影响前端渲染，
         # 后端 _load_menus 不过滤 hidden，type=3 的权限串照常下发给前端（修复轮 1 · I-3）。
@@ -79,6 +82,22 @@ class InitializeData:
     # 底座种子自己就有 17 组 type=2/type=3 同名 permission，这是底座的正常范式；
     # 若沿用「按 permission 判重」的按钮注入路径，页面行会被判为「已存在」而永远不出现。
     _COACH_MENU_PAGES: list[dict[str, Any]] = [
+        {
+            # Task 3：「我的工作台」—— 员工（普通顾问）的落地页。
+            # order=0 → 排在「案件列表」前 → 它是 coach 目录的第一个子页面。
+            # 权限串沿用既有的 module_coach:case:query（**不新增**权限串）：
+            # type=2 页面行携带的 permission 同样计入用户的权限集合
+            # （app/modules/system/auth/service.py::_get_user_permissions），
+            # 故把它分给某个角色，该角色就能调用工作台接口。
+            "name": "我的工作台",
+            "route_name": "CoachWorkbench",
+            "route_path": "workbench",
+            "component_path": "module_coach/workbench/index",
+            "permission": "module_coach:case:query",
+            "icon": "ri:home-smile-line",
+            "title": "我的工作台",
+            "order": 0,
+        },
         {
             "name": "案件列表",
             "route_name": "CoachCase",

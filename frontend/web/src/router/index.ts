@@ -29,6 +29,15 @@ export async function initRouter(app: App<Element>): Promise<void> {
 /** 首页 path，供外部获取（须与静态路由首页子路由 path 一致） */
 export const HOME_PAGE_PATH = "/home";
 
+/**
+ * 员工（普通顾问）的落地页 path
+ *
+ * 路由由**后端菜单树**驱动：coach 目录 `route_path` = `/coach`，
+ * 其下页面 `route_path` = `workbench` → 父子拼成 **`/coach/workbench`**
+ * （不是 `/module_coach/workbench` —— 那是组件文件在 `src/views/` 下的位置）。
+ */
+export const EMPLOYEE_HOME_PATH = "/coach/workbench";
+
 export { HOME_ROUTE_NAME, ROOT_LAYOUT_ROUTE_NAME };
 
 /** iframe 路由管理器 */

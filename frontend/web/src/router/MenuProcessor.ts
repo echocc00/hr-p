@@ -322,8 +322,16 @@ function dashboardRoutesToShellMenu(route: AppRouteRecord, parentAbs = ""): AppR
   return { ...route, path: fullPath, meta, children, component: undefined, redirect: undefined };
 }
 
-/** 将壳层路由（/home、/dashboard）合并到菜单列表 */
-export function mergeShellRoutesIntoMenu(menuList: AppRouteRecord[]): AppRouteRecord[] {
+/**
+ * 将壳层路由（/home、/dashboard）合并到菜单列表
+ *
+ * `options.isEmployee` 为真时**不注入**管理后台壳层（员工只看见「辅导工作台」）；
+ * 默认为 `undefined` = 保持原行为（既有调用点零影响）。
+ */
+export function mergeShellRoutesIntoMenu(
+  menuList: AppRouteRecord[],
+  options?: { isEmployee?: boolean }
+): AppRouteRecord[] {
   const paths = new Set<string>();
   const names = new Set<string>();
   collectPathsAndNames(menuList, paths, names);
@@ -347,9 +355,12 @@ export function mergeShellRoutesIntoMenu(menuList: AppRouteRecord[]): AppRouteRe
     meta: { ...HOME_MENU_META, shellRoute: true },
   };
 
-  tryPush(mergeShellHomeMenu);
-  if (!paths.has("/dashboard")) {
-    tryPush(dashboardRoutesToShellMenu(getDashboardMenuTreeForMerge()));
+  // 员工（普通顾问）：不注入管理后台壳层（他们只看见「辅导工作台」）
+  if (!options?.isEmployee) {
+    tryPush(mergeShellHomeMenu);
+    if (!paths.has("/dashboard")) {
+      tryPush(dashboardRoutesToShellMenu(getDashboardMenuTreeForMerge()));
+    }
   }
 
   if (additions.length === 0) return menuList;

@@ -32,8 +32,49 @@ import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import type { AppRouteRecord } from "@/types/router";
 import { getFirstMenuPath } from "@utils";
-import { HOME_PAGE_PATH } from "@/router";
+import { useUserStore } from "@stores";
+import { EMPLOYEE_HOME_PATH, HOME_PAGE_PATH } from "@/router";
 import { mergeShellRoutesIntoMenu } from "@/router/MenuProcessor";
+
+/**
+ * 管理员角色码 —— 与**已上线的发布闸门**同口径
+ * （后端 ``rubric/service.py::ADMIN_ROLE_CODES``）。
+ *
+ * 前端另起一套角色码约定 = 后端认为你是管理员（能发布方法论）、
+ * 前端却把你当员工（只给工作台）—— 两边给出互相矛盾的身份。
+ */
+const ADMIN_ROLE_CODES: string[] = ["ADMIN", "SUPER_ADMIN"];
+
+/**
+ * 判断当前登录人是不是「员工」（普通顾问）
+ *
+ * 判据与发布闸门同口径：超管，或持启用中（``status === 0``）的
+ * ADMIN / SUPER_ADMIN 角色 → 管理员；其余 → 员工。
+ *
+ * 身份信息没就位（``roles`` 未下发）时按管理员处理 —— 宁可让管理员多看一眼
+ * 壳层，也别把管理员的管理后台藏起来。**不用「菜单里有没有某个权限串」反推
+ * 身份**：那是数据驱动的二次推导，与角色授权是两套事实，会漂移。
+ */
+function resolveEmployeeRole(): boolean {
+  const userStore = useUserStore();
+  const info = userStore.info;
+  if (info?.is_superuser) return false;
+  const roles = info?.roles;
+  if (!Array.isArray(roles)) return false;
+  const isAdmin = roles.some(
+    (role) => role.status === 0 && ADMIN_ROLE_CODES.includes(role.code ?? "")
+  );
+  return !isAdmin;
+}
+
+/** 递归判断菜单树里是否有某个路径（工作台页在 coach 目录**子层**，不是顶层） */
+function hasMenuPath(menuList: AppRouteRecord[], path: string): boolean {
+  return menuList.some(
+    (item) =>
+      item.path === path ||
+      (item.children?.length ? hasMenuPath(item.children, path) : false)
+  );
+}
 
 /**
  * 菜单状态管理
@@ -59,12 +100,29 @@ export const useMenuStore = defineStore(
 
     /**
      * 设置菜单列表
+     *
+     * **管理员**（超管 / 启用中的 ADMIN / SUPER_ADMIN 角色）：菜单与落地路径
+     * 与今天**逐字等价** —— 仍含 `/home` 与 `/dashboard`，仍落在 `/home`。
+     *
+     * **员工**（普通顾问）：不注入管理后台壳层，落在「我的工作台」
+     * （`/coach/workbench`）；该页没被分给他时回退到**首个可用菜单**
+     * （菜单集合由后端按 `auth.menu_ids` 下发 → 没分到的页**不是已注册路由**，
+     * 直接跳过去是一片空白页）。
+     *
      * @param list 菜单路由记录数组
      */
     const setMenuList = (list: AppRouteRecord[]) => {
-      const merged = mergeShellRoutesIntoMenu(list);
+      const isEmployeeRole = resolveEmployeeRole();
+      const merged = mergeShellRoutesIntoMenu(list, { isEmployee: isEmployeeRole });
       menuList.value = merged;
-      setHomePath(HOME_PAGE_PATH || getFirstMenuPath(merged));
+      if (!isEmployeeRole) {
+        setHomePath(HOME_PAGE_PATH);
+        return;
+      }
+      const employeeHome = hasMenuPath(merged, EMPLOYEE_HOME_PATH)
+        ? EMPLOYEE_HOME_PATH
+        : getFirstMenuPath(merged);
+      setHomePath(employeeHome);
     };
 
     /**

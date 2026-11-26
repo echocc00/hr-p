@@ -28,7 +28,9 @@ CATALOG_ROUTE_NAME = "Coach"
 # Task 6（裁决 K）：目录的 redirect 指向第一个子页面，且前端页面已交付 → 目录不再隐藏。
 # 本用例守护的是「自愈会把目录补正回 catalog 的规范值」，规范值本身在 Task 6 变了，
 # 故这里跟着改 —— 断言要表达的是「补正回规范值」，不是「补正回旧值」。
-EXPECTED_REDIRECT = "/coach/case"
+# Task 3：「我的工作台」order=0 → 成为第一个子页面 → 规范值随之改为 /coach/workbench
+# （员工往往只被授予这一页 → redirect 若还指着 /coach/case，点目录就是空白页）。
+EXPECTED_REDIRECT = "/coach/workbench"
 EXPECTED_HIDDEN = False
 
 
