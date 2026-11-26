@@ -1,0 +1,193 @@
+/**
+ * coach 案件详情（时间轴）+ 案件列表入口 —— 前端页面的行为守护
+ *
+ * 覆盖五件事：
+ * 1. 页面按路由里的案件 ID 拉时间轴，事件按「时间 + 类型 + payload 摘要」渲染；
+ * 2. 阶段变更事件给出**人能看懂**的摘要（「待筛 → 待沟通」而不是 from=0, to=1）；
+ * 3. 空时间轴给出明确提示（不是白屏）；
+ * 4. **案件列表存在指向详情的入口**（修复轮 1 · D-2：动态路由由后端菜单驱动，
+ *    没有入口 → 详情页在真实应用里打不开）；
+ * 5. **列表只展示后端给的合法去向**（修复轮 1 · D-3：前端不再用 `(stage + 1) % 6`
+ *    猜下一步 —— 猜法在「已流失」这种终态上会发出必然被拒的请求）。
+ */
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+const mocks = vi.hoisted(() => ({
+  detailCase: vi.fn(),
+  timeline: vi.fn(),
+  listCase: vi.fn(),
+  updateCaseStage: vi.fn(),
+}));
+
+vi.mock("@/api/module_coach/case", () => ({
+  default: {
+    detailCase: mocks.detailCase,
+    timeline: mocks.timeline,
+    listCase: mocks.listCase,
+    updateCaseStage: mocks.updateCaseStage,
+  },
+}));
+
+// 案件列表页还会 import 这两个模块（即使本用例不触发它们，也得给桩）
+vi.mock("@/api/module_coach/diagnosis", () => ({
+  default: { runDiagnosis: vi.fn() },
+}));
+
+vi.mock("@/api/module_coach/resume", () => ({
+  default: { listResume: vi.fn(), uploadResume: vi.fn() },
+}));
+
+import CaseDetail from "@/views/module_coach/case/detail.vue";
+import CaseList from "@/views/module_coach/case/index.vue";
+
+const CASE = {
+  id: 7,
+  name: "张三",
+  job_title: "后端工程师",
+  job_company: "某公司",
+  stage: 1,
+};
+
+const EVENTS = [
+  {
+    id: 1,
+    case_id: 7,
+    event_type: "case.stage_changed",
+    payload: { from: 0, to: 1 },
+    actor_id: 3,
+    occurred_at: "2026-11-26 10:00:00",
+  },
+  {
+    id: 2,
+    case_id: 7,
+    event_type: "diagnosis.completed",
+    payload: { report_id: 42, rubric_version: 3 },
+    actor_id: 3,
+    occurred_at: "2026-11-26 11:30:00",
+  },
+];
+
+/** 案件列表：一条有合法去向、一条已流失（终态） */
+const CASES = [
+  { id: 7, name: "张三", stage: 0, allowed_next_stages: [1, 5] },
+  { id: 8, name: "李四", stage: 5, allowed_next_stages: [] },
+];
+
+async function mountPage() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/coach/case/detail", component: { template: "<div />" } }],
+  });
+  await router.push("/coach/case/detail?id=7");
+  await router.isReady();
+
+  const wrapper = mount(CaseDetail, { global: { plugins: [router] } });
+  await flushPromises();
+  return wrapper;
+}
+
+async function mountList() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/coach/case", component: { template: "<div />" } },
+      { path: "/coach/detail", component: { template: "<div />" } },
+    ],
+  });
+  await router.push("/coach/case");
+  await router.isReady();
+
+  const wrapper = mount(CaseList, { global: { plugins: [router] } });
+  await flushPromises();
+  return { wrapper, router };
+}
+
+describe("coach 案件详情（时间轴）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+  });
+
+  it("按案件 ID 拉时间轴并渲染事件行", async () => {
+    const wrapper = await mountPage();
+
+    expect(mocks.timeline).toHaveBeenCalledWith(7);
+    expect(mocks.detailCase).toHaveBeenCalledWith(7);
+    expect(wrapper.findAll('[data-testid="case-event-row"]')).toHaveLength(2);
+    expect(wrapper.text()).toContain("case.stage_changed");
+    expect(wrapper.text()).toContain("diagnosis.completed");
+    // 案件本身的信息也在页面上
+    expect(wrapper.text()).toContain("张三");
+  });
+
+  it("事件行显示发生时间与可读的 payload 摘要", async () => {
+    const wrapper = await mountPage();
+
+    const texts = wrapper.findAll('[data-testid="case-event-row"]').map((row) => row.text());
+    expect(texts[0] ?? "").toContain("2026-11-26 10:00:00");
+    // 阶段变更 → 人话（「待筛 → 待沟通」），不是 from=0 / to=1
+    expect(texts[0] ?? "").toContain("待筛 → 待沟通");
+    // 其余事件 → 键值摘要
+    expect(texts[1] ?? "").toContain("report_id=42");
+    expect(texts[1] ?? "").toContain("rubric_version=3");
+  });
+
+  it("空时间轴给出明确提示，不留白屏", async () => {
+    mocks.timeline.mockResolvedValue({ data: { data: [] } });
+
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="case-timeline-empty"]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="case-event-row"]')).toHaveLength(0);
+  });
+});
+
+describe("coach 案件列表 —— 详情入口与阶段流转（D-2 / D-3）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listCase.mockResolvedValue({
+      data: { data: { items: CASES, total: CASES.length, page_no: 1, page_size: 10 } },
+    });
+    mocks.updateCaseStage.mockResolvedValue({
+      data: { data: { ...CASES[0], stage: 1, allowed_next_stages: [2, 5] } },
+    });
+  });
+
+  it("每行都有指向详情的入口，点击跳到 /coach/detail?id=<caseId>", async () => {
+    const { wrapper, router } = await mountList();
+
+    const entries = wrapper.findAll('[data-testid="case-detail-entry"]');
+    expect(entries.length).toBe(CASES.length);
+
+    await entries[0]?.trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/coach/detail");
+    expect(router.currentRoute.value.query.id).toBe("7");
+  });
+
+  it("只展示后端给的合法去向，不自己猜下一步", async () => {
+    const { wrapper } = await mountList();
+
+    // 只有「有合法去向」的那一行渲染流转控件；已流失（终态）那行没有
+    const selects = wrapper.findAll('[data-testid="case-stage-select"]');
+    expect(selects).toHaveLength(1);
+
+    const options = selects[0]?.findAll("option").map((option) => option.text()) ?? [];
+    expect(options).toEqual(["流转阶段…", "待沟通", "已流失"]);
+  });
+
+  it("选择合法去向时按后端给的目标阶段提交", async () => {
+    const { wrapper } = await mountList();
+
+    const select = wrapper.find('[data-testid="case-stage-select"]');
+    await select.setValue("5");
+    await flushPromises();
+
+    expect(mocks.updateCaseStage).toHaveBeenCalledTimes(1);
+    expect(mocks.updateCaseStage).toHaveBeenCalledWith(7, { stage: 5 });
+  });
+});

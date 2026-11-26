@@ -53,14 +53,17 @@ COACH_PERMISSIONS: tuple[str, ...] = (
     "module_coach:feedback:query",
 )
 
-# Task 6 交付的 4 个 type=2 页面菜单（route_name 全局唯一，判重键用它）。
+# coach 的 type=2 页面菜单（route_name 全局唯一，判重键用它）。
 # component_path 必须与前端 src/views/{component_path}.vue 严格对应 ——
 # 前端 route-loader 就是靠它匹配组件，路径对不上侧边栏点开是「找不到组件」。
+# Task 1 · 修复轮 1 · D-2：加了「案件详情」—— 动态路由完全由后端菜单驱动，
+# 没有这条菜单 → 视图文件存在也挂不上路由 → 页面在真实应用里打不开。
 COACH_PAGE_ROUTE_NAMES: tuple[str, ...] = (
     "CoachCase",
     "CoachDiagnosis",
     "CoachCandidate",
     "CoachRubric",
+    "CoachCaseDetail",
 )
 
 COACH_PAGE_COMPONENT_PATHS: dict[str, str] = {
@@ -68,6 +71,17 @@ COACH_PAGE_COMPONENT_PATHS: dict[str, str] = {
     "CoachDiagnosis": "module_coach/diagnosis/index",
     "CoachCandidate": "module_coach/candidate/index",
     "CoachRubric": "module_coach/rubric/index",
+    "CoachCaseDetail": "module_coach/case/detail",
+}
+
+# 页面菜单的可见性：详情页 hidden=True（不该占侧边栏的位置，靠案件列表页跳转进入；
+# hidden 只影响前端渲染，不影响路由注册，也不影响后端权限下发）。
+COACH_PAGE_HIDDEN: dict[str, bool] = {
+    "CoachCase": False,
+    "CoachDiagnosis": False,
+    "CoachCandidate": False,
+    "CoachRubric": False,
+    "CoachCaseDetail": True,
 }
 
 
@@ -123,7 +137,7 @@ async def test_menu_tree_survives_coach_injection(test_client) -> None:
         # 目录自身不是可渲染页面（component_path=None），redirect 必须指向第一个子页面
         assert str(coach.get("redirect")).strip() == "/coach/case", "coach 目录的 redirect 应指向第一个子页面"
 
-        # 4 个 type=2 子节点必须真的出现在菜单树里（页面出不出来全看这一步）
+        # 5 个 type=2 子节点必须真的出现在菜单树里（页面出不出来全看这一步）
         children = [c for c in (coach.get("children") or []) if c.get("type") == 2]
         by_route_name = {c.get("route_name"): c for c in children}
         for route_name, component_path in COACH_PAGE_COMPONENT_PATHS.items():
@@ -133,7 +147,9 @@ async def test_menu_tree_survives_coach_injection(test_client) -> None:
                 f"{route_name} 的 component_path 应为 {component_path}（前端 route-loader 按它匹配组件）"
             )
             assert str(node.get("route_path") or "").strip(), f"{route_name} 应有相对 route_path"
-            assert node.get("hidden") is False, f"{route_name} 页面菜单应可见"
+            assert node.get("hidden") is COACH_PAGE_HIDDEN[route_name], (
+                f"{route_name} 页面菜单的 hidden 应为 {COACH_PAGE_HIDDEN[route_name]}"
+            )
 
 
 async def test_coach_permissions_granted_to_admin_roles(test_client) -> None:
@@ -160,7 +176,7 @@ async def test_coach_permissions_granted_to_admin_roles(test_client) -> None:
         assert all(menu.type == 3 for menu in menus), "coach 权限串应注册为 type=3 按钮节点"
         assert all(menu.parent_id is not None for menu in menus), "coach 权限串应挂在 coach 目录下"
 
-        # 4 个 type=2 页面菜单也要存在，且 component_path 与前端视图文件对应
+        # 5 个 type=2 页面菜单也要存在，且 component_path 与前端视图文件对应
         pages = (
             await db.execute(select(MenuModel).where(MenuModel.route_name.in_(list(COACH_PAGE_ROUTE_NAMES))))
         ).scalars().all()
@@ -173,6 +189,9 @@ async def test_coach_permissions_granted_to_admin_roles(test_client) -> None:
             assert page.type == 2, f"{route_name} 应注册为 type=2 页面菜单"
             assert page.component_path == component_path, f"{route_name} 的 component_path 应为 {component_path}"
             assert page.parent_id is not None, f"{route_name} 应挂在 coach 目录下"
+            assert bool(page.hidden) is COACH_PAGE_HIDDEN[route_name], (
+                f"{route_name} 页面菜单的 hidden 应为 {COACH_PAGE_HIDDEN[route_name]}"
+            )
 
         admin_roles = (
             await db.execute(select(RoleModel).where(RoleModel.code.in_(["SUPER_ADMIN", "ADMIN"])))
