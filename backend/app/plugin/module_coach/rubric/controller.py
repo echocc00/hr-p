@@ -10,6 +10,9 @@
 - ``module_coach:rubric:detail`` —— 当前生效快照（内容语义，返回完整维度与档位）
 - ``module_coach:rubric:publish``—— 发布新版本（**再叠加**平台管理员专属校验，G9）
 - ``module_coach:rubric:diff``   —— 版本对比
+
+编译技能包（``POST /compile``）**复用发布权限串** —— 编译产物等同可发布资产，
+不新增权限串（避免写死的权限串清单三处漂移）。
 """
 
 from typing import Annotated
@@ -25,6 +28,7 @@ from app.core.router_class import OperationLogRoute
 
 from .schema import RubricDiffSchema, RubricOutSchema, RubricPublishSchema, RubricSnapshot, RubricVersionOutSchema
 from .service import RubricService
+from .skill_schema import SkillCompileRequest, SkillCompileResult
 
 CoachRubricRouter = APIRouter(route_class=OperationLogRoute, prefix="/rubric", tags=["方法论引擎"])
 
@@ -82,3 +86,14 @@ async def get_rubric_diff_controller(
 ) -> JSONResponse:
     result_dict: RubricDiffSchema = await RubricService(auth, db).diff(scene=scene, from_version=from_version, to_version=to_version)
     return SuccessResponse(data=result_dict, msg="对比方法论版本成功")
+
+
+@CoachRubricRouter.post("/compile", summary="编译方法论技能包（agentskills.io 规范）", response_model=ResponseSchema[SkillCompileResult])
+async def compile_rubric_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:publish"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    data: Annotated[SkillCompileRequest, Body(description="编译参数（scene + file_path）")],
+) -> JSONResponse:
+    # controller 只做 HTTP 适配：业务一律委派 RubricService（模块「对外一律走 Service」的约定）
+    result_dict: SkillCompileResult = await RubricService(auth, db).compile(scene=data.scene, file_path=data.file_path)
+    return SuccessResponse(data=result_dict, msg="编译方法论技能包成功")

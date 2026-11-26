@@ -1,0 +1,22 @@
+# 方法论技能包元信息（由 rubric 编译生成，请勿手改）
+# tokens / total_tokens：本轮先占位 0 —— Task 5 用 tiktoken 真实计数后回填
+scene: resume
+version: 1
+checksum: d4d756ba9e2eec33
+dimensions:
+- key: impact_quantification
+  name: 成果量化
+  weight: 0.4
+  summary: 每段经历都含可验证的数字或比例
+  tokens: 0
+- key: narrative_consistency
+  name: 叙事一致性
+  weight: 0.3
+  summary: 经历时间线连续，跳跃有说明
+  tokens: 0
+- key: job_alignment
+  name: 岗位对齐
+  weight: 0.3
+  summary: 简历核心卖点与 JD 首要要求一一对应
+  tokens: 0
+total_tokens: 0

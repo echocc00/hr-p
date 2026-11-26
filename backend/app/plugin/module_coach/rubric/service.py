@@ -29,6 +29,7 @@ from app.core.logger import logger
 from app.modules.system.role.model import RoleModel
 from app.modules.system.user.model import UserRolesModel
 
+from ..setting import coach_settings
 from .crud import CoachRubricVersionCRUD
 from .loader import RubricLoader, ensure_supported_scene
 from .model import CoachRubricVersionModel
@@ -41,6 +42,8 @@ from .schema import (
     RubricSnapshot,
     RubricVersionOutSchema,
 )
+from .skill import compile_skill, skill_file_names
+from .skill_schema import SkillCompileResult
 
 # 平台管理员角色码：与 initialize.py 的授权矩阵保持一致
 # （module_coach:rubric:publish 授给 ADMIN + SUPER_ADMIN 两个角色）
@@ -280,6 +283,57 @@ class RubricService:
         # （那个计数在置 0 之后恒为 1，是不可达的死代码）。
 
         return self._to_out_schema(target, snapshot)
+
+    # ============================================================
+    # 编译（人侧：YAML → 技能包）
+    # ============================================================
+
+    async def compile(self, scene: str, file_path: str) -> SkillCompileResult:
+        """把方法论编译成 Agent 技能包（agentskills.io 规范）。
+
+        流程：
+        ① 场景白名单；
+        ② 路径限定在方法论根目录内（防目录穿越，与发布同一套约束）；
+        ③ 加载校验方法论文件；
+        ④ 落到 ``SKILLS_DIR/<scene>/v<version>/``（编译目录是**配置项**，G3）；
+        ⑤ 返回技能包清单 + 产物文件清单。
+
+        **编译是离线动作**：产物是**仓库资产**（入 Git），不走存储适配器（G6）。
+        编译产物等同可发布资产，故 HTTP 层复用发布权限串。
+
+        参数:
+        - scene (str): 场景（resume / call）。
+        - file_path (str): 方法论文件路径（相对方法论根目录）。
+
+        返回:
+        - SkillCompileResult: 技能包目录、产物文件清单与技能包清单。
+
+        异常:
+        - CustomException: 场景不支持、路径越界、文件不存在/非法、场景不一致、
+          frontmatter 不合规，或产物落盘失败。
+        """
+        ensure_supported_scene(scene)
+        path = self.resolve_rubric_file(file_path)
+        snapshot = self.loader.load_path(path)
+        if snapshot.scene != scene:
+            raise CustomException(msg=f"方法论文件场景与编译场景不一致：文件为 {snapshot.scene}，编译为 {scene}")
+        file_version = self.loader.version_of(path)
+        if file_version is not None and file_version != snapshot.version:
+            # 文件名版本号与内容版本号对不上 → 产物目录名会与资产对不上（与发布同一把尺）
+            raise CustomException(msg=f"方法论文件版本号不一致：{self.loader.source_name(path)} 内容为 {snapshot.version}，文件名应为 v{snapshot.version}.yaml")
+
+        try:
+            manifest = compile_skill(snapshot, coach_settings.SKILLS_DIR / scene)
+        except CustomException:
+            # 业务异常原样上抛（底座 AST 护栏要求：宽泛 except 转换异常前必须先放行业务异常）
+            raise
+        except OSError as exc:
+            raise CustomException(msg=f"方法论技能包编译失败（{scene}/v{snapshot.version}）：{exc}") from exc
+
+        # 路径一律相对技能包根目录 —— 不外泄宿主机绝对路径（G1）
+        skill_dir = f"{scene}/v{manifest.version}"
+        files = [f"{skill_dir}/{name}" for name in skill_file_names(snapshot)]
+        return SkillCompileResult(skill_dir=skill_dir, files=files, manifest=manifest)
 
     # ============================================================
     # 读取

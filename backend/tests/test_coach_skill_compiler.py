@@ -256,3 +256,26 @@ async def test_service_compile_rejects_path_outside_rubric_root(tmp_path: Path, 
     with pytest.raises(CustomException) as exc:
         await service.compile(scene="resume", file_path=str(outside))
     assert "方法论目录内" in str(exc.value)
+
+
+async def test_service_compile_rejects_filename_version_mismatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """文件名版本号与内容版本号对不上必须拒绝（否则产物目录名与资产对不上）。"""
+    rubric_root = tmp_path / "rubric"
+    (rubric_root / "resume").mkdir(parents=True)
+    (rubric_root / "resume" / "v5.yaml").write_text(VALID_RUBRIC, encoding="utf-8")
+    monkeypatch.setattr(coach_settings, "RUBRIC_DIR", rubric_root)
+    monkeypatch.setattr(coach_settings, "SKILLS_DIR", tmp_path / "skills")
+
+    service = RubricService(AuthSchema(user=CoreUserSchema(id=1, username="tester")), _FakeDb())
+    with pytest.raises(CustomException) as exc:
+        await service.compile(scene="resume", file_path="resume/v5.yaml")
+    assert "版本号不一致" in str(exc.value)
+
+
+def test_compile_rejects_unsafe_dimension_key(tmp_path: Path) -> None:
+    """维度 key 含路径分隔符必须拒绝 —— 它直接决定分片文件名，会跳出 references/。"""
+    snapshot = parse_rubric_yaml(VALID_RUBRIC.replace("key: impact_quantification", "key: ../escape"), "resume/v1.yaml")
+
+    with pytest.raises(CustomException) as exc:
+        compile_skill(snapshot, tmp_path / "skills" / "resume")
+    assert "路径分隔符" in str(exc.value)

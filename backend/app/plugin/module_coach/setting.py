@@ -9,9 +9,11 @@
 - G2 容器内即 POSIX 风格（``BASE_DIR=/app`` → ``/app/static/upload/...``）；
 - G6 文件存储走存储适配器，根目录与远端前缀都是配置项，业务代码不感知具体协议。
 
-**例外：``RUBRIC_DIR``（方法论资产目录）按「仓库根」而不是 ``BASE_DIR`` 解析** ——
-底座 ``BASE_DIR`` 指向 ``backend/``，而方法论资产在**仓库根**的 ``rubric/``（比 BASE_DIR 高一层）。
-解析顺序见 :func:`resolve_rubric_dir`。
+**例外：``RUBRIC_DIR``（方法论资产目录）与 ``SKILLS_DIR``（技能包编译产物目录）
+按「仓库根」而不是 ``BASE_DIR`` 解析** ——
+底座 ``BASE_DIR`` 指向 ``backend/``，而方法论资产在**仓库根**的 ``rubric/``、
+编译产物在**仓库根**的 ``skills/``（都比 BASE_DIR 高一层，且两者同级）。
+解析顺序见 :func:`resolve_repo_asset_dir`。
 """
 
 import os
@@ -30,20 +32,24 @@ REPO_ROOT: Path = BASE_DIR.parent
 # 方法论资产的默认目录名（相对仓库根）
 RUBRIC_DIR_NAME: str = "rubric"
 
+# 方法论技能包编译产物的默认目录名（相对仓库根，与 rubric/ 同级）
+SKILLS_DIR_NAME: str = "skills"
 
-def resolve_rubric_dir(raw: str | Path | None) -> Path:
-    """解析方法论资产根目录（裁决 A 的三分支顺序）。
+
+def resolve_repo_asset_dir(raw: str | Path | None, default_name: str) -> Path:
+    """解析「仓库根相对」的资产目录（三分支顺序，裁决 A）。
 
     顺序：
     ① env 给的是**绝对路径** → 原样使用（容器内 ``/app/rubric``，只读卷挂载点）；
     ② env 给的是**相对路径** → 按**仓库根**（``BASE_DIR.parent``）解析；
-    ③ 未配置（空值）→ 兜底 ``<仓库根>/rubric``。
+    ③ 未配置（空值）→ 兜底 ``<仓库根>/<default_name>``。
 
     相对路径**不能**按 ``BASE_DIR`` 解析：``BASE_DIR`` 指向 ``backend/``，
     而方法论资产在仓库根，本地直跑时会把路径指偏一层（``backend/rubric`` 不存在）。
 
     参数:
-    - raw (str | Path | None): 配置里的原始值（通常是 ``RUBRIC_DIR`` 环境变量）。
+    - raw (str | Path | None): 配置里的原始值（通常是环境变量）。
+    - default_name (str): 未配置时的兜底目录名（相对仓库根）。
 
     返回:
     - Path: 解析后的绝对路径（绝对路径分支保持调用方给定的原值）。
@@ -51,13 +57,37 @@ def resolve_rubric_dir(raw: str | Path | None) -> Path:
     text: str = str(raw).strip() if raw is not None else ""
     if not text or text == ".":
         # ③ 兜底分支
-        return (REPO_ROOT / RUBRIC_DIR_NAME).resolve()
+        return (REPO_ROOT / default_name).resolve()
     candidate = Path(text)
     if candidate.is_absolute():
         # ① 绝对路径分支
         return candidate
     # ② 相对路径分支：按仓库根解析
     return (REPO_ROOT / candidate).resolve()
+
+
+def resolve_rubric_dir(raw: str | Path | None) -> Path:
+    """解析方法论资产根目录（裁决 A 的三分支顺序）。
+
+    参数:
+    - raw (str | Path | None): 配置里的原始值（通常是 ``RUBRIC_DIR`` 环境变量）。
+
+    返回:
+    - Path: 解析后的绝对路径（绝对路径分支保持调用方给定的原值）。
+    """
+    return resolve_repo_asset_dir(raw, RUBRIC_DIR_NAME)
+
+
+def resolve_skills_dir(raw: str | Path | None) -> Path:
+    """解析技能包编译产物根目录（与 ``RUBRIC_DIR`` 同规则：按仓库根）。
+
+    参数:
+    - raw (str | Path | None): 配置里的原始值（通常是 ``SKILLS_DIR`` 环境变量）。
+
+    返回:
+    - Path: 解析后的绝对路径（绝对路径分支保持调用方给定的原值）。
+    """
+    return resolve_repo_asset_dir(raw, SKILLS_DIR_NAME)
 
 
 class CoachSettings(BaseSettings):
@@ -94,6 +124,11 @@ class CoachSettings(BaseSettings):
     # 留空 → 兜底 <仓库根>/rubric。解析逻辑见 resolve_rubric_dir。
     RUBRIC_DIR: Path = Path(RUBRIC_DIR_NAME)
 
+    # ================= 技能包编译产物目录 =================
+    # 与 RUBRIC_DIR **同规则**（G3：编译目录外置，不在代码里拼 REPO_ROOT/"skills"）：
+    # 绝对路径原样用；相对路径按仓库根解析；留空兜底 <仓库根>/skills。
+    SKILLS_DIR: Path = Path(SKILLS_DIR_NAME)
+
     # ================= LLM 网关（配置全外置，G3） =================
     # LiteLLM 网关地址（OpenAI 兼容协议）；**留空则退回底座 settings.OPENAI_BASE_URL**
     # （端点选择顺序见 llm/client.py，裁决 C）。
@@ -114,7 +149,7 @@ class CoachSettings(BaseSettings):
         """把相对路径解析为绝对路径。
 
         简历相关的相对路径按 ``BASE_DIR`` 解析（容器内 BASE_DIR=/app）；
-        ``RUBRIC_DIR`` 按**仓库根**解析（方法论资产比 BASE_DIR 高一层）。
+        ``RUBRIC_DIR`` 与 ``SKILLS_DIR`` 按**仓库根**解析（方法论资产与技能包产物都比 BASE_DIR 高一层）。
 
         参数:
         - 无（校验器入参为模型自身）。
@@ -127,6 +162,7 @@ class CoachSettings(BaseSettings):
             if not value.is_absolute():
                 setattr(self, field_name, (BASE_DIR / value).resolve())
         self.RUBRIC_DIR = resolve_rubric_dir(self.RUBRIC_DIR)
+        self.SKILLS_DIR = resolve_skills_dir(self.SKILLS_DIR)
         return self
 
     def storage_adapter_config(self) -> StorageAdapterConfig:
