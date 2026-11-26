@@ -19,7 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+import yaml
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.enums import RET
@@ -49,6 +50,57 @@ from .skill_schema import SkillCompileResult, SkillManifest
 # 平台管理员角色码：与 initialize.py 的授权矩阵保持一致
 # （module_coach:rubric:publish 授给 ADMIN + SUPER_ADMIN 两个角色）
 ADMIN_ROLE_CODES: frozenset[str] = frozenset({"ADMIN", "SUPER_ADMIN"})
+
+# YAML 序列化时的行宽：取一个大值 → **不折行**。
+# PyYAML 默认在 80 列处按空格折行（折行处会被还原成一个空格，语义不变但文本变了）；
+# 草案要「逐字回读」且要给人看，折行只会让 diff 变脏。
+_YAML_WIDTH: int = 4096
+
+
+def serialize_rubric_yaml(snapshot: RubricSnapshot, header: str | None = None) -> str:
+    """把方法论快照**序列化成 YAML 文本**（``loader.py`` 只有解析，没有序列化）。
+
+    为什么落在服务层：解析（``loader.parse_rubric_yaml``）是**读**方法论，
+    序列化只服务于「产出**草案**」这一条路径 —— 草案产出是**版本治理**动作，
+    与发布/审批同属一层，故不放进 loader（loader 保持「只读文件系统」的单一面孔）。
+
+    产出的文本必须能被 ``parse_rubric_yaml`` **原样**重新解析
+    （维度与档位齐全、权重和仍为 1.0）—— 生成一份加载不了的草案等于白干。
+
+    ``evidence_hint`` 为空的档位**不落该键**（与仓库里的方法论资产同款写法）。
+
+    参数:
+    - snapshot (RubricSnapshot): 方法论快照。
+    - header (str | None): 文本**头部注释**（逐行以 ``#`` 开头）；None 表示不加。
+
+    返回:
+    - str: YAML 文本（以换行结尾）。
+    """
+    data: dict[str, Any] = {
+        "scene": snapshot.scene,
+        "version": snapshot.version,
+        "dimensions": [
+            {
+                "key": dim.key,
+                "name": dim.name,
+                "weight": dim.weight,
+                "source_ref": dim.source_ref,
+                "criteria": [
+                    {key: value for key, value in (("level", item.level), ("desc", item.desc), ("evidence_hint", item.evidence_hint)) if value is not None}
+                    for item in dim.criteria
+                ],
+            }
+            for dim in snapshot.dimensions
+        ],
+    }
+    body = yaml.safe_dump(
+        data,
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+        width=_YAML_WIDTH,
+    )
+    return f"{header}{body}" if header else body
 
 
 class RubricService:
@@ -377,6 +429,30 @@ class RubricService:
         if snapshot.checksum != row.checksum:
             raise CustomException(msg=f"方法论文件内容已变更（{row.file_path}），请重新发布后再使用")
         return snapshot
+
+    async def next_version(self, scene: str) -> int:
+        """算出该场景的**下一个**方法论版本号（= 现有最大版本 + 1）。
+
+        「现有最大版本」取**已发布**版本与**磁盘资产**两者的最大值：
+        只看已发布版本，会与管理员手写但尚未发布的资产（``rubric/<scene>/v<n>.yaml``）撞号 ——
+        而版本号在场景内必须唯一（同一场景两个版本同号 = 资产与发布记录错位）。
+
+        参数:
+        - scene (str): 场景（resume / call）。
+
+        返回:
+        - int: 下一个版本号（该场景尚无任何版本时为 1）。
+        """
+        ensure_supported_scene(scene)
+        published = await self.db.execute(
+            select(func.max(CoachRubricVersionModel.version)).where(
+                CoachRubricVersionModel.scene == scene,
+                CoachRubricVersionModel.is_deleted.is_(False),
+            )
+        )
+        published_max = int(published.scalar() or 0)
+        disk_max = max((version for version, _ in self.loader.list_versions(scene)), default=0)
+        return max(published_max, disk_max) + 1
 
     async def list_versions(
         self,

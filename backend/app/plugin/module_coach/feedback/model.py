@@ -44,7 +44,10 @@ class CoachRubricCandidateModel(ModelMixin, UserMixin):
       猎头原话只留在 ``coach_feedback.reason``（案件维度、受 scope）；
     - ``evidence_count``：**证据计数** —— 该维度被否过的**不同漏洞**数
       （按 ``target_id`` 去重，同一漏洞的多次不采纳只计 1；这条候选的全部价值）；
-    - ``status``：0 待审 / 1 已采纳 / 2 已驳回。**AI 只能写 0**（G9）。
+    - ``status``：0 待审 / 1 已采纳 / 2 已驳回。**AI 只能写 0**（G9）；
+    - ``draft_yaml``：管理员**采纳**时产出的**方法论草案 YAML 文本**（可空）。
+      草案**必须落库**：只在内存里生成会让「审批结果」与「事后取草案」漂移；
+      它是**未发布**的资产 —— 生效仍需管理员显式发布（G9）。
     """
 
     __tablename__: str = "coach_rubric_candidate"
@@ -56,3 +59,4 @@ class CoachRubricCandidateModel(ModelMixin, UserMixin):
     suggestion: Mapped[str] = mapped_column(Text, default="", nullable=False, comment="系统派生的修订建议(零用户输入)")
     evidence_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="证据计数(被否过的不同漏洞数)")
     status: Mapped[int] = mapped_column(Integer, default=0, nullable=False, index=True, comment="状态(0待审 1已采纳 2已驳回)")
+    draft_yaml: Mapped[str | None] = mapped_column(Text, default=None, nullable=True, comment="审批产出的方法论草案YAML文本(未审批过时为空)")

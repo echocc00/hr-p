@@ -2,9 +2,12 @@
 
 闭环的最后一环：**猎头逐条审核 → 反馈归因到方法论维度 → 生成方法论修订候选**。
 
-**G9 硬边界**：本层只**提候选**（``status`` 恒为 0 待审），绝不改方法论版本 ——
-「AI 改了自己的评判依据」会让方法论资产不可信。候选的生效只走管理员
-``RubricService.publish``（发布方法论版本），本层没有任何写方法论版本表的代码路径。
+**G9 硬边界**：本层**从不写方法论版本表** ——
+「AI 改了自己的评判依据」会让方法论资产不可信。本层只做两件事：
+① **提候选**（``status`` 恒为 0 待审）；
+② **审批候选**（管理员专属）：采纳时在当前方法论快照上产出**草案 YAML**
+（落 ``coach_rubric_candidate.draft_yaml``），**草案不是发布** ——
+方法论的生效版本只走管理员显式调 ``RubricService.publish``。
 
 **数据权限（G8）**：反馈是**案件的下游数据**，可见性经案件维度推导
 （``coach_feedback.case_id ∈ 可见案件``）；候选是**全局方法论资产**，不套 data_scope
@@ -19,6 +22,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,13 +37,19 @@ from ..diagnosis.model import CoachDiagnosisFindingModel
 from ..diagnosis.schema import DIAGNOSIS_SCENE
 from ..diagnosis.scope import build_case_scoped_condition
 from ..rubric.loader import ensure_supported_scene
-from ..rubric.service import RubricService
+from ..rubric.schema import RubricCriterion, RubricSnapshot
+from ..rubric.service import RubricService, serialize_rubric_yaml
 from .crud import CoachFeedbackCRUD, CoachRubricCandidateCRUD
 from .model import CoachFeedbackModel, CoachRubricCandidateModel
 from .schema import (
+    APPROVAL_ACTION_ACCEPT,
+    APPROVAL_ACTION_REJECT,
+    CANDIDATE_STATUS_ADOPTED,
     CANDIDATE_STATUS_PENDING,
+    CANDIDATE_STATUS_REJECTED,
     DECISION_REJECTED,
     FEEDBACK_TARGET_DIAGNOSIS,
+    ApprovalResult,
     FeedbackCreateSchema,
     FeedbackOutSchema,
     RubricCandidateCreateSchema,
@@ -310,6 +321,171 @@ class FeedbackService:
             order_by=[{"id": "desc"}],
         )
         return [RubricCandidateOutSchema.model_validate(row) for row in rows]
+
+    # ============================================================
+    # 候选审批（管理员专属，G9）
+    # ============================================================
+
+    async def approve_candidate(self, candidate_id: int, action: str, note: str | None = None) -> ApprovalResult:
+        """审批一条方法论修订候选（**管理员专属**）。
+
+        两种动作：
+        - ``accept``（采纳）：在**当前生效**的方法论快照上产出一份**草案 YAML**，
+          落 ``coach_rubric_candidate.draft_yaml``，候选状态置 1（已采纳）；
+        - ``reject``（驳回）：**必须**填理由，候选状态置 2（已驳回），**不产出草案**。
+
+        **审批不是发布（G9）**：本方法**不写方法论版本表**、不动生效版本 ——
+        草案只是「人写方法论」的一个起点，管理员定稿后仍需显式
+        ``POST /coach/rubric/publish`` 才会生效。
+
+        **管理员判据一律复用** ``RubricService.ensure_admin()``
+        （``is_superuser`` 或**启用中**的 ADMIN/SUPER_ADMIN 角色）——
+        不在 feedback 侧另写一份角色判据：前后端口径漂移是本项目最贵的 bug。
+
+        参数:
+        - candidate_id (int): 候选 ID。
+        - action (str): 审批动作（``accept`` / ``reject``）。
+        - note (str | None): 审批备注；``reject`` 时**必填**。
+          ``accept`` 时可选，且**不落库** —— 候选表不套 data_scope，
+          只承载**系统派生**内容（裁决 P），管理员的备注不塞进这张全局可见的表。
+
+        返回:
+        - ApprovalResult: 草案文本 + 下一个版本号 + 候选状态。
+
+        异常:
+        - CustomException: 非管理员（403）、动作不合法、候选不存在、候选已处理、
+          驳回未填理由、候选维度已不在当前方法论里、或该场景尚无生效方法论版本（4xx）。
+        """
+        rubric_service = RubricService(self.auth, self.db)
+        # 管理员判据**复用**发布闸门（不另写一份角色判据）
+        await rubric_service.ensure_admin()
+
+        if action not in (APPROVAL_ACTION_ACCEPT, APPROVAL_ACTION_REJECT):
+            raise CustomException(msg=f"不支持的审批动作：{action}（支持 accept / reject）")
+
+        candidate = await self.candidate_crud().get(id=candidate_id)
+        if not candidate:
+            raise CustomException(msg="候选不存在或已被删除")
+        if candidate.status != CANDIDATE_STATUS_PENDING:
+            raise CustomException(msg=f"候选已处理（当前状态 {candidate.status}），不能重复审批")
+
+        if action == APPROVAL_ACTION_REJECT:
+            if not (note or "").strip():
+                raise CustomException(msg="驳回候选必须填写理由")
+            candidate.status = CANDIDATE_STATUS_REJECTED
+            candidate.updated_id = self.auth.user.id if self.auth.user else None
+            await self.db.flush()
+            return ApprovalResult(
+                draft_yaml="",
+                next_version=await rubric_service.next_version(candidate.scene),
+                candidate_status=CANDIDATE_STATUS_REJECTED,
+            )
+
+        # 采纳：草案基于**当前生效**的方法论快照 —— 没有生效版本就没有可修订的底稿
+        snapshot = await rubric_service.current(scene=candidate.scene)
+        next_version = await rubric_service.next_version(candidate.scene)
+        draft_yaml = self._build_candidate_draft(snapshot=snapshot, candidate=candidate, next_version=next_version)
+
+        # 草案必须**落库**：只在内存里生成会让「审批结果」与「事后取草案」漂移
+        candidate.draft_yaml = draft_yaml
+        candidate.status = CANDIDATE_STATUS_ADOPTED
+        candidate.updated_id = self.auth.user.id if self.auth.user else None
+        await self.db.flush()
+
+        return ApprovalResult(
+            draft_yaml=draft_yaml,
+            next_version=next_version,
+            candidate_status=CANDIDATE_STATUS_ADOPTED,
+        )
+
+    @staticmethod
+    def _build_candidate_draft(
+        snapshot: RubricSnapshot,
+        candidate: CoachRubricCandidateModel,
+        next_version: int,
+    ) -> str:
+        """在当前方法论快照上生成候选的**修订草案**（YAML 文本）。
+
+        草案 = 当前生效方法论 + 被修订维度的一条「修订候选」标记（档位 ``level=0``）。
+        用 ``level=0``（低于最低档）而不是新增一个高档位：
+        ① 语义上是「**待定档**」，不是「比最高档还好」；
+        ② 不改变该维度的最高档描述（技能包的一句话摘要取最高档）——
+        草案不该顺带改掉方法论的其它语义。
+
+        标记文案只引用**系统派生**的候选信息（候选 id + 候选文案 + 证据计数），
+        **不含任何用户输入**（候选表本身就不承载用户自由文本，裁决 P）。
+
+        草案文本头部带注释说明「来自哪条候选、尚未发布」——
+        人读的第一眼就该知道它是草案而不是生效资产。
+
+        参数:
+        - snapshot (RubricSnapshot): 当前生效的方法论快照。
+        - candidate (CoachRubricCandidateModel): 待审批的候选。
+        - next_version (int): 草案对应的版本号。
+
+        返回:
+        - str: 草案 YAML 文本（可被 ``parse_rubric_yaml`` 重新解析）。
+
+        异常:
+        - CustomException: 候选的维度已不在当前方法论里（4xx）——
+          凭空造一份草案等于凭空改方法论。
+        """
+        target = next((dim for dim in snapshot.dimensions if dim.key == candidate.dimension_key), None)
+        if target is None:
+            raise CustomException(msg=f"候选维度在当前方法论中不存在：{candidate.dimension_key}（场景 {candidate.scene}）")
+
+        marker = RubricCriterion(
+            level=0,
+            desc=f"【修订候选 #{candidate.id}·待复核】{candidate.suggestion}",
+            evidence_hint=None,
+        )
+        dimensions = [
+            dim.model_copy(update={"criteria": [*dim.criteria, marker]}) if dim.key == candidate.dimension_key else dim
+            for dim in snapshot.dimensions
+        ]
+        draft_snapshot = snapshot.model_copy(update={"version": next_version, "dimensions": dimensions})
+        header = (
+            f"# 方法论修订草案 —— 来自候选 #{candidate.id}"
+            f"（场景 {candidate.scene}，维度 {candidate.dimension_key}，证据计数 {candidate.evidence_count}）\n"
+            f"# 方法论出处：{candidate.source_ref or '（无）'}\n"
+            f"# ⚠️ 本文件是**草案**：生效版本不变；管理员定稿后写入 "
+            f"rubric/{candidate.scene}/v{next_version}.yaml 并显式发布。\n"
+        )
+        return serialize_rubric_yaml(draft_snapshot, header=header)
+
+    async def candidate_draft(self, candidate_id: int) -> dict[str, Any]:
+        """读取候选**审批当时**产出的草案（逐字返回落库的那一份）。
+
+        **逐字一致**：返回的就是 ``approve_candidate`` 写进 ``draft_yaml`` 的那段文本，
+        不重新序列化 —— 重新序列化会让「审批时看到的」与「事后读到的」出现细微差异。
+
+        草案是**未发布**的方法论资产（可能含尚未定稿的判定标准），
+        故与审批同一把闸门（``ensure_admin``），只对管理员可见。
+
+        参数:
+        - candidate_id (int): 候选 ID。
+
+        返回:
+        - dict[str, Any]: 草案信息（含 ``draft_yaml`` 原文）。
+
+        异常:
+        - CustomException: 非管理员（403）、候选不存在（4xx）、
+          或候选尚未审批通过（没有草案，4xx）。
+        """
+        await RubricService(self.auth, self.db).ensure_admin()
+
+        candidate = await self.candidate_crud().get(id=candidate_id)
+        if not candidate:
+            raise CustomException(msg="候选不存在或已被删除")
+        if not candidate.draft_yaml:
+            raise CustomException(msg=f"候选 {candidate_id} 尚未审批通过（或已被驳回），没有可读取的草案")
+        return {
+            "candidate_id": int(candidate.id),
+            "scene": candidate.scene,
+            "dimension_key": candidate.dimension_key,
+            "candidate_status": int(candidate.status),
+            "draft_yaml": candidate.draft_yaml,
+        }
 
     # ============================================================
     # 案件维度的反馈列表

@@ -13,6 +13,9 @@
 
 编译技能包（``POST /compile``）**复用发布权限串** —— 编译产物等同可发布资产，
 不新增权限串（避免写死的权限串清单三处漂移）。
+
+候选审批（``POST /candidate/{id}/approve`` 与 ``GET /candidate/{id}/draft``）
+**同样复用发布权限串**：审批与发布同级别，且**不新增权限串**。
 """
 
 from typing import Annotated
@@ -26,6 +29,8 @@ from app.core.base_schema import AuthSchema, PageResultSchema, PaginationQueryPa
 from app.core.dependencies import AuthPermission, db_getter
 from app.core.router_class import OperationLogRoute
 
+from ..feedback.schema import ApprovalResult, RubricCandidateApprovalSchema
+from ..feedback.service import FeedbackService
 from .schema import RubricDiffSchema, RubricOutSchema, RubricPublishSchema, RubricSnapshot, RubricVersionOutSchema
 from .service import RubricService
 from .skill_schema import SkillCompileRequest, SkillCompileResult, SkillManifest
@@ -114,3 +119,39 @@ async def compile_rubric_controller(
     # controller 只做 HTTP 适配：业务一律委派 RubricService（模块「对外一律走 Service」的约定）
     result_dict: SkillCompileResult = await RubricService(auth, db).compile(scene=data.scene, file_path=data.file_path)
     return SuccessResponse(data=result_dict, msg="编译方法论技能包成功")
+
+
+@CoachRubricRouter.post(
+    "/candidate/{candidate_id}/approve",
+    summary="审批方法论修订候选（仅平台管理员，产出草案不发布）",
+    response_model=ResponseSchema[ApprovalResult],
+)
+async def approve_rubric_candidate_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:publish"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    candidate_id: Annotated[int, Path(description="候选ID", ge=1)],
+    data: Annotated[RubricCandidateApprovalSchema, Body(description="审批参数（action + note）")],
+) -> JSONResponse:
+    # 审批 = 采纳或驳回候选。采纳只**产出草案**，方法论生效版本不变（G9）：
+    # 生效仍需管理员显式 POST /publish。
+    result_dict: ApprovalResult = await FeedbackService(auth, db).approve_candidate(
+        candidate_id=candidate_id,
+        action=data.action,
+        note=data.note,
+    )
+    return SuccessResponse(data=result_dict, msg="审批方法论修订候选成功")
+
+
+@CoachRubricRouter.get(
+    "/candidate/{candidate_id}/draft",
+    summary="读取候选审批产出的方法论草案",
+    response_model=ResponseSchema[dict],
+)
+async def get_rubric_candidate_draft_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:publish"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    candidate_id: Annotated[int, Path(description="候选ID", ge=1)],
+) -> JSONResponse:
+    # 返回**审批当时落库**的那份草案（逐字一致），不重新生成。
+    result_dict: dict = await FeedbackService(auth, db).candidate_draft(candidate_id=candidate_id)
+    return SuccessResponse(data=result_dict, msg="读取方法论草案成功")

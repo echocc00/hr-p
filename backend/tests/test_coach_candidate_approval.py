@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -190,6 +190,19 @@ async def _insert_candidate(
         return int(candidate.id)
 
 
+async def _delete_candidates(candidate_ids: list[int]) -> None:
+    """删除本文件造出来的候选行（保持共享测试库干净）。
+
+    参数:
+    - candidate_ids (list[int]): 待删除的候选 ID 列表。
+    """
+    if not candidate_ids:
+        return
+    async with _db() as db:
+        await db.execute(delete(CoachRubricCandidateModel).where(CoachRubricCandidateModel.id.in_(candidate_ids)))
+        await db.commit()
+
+
 async def _candidate_row(candidate_id: int) -> tuple[int, str | None]:
     """读候选的 ``(status, draft_yaml)``（走原生 SQL，绕开 ORM 的列缓存）。
 
@@ -249,6 +262,34 @@ def _ensure_rubric_published(test_client, auth_headers) -> tuple[int, str]:
     return int(data["version"]), str(data["checksum"])
 
 
+@pytest.fixture
+def make_candidate():
+    """造一条**待审**候选；用例结束后把它删掉。
+
+    **为什么必须清理**：集成库被所有用例共享，而别的用例
+    （``test_coach_feedback_api.py``）断言「候选表里的 ``status`` 恒为 0」——
+    那是 G9 对 **AI 链路**的守护。本文件的审批是**管理员**动作
+    （``status`` 合法地变成 1/2），痕迹漏给别的用例会让它们假失败。
+
+    用法:
+    - candidate_id = make_candidate()
+    - candidate_id = make_candidate(dimension_key=UNKNOWN_DIMENSION_KEY)
+
+    返回:
+    - Callable[..., int]: 造候选的函数，返回候选 ID。
+    """
+    created: list[int] = []
+
+    def _make(scene: str = "resume", dimension_key: str = DIMENSION_KEY, *, evidence_count: int = 3) -> int:
+        candidate_id = asyncio_run(_insert_candidate(scene, dimension_key, evidence_count=evidence_count))
+        created.append(candidate_id)
+        return candidate_id
+
+    yield _make
+
+    asyncio_run(_delete_candidates(created))
+
+
 def _approve(test_client, auth_headers, candidate_id: int, payload: dict[str, Any]) -> Any:
     """调用候选审批接口。
 
@@ -270,12 +311,12 @@ def _approve(test_client, auth_headers, candidate_id: int, payload: dict[str, An
 # ============================================================
 
 
-def test_candidate_approval_generates_rubric_draft_not_publish(test_client, auth_headers) -> None:
+def test_candidate_approval_generates_rubric_draft_not_publish(test_client, auth_headers, make_candidate) -> None:
     """审批通过 → 返回草案 YAML，但方法论**没有**被发布（当前版本号不变）。"""
     base = _base(test_client)
     version_before, checksum_before = _ensure_rubric_published(test_client, auth_headers)
     versions_before = asyncio_run(_published_versions("resume"))
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
 
     resp = _approve(test_client, auth_headers, candidate_id, {"action": "accept"})
     assert resp.status_code == 200, resp.text
@@ -297,11 +338,11 @@ def test_candidate_approval_generates_rubric_draft_not_publish(test_client, auth
 # ============================================================
 
 
-def test_approved_draft_is_persisted_and_reloadable(test_client, auth_headers) -> None:
+def test_approved_draft_is_persisted_and_reloadable(test_client, auth_headers, make_candidate) -> None:
     """草案必须落库、能被重新解析（权重和仍为 1.0），且事后取回的与审批时的逐字一致。"""
     base = _base(test_client)
     _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
 
     resp = _approve(test_client, auth_headers, candidate_id, {"action": "accept"})
     assert resp.status_code == 200, resp.text
@@ -341,10 +382,10 @@ def test_approved_draft_is_persisted_and_reloadable(test_client, auth_headers) -
 # ============================================================
 
 
-def test_candidate_approval_requires_admin_permission(test_client, auth_headers) -> None:
+def test_candidate_approval_requires_admin_permission(test_client, auth_headers, make_candidate) -> None:
     """非管理员审批 → 4xx（管理员判据复用 RubricService.ensure_admin）。"""
     _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
     granted = asyncio_run(_grant_publish_to_role("USER"))
     try:
         user_headers = _login(test_client, "user", "123456")
@@ -364,10 +405,10 @@ def test_candidate_approval_requires_admin_permission(test_client, auth_headers)
 # ============================================================
 
 
-def test_rejecting_candidate_requires_note(test_client, auth_headers) -> None:
+def test_rejecting_candidate_requires_note(test_client, auth_headers, make_candidate) -> None:
     """驳回必须填理由，否则 4xx。"""
     _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
 
     for payload in ({"action": "reject"}, {"action": "reject", "note": ""}, {"action": "reject", "note": "   "}):
         resp = _approve(test_client, auth_headers, candidate_id, payload)
@@ -378,11 +419,11 @@ def test_rejecting_candidate_requires_note(test_client, auth_headers) -> None:
         assert stored is None, "驳回未成立时不得生成草案"
 
 
-def test_rejecting_candidate_marks_rejected_without_draft(test_client, auth_headers) -> None:
+def test_rejecting_candidate_marks_rejected_without_draft(test_client, auth_headers, make_candidate) -> None:
     """驳回（填了理由）→ 候选状态 2（已驳回），且不产草案。"""
     base = _base(test_client)
     version_before, _ = _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
 
     resp = _approve(test_client, auth_headers, candidate_id, {"action": "reject", "note": "证据不足，暂不修订"})
     assert resp.status_code == 200, resp.text
@@ -409,10 +450,10 @@ def test_rejecting_candidate_marks_rejected_without_draft(test_client, auth_head
 # ============================================================
 
 
-def test_approved_candidate_leaves_pending_pool(test_client, auth_headers) -> None:
+def test_approved_candidate_leaves_pending_pool(test_client, auth_headers, make_candidate) -> None:
     """审批后候选 status 变 1，不再出现在待审清单。"""
     _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
 
     resp = _approve(test_client, auth_headers, candidate_id, {"action": "accept"})
     assert resp.status_code == 200, resp.text
@@ -431,10 +472,10 @@ def test_approved_candidate_leaves_pending_pool(test_client, auth_headers) -> No
     )
 
 
-def test_candidate_cannot_be_approved_twice(test_client, auth_headers) -> None:
+def test_candidate_cannot_be_approved_twice(test_client, auth_headers, make_candidate) -> None:
     """同一条候选不得审批两次（第二次必须被拒，且不得覆盖已产出的草案）。"""
     _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
 
     first = _approve(test_client, auth_headers, candidate_id, {"action": "accept"})
     assert first.status_code == 200, first.text
@@ -452,10 +493,10 @@ def test_candidate_cannot_be_approved_twice(test_client, auth_headers) -> None:
 # ============================================================
 
 
-def test_candidate_approval_rejects_unknown_action(test_client, auth_headers) -> None:
+def test_candidate_approval_rejects_unknown_action(test_client, auth_headers, make_candidate) -> None:
     """动作既不是 accept 也不是 reject → 4xx，且候选保持待审。"""
     _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate())
+    candidate_id = make_candidate()
 
     resp = _approve(test_client, auth_headers, candidate_id, {"action": "publish"})
     assert resp.status_code == 400, resp.text
@@ -464,7 +505,7 @@ def test_candidate_approval_rejects_unknown_action(test_client, auth_headers) ->
     assert stored is None
 
 
-def test_candidate_approval_rejects_unknown_candidate(test_client, auth_headers) -> None:
+def test_candidate_approval_rejects_unknown_candidate(test_client, auth_headers, make_candidate) -> None:
     """审批不存在的候选 → 4xx。"""
     _ensure_rubric_published(test_client, auth_headers)
 
@@ -472,10 +513,10 @@ def test_candidate_approval_rejects_unknown_candidate(test_client, auth_headers)
     assert resp.status_code == 400, resp.text
 
 
-def test_candidate_approval_rejects_dimension_missing_from_rubric(test_client, auth_headers) -> None:
+def test_candidate_approval_rejects_dimension_missing_from_rubric(test_client, auth_headers, make_candidate) -> None:
     """候选的维度已不在当前方法论里 → 4xx（不得凭空造出一份草案）。"""
     _ensure_rubric_published(test_client, auth_headers)
-    candidate_id = asyncio_run(_insert_candidate(dimension_key=UNKNOWN_DIMENSION_KEY))
+    candidate_id = make_candidate(dimension_key=UNKNOWN_DIMENSION_KEY)
 
     resp = _approve(test_client, auth_headers, candidate_id, {"action": "accept"})
     assert resp.status_code == 400, resp.text

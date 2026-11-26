@@ -25,6 +25,10 @@ CANDIDATE_STATUS_PENDING: int = 0  # 待审
 CANDIDATE_STATUS_ADOPTED: int = 1  # 已采纳
 CANDIDATE_STATUS_REJECTED: int = 2  # 已驳回
 
+# 候选审批动作（管理员填）
+APPROVAL_ACTION_ACCEPT: str = "accept"  # 采纳 → 产出方法论草案
+APPROVAL_ACTION_REJECT: str = "reject"  # 驳回 → 必须填理由
+
 
 class FeedbackCreateSchema(BaseModel):
     """反馈入库模型。"""
@@ -122,3 +126,27 @@ class RubricCandidateOutSchema(BaseSchema):
     suggestion: str = Field(description="系统派生的修订建议（零用户输入）")
     evidence_count: int = Field(description="证据计数(该维度被否过的不同漏洞数)")
     status: int = Field(description="状态(0待审 1已采纳 2已驳回)")
+
+
+class RubricCandidateApprovalSchema(BaseModel):
+    """候选审批请求模型。
+
+    ``action`` 取值只有两个：
+    - ``accept``：采纳 → 在当前方法论快照上产出一份**草案**（**不发布**，G9）；
+    - ``reject``：驳回 → **必须**填 ``note``（否则 400），不产出草案。
+    """
+
+    action: str = Field(..., min_length=1, max_length=16, description="审批动作(accept采纳|reject驳回)")
+    note: str | None = Field(default=None, max_length=2000, description="审批备注（驳回时必填）")
+
+
+class ApprovalResult(BaseModel):
+    """候选审批结果。
+
+    **不含任何「已发布」语义**：``draft_yaml`` 是**草案**文本，
+    方法论的生效版本只有管理员显式发布才会变（G9）。
+    """
+
+    draft_yaml: str = Field(default="", description="审批产出的方法论草案YAML文本（驳回时为空串）")
+    next_version: int = Field(..., ge=1, description="草案对应的下一个方法论版本号")
+    candidate_status: int = Field(..., description="候选状态(0待审 1已采纳 2已驳回)")
