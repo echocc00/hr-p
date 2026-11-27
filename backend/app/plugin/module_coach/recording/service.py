@@ -7,8 +7,11 @@ AI 抽错会污染沟通事实 —— 而沟通事实是后续诊断、推进、
 草稿先落在 ``coach_recording``，顾问在档案页看过、点「确认」才落沟通记录。
 
 **失败不丢材料**：转写或抽取失败 → 状态记 3（失败）+ 原因，
-录音本身**仍在库里**（顾问可重试，也可自己读原文补录沟通记录）。
-AI 挂了不该让顾问的通话记录「消失」。
+录音本身**仍在库里**（顾问可**重新上传**同一段录音 —— 本模块**没有重试端点** ——
+也可自己读原文补录沟通记录）。AI 挂了不该让顾问的通话记录「消失」。
+
+⚠️ **边界**：「不丢材料」说的是 **AI 侧失败**（转写 / 抽取）；
+**存储上传失败**发生在落行之前 → 整段素材不入库（顾问重传即可），不是这一条覆盖的。
 
 **数据权限（G8）**：材料是**案件的下游数据**，可见性随案件走 ——
 写操作前先过 ``ensure_case_visible`` 这道闸门，读操作走带案件维度条件的 CRUD。
@@ -24,6 +27,7 @@ import json
 from pathlib import Path
 
 from fastapi import UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -140,6 +144,29 @@ def resolve_audio_mime(content_type: str | None, file_name: str | None) -> str:
     raise CustomException(msg=f"不支持的文件格式：{declared or '未知'}，仅支持 mp3/m4a/wav")
 
 
+def _safe_error_text(exc: Exception) -> str:
+    """把异常压成**可安全落库、可安全展示**的原因。
+
+    **为什么要压**：``str(exc)`` 里可能带 URL（``httpx.InvalidURL`` 直接继承
+    ``Exception``，不是 ``HTTPError`` → 不走 ``except HTTPError`` 那道闸），
+    而 base_url 里若配了 ``https://user:pass@host/v1``，**凭据会落库并出现在
+    顾问屏幕上**。
+
+    规则：
+    - ``CustomException`` → 用自己的文案（**本模块写的，不含 URL**）；
+    - 其它异常 → **只留异常类型名**，细节进服务端日志。
+
+    参数:
+    - exc (Exception): 捕获到的异常。
+
+    返回:
+    - str: 可落库的原因（≤500 字符）。
+    """
+    if isinstance(exc, CustomException):
+        return str(exc)[:500]
+    return f"{type(exc).__name__}（详情见服务端日志）"
+
+
 class RecordingService:
     """聊天记录材料服务层 —— 对外唯一入口。"""
 
@@ -211,6 +238,9 @@ class RecordingService:
         body_text: str = (text or "").strip()
         if file is None and not body_text:
             raise CustomException(msg="上传失败，录音文件与文字内容至少提供一项")
+        if file is not None and body_text:
+            # 二选一，别让其中一份被静默丢弃（前端不会同时传，但 API 是公开的）
+            raise CustomException(msg="上传失败，录音文件与文字内容只能提供其中一项")
 
         # ③ 落库前的材料准备
         if file is not None:
@@ -280,8 +310,8 @@ class RecordingService:
         try:
             draft = CommunicationDraft.model_validate(await extract_communication_draft(transcript))
         except Exception as exc:  # noqa: BLE001 - 抽取失败要落成可读原因，而不是 500
-            logger.warning(f"沟通草稿抽取失败（recording_id={obj.id}）：{exc!s}")
-            await self._update(obj.id, status=STATUS_FAILED, error=str(exc)[:500])
+            logger.warning(f"沟通草稿抽取失败（recording_id={obj.id}）：{type(exc).__name__}")
+            await self._update(obj.id, status=STATUS_FAILED, error=_safe_error_text(exc))
             return await self.detail(obj.id)
 
         await self._update(obj.id, status=STATUS_EXTRACTED, extracted_json=draft.model_dump_json())
@@ -298,6 +328,12 @@ class RecordingService:
         **幂等**：同一份材料重复确认**不会**落两条沟通记录 —— 第二次直接返回
         第一次落下的那条（顾问手滑点两次是常态）。
 
+        **并发下也幂等**：先给材料行加 ``SELECT ... FOR UPDATE`` 行锁
+        （与 ``case/round_service.py`` 取轮次序号时锁案件行**同款**），
+        把「读已确认标记 → 落沟通记录 → 写标记」串行化 ——
+        否则两个并发确认（两个标签页 / 超时重试）都可能读到「未确认」→
+        各落一条沟通记录（正是这条设计要防的「事实数据被重复写入」）。
+
         参数:
         - recording_id (int): 材料 ID。
         - case_id (int): 档案（案件）ID。
@@ -313,6 +349,11 @@ class RecordingService:
         recording = await self.detail(recording_id)
         if recording.case_id != case_id:
             raise CustomException(msg="材料与案件不匹配")
+
+        # 行锁：把并发确认串行化（锁不到行 = 材料已被删，交给下面的检查报错）
+        await self.db.execute(
+            select(CoachRecordingModel).where(CoachRecordingModel.id == recording_id).with_for_update()
+        )
 
         # 幂等：已确认过 → 返回既有沟通记录
         if recording.confirmed_communication_id:
@@ -367,8 +408,8 @@ class RecordingService:
             adapter = build_asr_adapter()
             result = await adapter.transcribe(path)
         except Exception as exc:  # noqa: BLE001 - ASR 失败要落成可读原因，而不是 500
-            logger.warning(f"语音转写失败（{path.name}）：{exc!s}")
-            return None, None, [], str(exc)[:500]
+            logger.warning(f"语音转写失败（{path.name}）：{type(exc).__name__}")
+            return None, None, [], _safe_error_text(exc)
         text = str(getattr(result, "text", "") or "")
         duration = getattr(result, "duration_seconds", None)
         speakers = list(getattr(result, "speakers", []) or [])

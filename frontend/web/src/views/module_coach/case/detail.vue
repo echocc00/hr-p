@@ -849,20 +849,25 @@ async function loadDetail(): Promise<void> {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const [detail, timeline, roundList, communicationList, resumePage, recordingList] = await Promise.all([
+    // **录音材料列表单独容错**：它是 Stage 2 的可选能力，而权限是**登录那一刻的快照**
+    // → 部署前就已登录的顾问会话里没有 recording:query → 该请求 403。
+    // 若把它放进同一个 Promise.all，任一成员 reject 会让**整页**赋值都不执行
+    // （档案信息、时间轴、沟通记录、简历全都不渲染）—— 一个可选功能把主作业面打空。
+    const recordingList = RecordingAPI.listRecordings(id).catch(() => null);
+    const [detail, timeline, roundList, communicationList, resumePage] = await Promise.all([
       CaseAPI.detailCase(id),
       CaseAPI.timeline(id),
       CaseAPI.listRounds(id),
       CaseAPI.listCommunications(id),
       ResumeAPI.listResume({ page_no: 1, page_size: 50, case_id: id }),
-      RecordingAPI.listRecordings(id),
     ]);
+    const recordingsData = await recordingList;
     caseInfo.value = detail.data.data;
     events.value = timeline.data.data ?? [];
     rounds.value = roundList.data.data ?? [];
     communications.value = communicationList.data.data ?? [];
     resumes.value = resumePage?.data?.data?.items ?? [];
-    recordings.value = recordingList?.data?.data ?? [];
+    recordings.value = recordingsData?.data?.data ?? [];
     fillProfileForm(caseInfo.value);
   } catch (err) {
     errorMsg.value = readableError(err, "档案加载失败");

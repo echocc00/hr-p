@@ -66,7 +66,7 @@ class FunAsrAdapter:
         - path (Path): 音频文件的本地路径。
 
         返回:
-        - AsrResult: 转写结果。
+        - AsrResult: 转写结果（时长从时间戳推算；分说话人仅在模型给了句子信息时才有）。
 
         异常:
         - CustomException: 依赖缺失（500）或本地推理失败（502）时抛出。
@@ -80,6 +80,66 @@ class FunAsrAdapter:
             raise CustomException(msg=f"本地语音转写失败：{type(exc).__name__}", code=RET.BAD_GATEWAY.code) from exc
 
         text = ""
+        duration_seconds: int | None = None
+        speakers: list[dict[str, object]] = []
         if isinstance(result, list) and result and isinstance(result[0], dict):
-            text = str(result[0].get("text") or "")
-        return AsrResult(text=text)
+            first = result[0]
+            text = str(first.get("text") or "")
+            duration_seconds = _duration_from_timestamps(first.get("timestamp"))
+            speakers = _speakers_from_sentence_info(first.get("sentence_info"))
+        return AsrResult(text=text, duration_seconds=duration_seconds, speakers=speakers)
+
+
+def _duration_from_timestamps(timestamps: object) -> int | None:
+    """从 FunASR 的时间戳数组推算时长（秒）。
+
+    FunASR 的 ``timestamp`` 形如 ``[[0, 1200], [1300, 2500], ...]``（毫秒）。
+
+    参数:
+    - timestamps (object): 时间戳数组。
+
+    返回:
+    - int | None: 时长（秒）；取不到时返回 None。
+    """
+    if not isinstance(timestamps, list) or not timestamps:
+        return None
+    starts: list[int] = []
+    ends: list[int] = []
+    for item in timestamps:
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            try:
+                starts.append(int(item[0]))
+                ends.append(int(item[1]))
+            except (TypeError, ValueError):
+                continue
+    if not starts or not ends:
+        return None
+    return max(0, (max(ends) - min(starts)) // 1000)
+
+
+def _speakers_from_sentence_info(sentence_info: object) -> list[dict[str, object]]:
+    """从 FunASR 的句子信息里取分说话人结果。
+
+    **没有句子信息就没有分说话人** —— 不编（规范 §P3.3 的 ``speakers_json`` 允许为空）。
+
+    参数:
+    - sentence_info (object): 句子信息数组。
+
+    返回:
+    - list[dict[str, object]]: 分说话人结果；取不到时返回空列表。
+    """
+    if not isinstance(sentence_info, list):
+        return []
+    speakers: list[dict[str, object]] = []
+    for item in sentence_info:
+        if not isinstance(item, dict):
+            continue
+        entry: dict[str, object] = {"text": str(item.get("text") or "")}
+        if item.get("speaker") is not None:
+            entry["speaker"] = item.get("speaker")
+        if item.get("start") is not None:
+            entry["start"] = item.get("start")
+        if item.get("end") is not None:
+            entry["end"] = item.get("end")
+        speakers.append(entry)
+    return speakers

@@ -22,7 +22,7 @@ import os
 import uuid
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -445,6 +445,120 @@ async def test_recording_is_scope_checked(test_client) -> None:
                 await db.execute(delete(CoachRecordingModel).where(CoachRecordingModel.case_id == unrelated.id))
                 await db.execute(delete(CoachCaseEventModel).where(CoachCaseEventModel.case_id == unrelated.id))
                 await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name == "rec-unrelated"))
+                await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id == user.id))
+                await db.execute(delete(UserModel).where(UserModel.id == user.id))
+                await db.commit()
+    finally:
+        await engine.dispose()
+
+
+def test_recording_upload_rejects_forged_audio_header(test_client, auth_headers, monkeypatch) -> None:
+    """**声明是音频、内容不是音频** → 400（文件头校验那道闸）。
+
+    **为什么单独一条**：``content_type`` 是客户端可伪造的 —— 声明 ``audio/wav``
+    却传 PDF 字节，只有靠**文件头**才拦得住。少了这道闸，「任意文件改个名就能
+    存进存储适配器并送去转写」。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - monkeypatch: pytest 夹具。
+    """
+    monkeypatch.setattr("app.plugin.module_coach.recording.service.build_asr_adapter", lambda: _FakeAdapter())
+    case_id = _create_case(test_client, auth_headers, f"伪造音频客户-{uuid.uuid4().hex[:8]}")
+    resp = test_client.post(
+        "/coach/recording/upload",
+        files={"file": ("fake.wav", b"%PDF-1.4\nnot audio at all", MIME_WAV)},
+        data={"case_id": str(case_id)},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400, resp.text
+    assert "不符" in resp.json()["msg"], f"拒绝理由必须是「内容与类型不符」：{resp.text}"
+
+
+def test_recording_confirm_rejects_wrong_case(test_client, auth_headers, monkeypatch) -> None:
+    """确认时案件对不上 → 4xx（防串味：材料与案件必须一致）。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - monkeypatch: pytest 夹具。
+    """
+    monkeypatch.setattr("app.plugin.module_coach.recording.service.build_asr_adapter", lambda: _FakeAdapter())
+    monkeypatch.setattr(
+        "app.plugin.module_coach.recording.service.extract_communication_draft",
+        _fake_extract_ok,
+    )
+    case_id = _create_case(test_client, auth_headers, f"串味客户-{uuid.uuid4().hex[:8]}")
+    other_case_id = _create_case(test_client, auth_headers, f"另一个客户-{uuid.uuid4().hex[:8]}")
+    upload = _upload(test_client, auth_headers, case_id)
+    recording_id = upload["body"]["data"]["id"]
+
+    confirmed = test_client.post(
+        f"/coach/recording/{recording_id}/confirm",
+        json={"case_id": other_case_id},
+        headers=auth_headers,
+    )
+    assert confirmed.status_code == 400, confirmed.text
+
+
+async def test_recording_confirm_is_scope_checked(test_client) -> None:
+    """越权确认 → 拒绝，且**不留下任何沟通行**（事实数据不被越权写入）。
+
+    与 upload 的越权用例同款思路，但 confirm 是**写**端点 ——
+    越权请求若落了沟通行，就等于往别人的案子里塞了一条「沟通事实」。
+
+    参数:
+    - test_client: 应用 TestClient（触发 lifespan 完成建表与种子数据初始化）。
+    """
+    from app.plugin.module_coach.case.communication_model import CoachCommunicationModel
+    from app.plugin.module_coach.recording.service import RecordingService
+
+    engine = create_async_engine(settings.ASYNC_DB_URI, poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with session_factory() as db:
+            user, admin_id = await _make_consultant(db, "rec-confirm", "顾问壬")
+            unrelated = CoachCaseModel(name="rec-confirm-unrelated", stage=0, created_id=admin_id, owner_id=admin_id)
+            db.add(unrelated)
+            await db.flush()
+            recording = CoachRecordingModel(
+                case_id=unrelated.id,
+                kind=1,
+                file_name="call.wav",
+                storage_path="recordings/x/call.wav",
+                file_size=10,
+                status=STATUS_EXTRACTED,
+                extracted_json='{"goal": "越权目标", "discussed": "越权内容"}',
+            )
+            db.add(recording)
+            await db.commit()
+            try:
+                auth = AuthSchema(
+                    user=CoreUserSchema(
+                        id=user.id,
+                        username=user.username,
+                        name=user.name,
+                        dept_id=1,
+                        is_superuser=False,
+                    )
+                )
+                service = RecordingService(auth, db)
+                with pytest.raises(CustomException):
+                    await service.confirm(recording_id=recording.id, case_id=unrelated.id)
+                # 闸门在任何 INSERT 之前触发 → 沟通行数为 0
+                comm_count = (
+                    await db.execute(
+                        select(func.count())
+                        .select_from(CoachCommunicationModel)
+                        .where(CoachCommunicationModel.case_id == unrelated.id)
+                    )
+                ).scalar_one()
+                assert comm_count == 0, f"越权确认竟然落了 {comm_count} 条沟通记录"
+            finally:
+                await db.execute(delete(CoachRecordingModel).where(CoachRecordingModel.case_id == unrelated.id))
+                await db.execute(delete(CoachCaseEventModel).where(CoachCaseEventModel.case_id == unrelated.id))
+                await db.execute(delete(CoachCaseModel).where(CoachCaseModel.name == "rec-confirm-unrelated"))
                 await db.execute(delete(UserRolesModel).where(UserRolesModel.user_id == user.id))
                 await db.execute(delete(UserModel).where(UserModel.id == user.id))
                 await db.commit()

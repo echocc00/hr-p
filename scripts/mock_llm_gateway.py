@@ -286,14 +286,15 @@ def build_draft_payload(user_message: str) -> dict[str, Any]:
 def detect_scenario(messages: list[dict[str, Any]]) -> str:
     """判断本次请求属于哪个场景。
 
-    ⚠️ **分流顺序要紧**：提纲 → 诊断 → 抽取。提纲的提示词里也含诊断标记
-    （见 ``_CALLPREP_MARKERS`` 的注释），提纲若排在诊断之后会被永远抢走。
+    ⚠️ **分流顺序要紧**：提纲 → 草稿 → 诊断 → 抽取。提纲的提示词里也含诊断标记
+    （见 ``_CALLPREP_MARKERS`` 的注释），提纲若排在诊断之后会被永远抢走；
+    草稿（Stage 2）的标记「沟通纪要」与其它三个提示词都不重叠。
 
     参数:
     - messages (list[dict[str, Any]]): 请求里的 messages 数组。
 
     返回:
-    - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``unknown``。
+    - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``draft`` / ``unknown``。
     """
     text = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
     # 沟通提纲必须**先判**：它的提示词同时含 dimension_key 与「评判维度」两个诊断标记
@@ -303,6 +304,7 @@ def detect_scenario(messages: list[dict[str, Any]]) -> str:
     # 沟通草稿（Stage 2）：提示词里既无诊断标记也无抽取标记 → 独立分流
     if any(marker in text for marker in _DRAFT_MARKERS):
         return "draft"
+    # 诊断提示词里也含结构化简历的 JSON（含 experiences）→ 必须先判诊断
     if any(marker in text for marker in _DIAGNOSIS_MARKERS):
         return "diagnosis"
     if any(marker in text for marker in _EXTRACTION_MARKERS):

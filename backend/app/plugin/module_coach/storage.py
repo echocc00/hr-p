@@ -38,6 +38,9 @@ def build_storage_adapter() -> BaseStorageAdapter:
 async def write_temp_file(content: bytes, suffix: str = "", *, temp_dir: Path) -> Path:
     """把上传内容写入配置的临时目录。
 
+    **写失败不留孤儿**：``write_bytes`` 中途抛错（磁盘满等）会留下一个
+    半个的临时文件 → 这里显式删掉。
+
     参数:
     - content (bytes): 文件内容。
     - suffix (str): 文件后缀（含点，如 ``.pdf``）。
@@ -48,7 +51,11 @@ async def write_temp_file(content: bytes, suffix: str = "", *, temp_dir: Path) -
     """
     await asyncio.to_thread(temp_dir.mkdir, parents=True, exist_ok=True)
     tmp_path = temp_dir / f"{uuid4_str()}{suffix}"
-    await asyncio.to_thread(tmp_path.write_bytes, content)
+    try:
+        await asyncio.to_thread(tmp_path.write_bytes, content)
+    except OSError:
+        await remove_temp_file(tmp_path)
+        raise
     return tmp_path
 
 

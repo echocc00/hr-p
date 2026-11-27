@@ -138,6 +138,11 @@ class CoachSettings(BaseSettings):
     ASR_TIMEOUT: float = 300.0
     # 识别语种提示（zh / en / 空 = 自动）。
     ASR_LANGUAGE: str = "zh"
+    # 响应形态：**只有 verbose_json 才有 duration（时长）与 segments（分说话人）** ——
+    # 默认形态只回 text → 时长与分说话人两列会永远是空。
+    # 留空 = 不带该参数（走端点默认形态）；填 verbose_json 而网关不支持时，
+    # 适配器会**退回默认形态再试一次**并记日志（不假装有分说话人）。
+    ASR_RESPONSE_FORMAT: str = "verbose_json"
     # 本地 FunASR 后端的模型名与设备（仅 ASR_PROVIDER=funasr 时生效）。
     ASR_FUNASR_MODEL: str = "paraformer-zh"
     ASR_FUNASR_DEVICE: str = "cpu"

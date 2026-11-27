@@ -240,4 +240,19 @@ describe("coach 档案页 —— 聊天记录材料（Stage 2）", () => {
     expect(wrapper.find('[data-testid="recording-confirm"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="recording-confirmed"]').text()).toContain("99");
   });
+
+  it("录音列表取不到时**不拖垮整页**（老会话没有新权限串 → 403）", async () => {
+    // 权限是**登录那一刻的快照** → 部署前就已登录的顾问会话里没有 recording:query
+    mocks.listRecordings.mockRejectedValue(new Error("无权限操作"));
+
+    const wrapper = await mountPage();
+
+    // 页面主体照常渲染（档案信息、时间轴、沟通区都在）
+    expect(wrapper.find('[data-testid="case-profile-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-communication-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-timeline"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-detail-error"]').exists()).toBe(false);
+    // 录音区块降级成「没有材料」，而不是整页空白
+    expect(wrapper.find('[data-testid="recording-list"]').text()).toContain("还没有上传聊天记录材料");
+  });
 });

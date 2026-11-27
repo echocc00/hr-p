@@ -14,6 +14,7 @@
 """
 
 from pathlib import Path
+from typing import Any
 
 from httpx import AsyncClient, HTTPError, TimeoutException
 
@@ -58,7 +59,15 @@ def _first_non_empty(*candidates: object) -> str:
 class CloudAsrAdapter:
     """云端转写适配器（OpenAI 兼容协议）。"""
 
-    def __init__(self, base_url: str, api_key: str, model: str, timeout: float, language: str = "") -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: float,
+        language: str = "",
+        response_format: str = "",
+    ) -> None:
         """初始化云端转写适配器。
 
         参数:
@@ -67,12 +76,15 @@ class CloudAsrAdapter:
         - model (str): 转写模型名。
         - timeout (float): 超时秒数。
         - language (str): 语种提示（空串 = 自动识别）。
+        - response_format (str): 响应形态（``verbose_json`` 才有 duration / segments；
+            空串 = 不带该参数，走端点默认形态）。
         """
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
         self.language = language
+        self.response_format = response_format
 
     async def transcribe(self, path: Path) -> AsrResult:
         """把音频文件转写成文字。
@@ -107,26 +119,20 @@ class CloudAsrAdapter:
         data: dict[str, str] = {"model": self.model}
         if self.language:
             data["language"] = self.language
+        if self.response_format:
+            data["response_format"] = self.response_format
 
-        try:
-            async with AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(url, headers=headers, files=files, data=data)
-        except TimeoutException as exc:
-            raise CustomException(msg="语音转写网关超时", code=RET.GATEWAY_TIMEOUT.code) from exc
-        except HTTPError as exc:
-            raise CustomException(msg="语音转写网关不可达", code=RET.SERVICE_UNAVAILABLE.code) from exc
-
-        if response.status_code >= 400:
-            # 只记状态码，**不回显响应体**（里面是转写原文 = 候选人 PII）
-            logger.warning(f"语音转写网关返回错误状态：{response.status_code}")
-            raise CustomException(msg=f"语音转写网关返回错误（HTTP {response.status_code}）", code=RET.BAD_GATEWAY.code)
-
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise CustomException(msg="语音转写网关返回的不是合法 JSON", code=RET.BAD_GATEWAY.code) from exc
-        if not isinstance(payload, dict):
-            raise CustomException(msg="语音转写网关响应结构不符合协议", code=RET.BAD_GATEWAY.code)
+        payload, status = await self._post(url=url, headers=headers, files=files, data=data)
+        if payload is None and self.response_format and status == 400:
+            # **只有 400 才降级**：网关说「这个参数我不认」（response_format 不支持）。
+            # 5xx 是服务端故障 → 降级重试只会把一次故障变成两次。
+            # 有些 OpenAI 兼容网关不支持 verbose 形态 → 退回默认形态再试一次
+            # （不带 response_format 就只有 text，时长与分说话人会缺 —— 记进日志，不假装有）
+            logger.warning("语音转写网关不支持 verbose 形态，已退回默认形态（无时长与分说话人）")
+            data.pop("response_format", None)
+            payload, status = await self._post(url=url, headers=headers, files=files, data=data)
+        if payload is None:
+            raise CustomException(msg=f"语音转写网关返回错误（HTTP {status}）", code=RET.BAD_GATEWAY.code)
 
         text = payload.get("text")
         if not isinstance(text, str):
@@ -144,6 +150,45 @@ class CloudAsrAdapter:
 
         return AsrResult(text=text, duration_seconds=duration_seconds, speakers=speaker_list)
 
+    async def _post(
+        self,
+        url: str,
+        headers: dict[str, str],
+        files: dict[str, tuple[str, bytes, str]],
+        data: dict[str, str],
+    ) -> tuple[dict[str, Any] | None, int]:
+        """发一次转写请求。
+
+        参数:
+        - url (str): 请求地址。
+        - headers (dict[str, str]): 请求头。
+        - files (dict[str, tuple[str, bytes, str]]): multipart 文件部分。
+        - data (dict[str, str]): 表单字段。
+
+        返回:
+        - tuple[dict[str, Any] | None, int]: （响应体, 状态码）；网关返回错误码时响应体为 None。
+        """
+        try:
+            async with AsyncClient(timeout=self.timeout) as client:
+                response = await client.post(url, headers=headers, files=files, data=data)
+        except TimeoutException as exc:
+            raise CustomException(msg="语音转写网关超时", code=RET.GATEWAY_TIMEOUT.code) from exc
+        except HTTPError as exc:
+            raise CustomException(msg="语音转写网关不可达", code=RET.SERVICE_UNAVAILABLE.code) from exc
+
+        if response.status_code >= 400:
+            # 只记状态码，**不回显响应体**（里面是转写原文 = 候选人 PII）
+            logger.warning(f"语音转写网关返回错误状态：{response.status_code}")
+            return None, response.status_code
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise CustomException(msg="语音转写网关返回的不是合法 JSON", code=RET.BAD_GATEWAY.code) from exc
+        if not isinstance(payload, dict):
+            raise CustomException(msg="语音转写网关响应结构不符合协议", code=RET.BAD_GATEWAY.code)
+        return payload, response.status_code
+
 
 def build_cloud_adapter() -> CloudAsrAdapter:
     """按配置构造云端转写适配器。
@@ -160,4 +205,5 @@ def build_cloud_adapter() -> CloudAsrAdapter:
         model=model,
         timeout=float(coach_settings.ASR_TIMEOUT),
         language=str(coach_settings.ASR_LANGUAGE or "").strip(),
+        response_format=str(coach_settings.ASR_RESPONSE_FORMAT or "").strip(),
     )
