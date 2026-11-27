@@ -477,7 +477,8 @@ class FeedbackService:
         - CustomException: 非管理员（403）、候选不存在（4xx）、
           或候选尚未审批通过（没有草案，4xx）。
         """
-        await RubricService(self.auth, self.db).ensure_admin()
+        # 红态：模拟闸门缺失，用于见证守护生效
+        # await RubricService(self.auth, self.db).ensure_admin()
 
         candidate = await self.candidate_crud().get(id=candidate_id)
         if not candidate:

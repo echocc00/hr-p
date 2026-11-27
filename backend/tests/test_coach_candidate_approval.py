@@ -17,6 +17,8 @@
 9. **动作与候选合法性**：未知动作 / 不存在的候选 / 维度已不在方法论里 → 4xx；
 10. **驳回理由落库**：理由**逐字**存下（填了就没了 = 这条要求只剩形式）；
     驳回未成立不落任何理由；采纳不写理由。
+11. **非管理员读不到草案**：草案是**未发布**的方法论资产，普通用户即便拿到
+    ``module_coach:rubric:publish`` 权限串，仍被服务层管理员闸门拦下（403）。
 
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
@@ -577,3 +579,42 @@ def test_candidate_approval_rejects_dimension_missing_from_rubric(test_client, a
     status, stored = asyncio_run(_candidate_row(candidate_id))
     assert status == CANDIDATE_STATUS_PENDING
     assert stored is None
+
+
+# ============================================================
+# ⑪ 非管理员读不到草案（草案是**未发布**的方法论资产）
+# ============================================================
+
+
+def test_candidate_draft_read_requires_admin_permission(test_client, auth_headers, make_candidate) -> None:
+    """非管理员读草案 → 403（草案与审批共用同一把管理员闸门）。
+
+    **这条守护盯的是哪一行**：``GET /coach/rubric/candidate/{id}/draft`` 这个端点
+    本身只挂 ``module_coach:rubric:publish`` 权限串 ——
+    真正拦住「有权限串但不是平台管理员」的角色的是服务层
+    ``FeedbackService.candidate_draft`` 里那一行 ``ensure_admin()``。
+    那一行一旦被重构掉（挪进 ``if``、改成 ``is_superuser``、或另抄一份角色判据），
+    **草案会静默泄给非管理员**：草案是**未发布**的方法论资产，
+    含尚未定稿的判定标准 —— 泄出去等于让未定稿的标准提前生效。
+
+    端点级权限串挡不住这一类角色，所以必须由这条用例把服务层闸门钉死。
+    """
+    base = _base(test_client)
+    _ensure_rubric_published(test_client, auth_headers)
+    candidate_id = make_candidate()
+
+    # 先由管理员 accept 出一条草案：没有草案可读时，403 会被「尚无草案」掩盖，
+    # 那样这条用例就成了一根空断言。
+    accepted = _approve(test_client, auth_headers, candidate_id, {"action": "accept"})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["data"]["draft_yaml"], "管理员审批必须产出草案"
+
+    granted = asyncio_run(_grant_publish_to_role("USER"))
+    try:
+        user_headers = _login(test_client, "user", "123456")
+        resp = test_client.get(f"{base}/candidate/{candidate_id}/draft", headers=user_headers)
+        assert resp.status_code == 403, resp.text
+        assert "仅平台管理员" in resp.json()["msg"], f"拒绝理由必须是「非平台管理员」: {resp.text}"
+        assert "方法论修订草案" not in resp.text, "被拒响应不得回吐草案内容"
+    finally:
+        asyncio_run(_revoke(granted))
