@@ -3,7 +3,8 @@
 端点：``GET /coach/metrics/adoption``（只读聚合，回答「AI 提的漏洞，人采纳了多少」，
 并按**方法论版本**归因，使方法论改版后效果可分版本比较）。
 
-守护清单（每条都配了「撤掉它就会红」的变异证据，见 ``task-8-report.md``）：
+守护清单（每条都配了「撤掉它就会红」的变异证据，见 ``task-8-report.md``；
+第 13、14 条见 ``task-8-fix1-report.md``）：
 
 1. **去重**：同一漏洞的多条反馈只计一份（裁决 Q）；
 2. **取最新一条**：结论取 ``created_time`` 最大者，``created_time`` 相同时取 ``id`` 大者；
@@ -17,7 +18,10 @@
 9. **维度归因**：``rubric_dim`` 为空的不进 ``by_dimension``，拒绝率按维度分组；
 10. **``since_version``**：只统计 ``rubric_version >=`` 指定值的行；
 11. **软删反馈不计数**；
-12. **端点真的挂上了**（``app.openapi()`` 可查）+ **权限串复用** ``module_coach:feedback:query``。
+12. **端点真的挂上了**（``app.openapi()`` 可查）+ **权限串复用** ``module_coach:feedback:query``；
+13. **维度分组也去重**：同一漏洞的多条反馈在 ``by_dimension`` 里**只计一份**，结论取**最新一条**；
+14. **不限场景不查版本表**：``scene=None`` 时**不查** ``coach_rubric_version`` →
+    版本行被软删的历史报告**仍在**统计里（「不限」不是「漏」）。
 
 **为什么测试直写 ORM**：``target_type=2``（沟通类反馈）**无法经 Service 产生**
 （``FeedbackService.record`` 只接受 ``target_type=1``），沟通类反馈实体在本骨架内尚不存在 →
@@ -100,6 +104,8 @@ VERSION_DIMENSION: int = 990114
 VERSION_SOFT_DELETED_RUBRIC: int = 990115
 VERSION_SOFT_DELETED_FEEDBACK: int = 990116
 VERSION_SCHEMA: int = 990117
+VERSION_DIMENSION_DEDUP: int = 990118
+VERSION_SOFT_DELETED_RUBRIC_UNSCOPED: int = 990119
 
 # 样本量门槛（与实现同值：小于它就不许下结论）
 SAMPLE_MIN: int = 20
@@ -819,6 +825,33 @@ def test_soft_deleted_rubric_version_is_not_attributed(test_client, auth_headers
     )
 
 
+def test_unscoped_query_keeps_report_whose_rubric_version_row_is_soft_deleted(test_client, auth_headers) -> None:
+    """``scene=None``（不限场景）**不查**方法论版本表：版本行被软删的报告**仍在**统计里。
+
+    裁决（``metrics/service.py`` 口径第 3 条）：「不限场景」不需要场景归因，也就不查
+    ``coach_rubric_version``。若连「不限场景」也查这张表，「版本号在库里查无此行」的
+    历史报告会**静默消失** —— 那是「漏」，不是「不限」。
+    """
+    _headers, case_id, user_id = _consultant_with_case(test_client, "softdelrubric_unscoped")
+    # 该版本号**只有一行**版本行、且已被软删除（即「版本号在库里查无此行」的情形）
+    asyncio_run(_seed_rubric_versions(user_id, [(DIAGNOSIS_SCENE, VERSION_SOFT_DELETED_RUBRIC_UNSCOPED)], is_deleted=True))
+    report_id = asyncio_run(_seed_report(case_id, user_id, VERSION_SOFT_DELETED_RUBRIC_UNSCOPED))
+    findings = asyncio_run(_seed_findings(case_id, report_id, DIM_A, 1, user_id))
+    asyncio_run(_seed_feedback(user_id, findings[0], DECISION_ADOPTED, case_id=case_id, rubric_dim=DIM_A))
+
+    unscoped_data = _get_adoption(test_client, auth_headers)
+    resume_data = _get_adoption(test_client, auth_headers, params={"scene": DIAGNOSIS_SCENE})
+
+    group = _version_group(unscoped_data, VERSION_SOFT_DELETED_RUBRIC_UNSCOPED)
+    assert group is not None, (
+        f"scene=None（不限场景）不得查方法论版本表：版本行被软删的报告必须仍在统计里: {unscoped_data['by_version']}"
+    )
+    assert group["total"] == 1, f"该报告在不限场景下必须照常计入一份: {group}"
+    assert _version_group(resume_data, VERSION_SOFT_DELETED_RUBRIC_UNSCOPED) is None, (
+        f"scene=resume 时软删除的版本行不得参与归因: {resume_data['by_version']}"
+    )
+
+
 # ============================================================
 # 守护 7：维度归因
 # ============================================================
@@ -851,6 +884,41 @@ def test_by_dimension_reports_rejection_rate(test_client) -> None:
     assert {group["dimension_key"] for group in data["by_dimension"]} == {DIM_A, DIM_B}, (
         f"rubric_dim 为空的反馈不得进 by_dimension（不得出现「未知维度」分组）: {data['by_dimension']}"
     )
+
+
+def test_by_dimension_deduplicates_same_finding_and_uses_latest_decision(test_client) -> None:
+    """维度分组**同样**按「一条漏洞一条结论」去重：同一漏洞的多条反馈只计一份，结论取**最新一条**。
+
+    口径第 1 条（裁决 Q）对 ``by_version`` 与 ``by_dimension`` **同等适用**：
+    否则同一漏洞被反馈多次时，维度分组会把拒绝率算成「多条反馈的合计」，
+    而采纳率只算一份 → 同一份数据里两个口径互相打架（拒绝率被悄悄算错）。
+    """
+    headers, case_id, user_id = _consultant_with_case(test_client, "dimension_dedup")
+    asyncio_run(_seed_rubric_versions(user_id, [(DIAGNOSIS_SCENE, VERSION_DIMENSION_DEDUP)]))
+    report_id = asyncio_run(_seed_report(case_id, user_id, VERSION_DIMENSION_DEDUP))
+    findings = asyncio_run(_seed_findings(case_id, report_id, DIM_A, 1, user_id))
+
+    base = datetime.now(UTC)
+    # 同一条漏洞的两条反馈：先采纳 → 后不采纳（结论应是「不采纳」）
+    asyncio_run(_seed_feedback(user_id, findings[0], DECISION_ADOPTED, case_id=case_id, rubric_dim=DIM_A, created_time=base))
+    asyncio_run(
+        _seed_feedback(
+            user_id,
+            findings[0],
+            DECISION_REJECTED,
+            case_id=case_id,
+            rubric_dim=DIM_A,
+            created_time=base + timedelta(seconds=10),
+        )
+    )
+
+    data = _get_adoption(test_client, headers)
+
+    dim_a = _dimension_group(data, DIM_A)
+    assert dim_a is not None, f"维度 {DIM_A} 的分组缺失: {data['by_dimension']}"
+    assert dim_a["total"] == 1, f"同一漏洞的多条反馈在维度分组里只能计一份（去重后漏洞数应为 1）: {dim_a}"
+    assert dim_a["rejected"] == 1, f"维度分组的拒绝数应取**最新一条**反馈的 decision（最新一条是「不采纳」）: {dim_a}"
+    assert dim_a["rejection_rate"] == 1.0, f"拒绝率应等于 rejected/total: {dim_a}"
 
 
 def test_rewritten_decisions_are_counted_separately(test_client) -> None:
