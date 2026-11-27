@@ -27,6 +27,7 @@ import json
 from pathlib import Path
 
 from fastapi import UploadFile
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -165,6 +166,26 @@ def _safe_error_text(exc: Exception) -> str:
     if isinstance(exc, CustomException):
         return str(exc)[:500]
     return f"{type(exc).__name__}（详情见服务端日志）"
+
+
+def _parse_draft(extracted_json: str | None) -> CommunicationDraft | None:
+    """把存档里的抽取结果解析成沟通草稿。
+
+    **坏 JSON 不抛错** —— 返回 None，让调用方给「暂无可确认的草稿」这条可读提示
+    （存档坏了不该让顾问看到一个 500）。
+
+    参数:
+    - extracted_json (str | None): ``extracted_json`` 列的原文。
+
+    返回:
+    - CommunicationDraft | None: 草稿；为空或解析失败时返回 None。
+    """
+    if not extracted_json:
+        return None
+    try:
+        return CommunicationDraft.model_validate_json(extracted_json)
+    except ValidationError:
+        return None
 
 
 class RecordingService:
@@ -334,6 +355,9 @@ class RecordingService:
         否则两个并发确认（两个标签页 / 超时重试）都可能读到「未确认」→
         各落一条沟通记录（正是这条设计要防的「事实数据被重复写入」）。
 
+        ⚠️ **顺序不能反**：**先读后锁 = 锁形同虚设** —— 第二个请求会在锁外读到
+        「未确认」，等拿到锁后仍沿用旧值 → 再落一条。故拿锁后**必须在锁内重读**。
+
         参数:
         - recording_id (int): 材料 ID。
         - case_id (int): 档案（案件）ID。
@@ -350,25 +374,44 @@ class RecordingService:
         if recording.case_id != case_id:
             raise CustomException(msg="材料与案件不匹配")
 
-        # 行锁：把并发确认串行化（锁不到行 = 材料已被删，交给下面的检查报错）
-        await self.db.execute(
-            select(CoachRecordingModel).where(CoachRecordingModel.id == recording_id).with_for_update()
-        )
+        # **锁 + 锁内重读**（顺序不能反：先读后锁 = 锁形同虚设）
+        #   两个并发确认都读到「未确认」→ 第一个拿到锁落库并提交 → 第二个拿到锁后
+        #   若沿用锁外读到的旧值，仍会再落一条（正是本设计要防的重复写入）。
+        #   故：拿锁后**重新读一遍**，以锁内看到的行（已含第一个请求的写入）为准。
+        #
+        # **只取需要的列**：ORM 实体带 `created_by` / `updated_by` 关系，
+        # 在异步上下文里访问会触发懒加载 → `MissingGreenlet`（实测踩过）。
+        locked = (
+            await self.db.execute(
+                select(
+                    CoachRecordingModel.status,
+                    CoachRecordingModel.error,
+                    CoachRecordingModel.extracted_json,
+                    CoachRecordingModel.confirmed_communication_id,
+                    CoachRecordingModel.round_id,
+                    CoachRecordingModel.is_deleted,
+                )
+                .where(CoachRecordingModel.id == recording_id)
+                .with_for_update()
+            )
+        ).one_or_none()
+        if locked is None or locked.is_deleted:
+            raise CustomException(msg="该聊天记录材料不存在或无权查看")
 
         # 幂等：已确认过 → 返回既有沟通记录
-        if recording.confirmed_communication_id:
-            existing = await CoachCommunicationCRUD(self.auth, self.db).get(id=recording.confirmed_communication_id)
+        if locked.confirmed_communication_id:
+            existing = await CoachCommunicationCRUD(self.auth, self.db).get(id=locked.confirmed_communication_id)
             if existing:
                 return CommunicationOutSchema.model_validate(existing)
 
-        if recording.status != STATUS_EXTRACTED or recording.draft is None:
-            reason = recording.error or "还没有可确认的抽取结果"
+        draft = _parse_draft(locked.extracted_json)
+        if locked.status != STATUS_EXTRACTED or draft is None:
+            reason = locked.error or "还没有可确认的抽取结果"
             raise CustomException(msg=f"该材料暂无可确认的草稿：{reason}")
 
-        draft = recording.draft
         communication = await CommunicationService(self.auth, self.db).create(
             case_id=case_id,
-            round_id=round_id if round_id is not None else recording.round_id,
+            round_id=round_id if round_id is not None else locked.round_id,
             kind=1,
             goal=draft.goal,
             discussed=draft.discussed,

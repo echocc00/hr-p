@@ -17,17 +17,11 @@ from pathlib import Path
 from app.utils.common_util import uuid4_str
 
 from ..setting import coach_settings
-from ..storage import (
-    build_storage_adapter,
-    remove_temp_file,
-    upload_local_file,
-    write_temp_file,
-)
+from ..storage import remove_temp_file, upload_local_file, write_temp_file
 from ..storage import suffix_of as _suffix_of
 
 __all__ = [
     "build_remote_path",
-    "build_storage_adapter",
     "remove_temp_file",
     "suffix_of",
     "upload_local_file",

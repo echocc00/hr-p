@@ -452,6 +452,77 @@ async def test_recording_is_scope_checked(test_client) -> None:
         await engine.dispose()
 
 
+async def test_recording_confirm_is_idempotent_under_concurrency(test_client, auth_headers, monkeypatch) -> None:
+    """**两个并发确认** → 只落一条沟通记录（行锁真的挡住了竞态）。
+
+    **为什么要有这条**：确认是「读已确认标记 → 落沟通记录 → 写标记」三步。
+    若不串行化，两个并发确认（两个标签页 / 超时重试）都可能读到「未确认」→
+    各落一条 —— 破的正是本设计要守的「事实数据不被重复写入」。
+    做法：先读后锁 = 锁形虚设 → 必须**拿锁后在锁内重读**。
+
+    **为什么在 service 层测**（而不是并发两个 HTTP 请求）：
+    每个 HTTP 请求要占**两条**连接（鉴权一条 + 路由一条，
+    见 ``app/core/dependencies.py:85``），而测试库连接池是
+    ``POOL_SIZE=1 + MAX_OVERFLOW=1`` → 两个并发 HTTP 请求会**互相饿死**
+    （池耗尽 → 30s 超时），那样测的是连接池、不是幂等。
+    service 层两个协程各用自己的连接（``NullPool``），正好打到那三步上。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - monkeypatch: pytest 夹具。
+    """
+    import asyncio
+
+    from app.plugin.module_coach.recording.service import RecordingService
+
+    monkeypatch.setattr("app.plugin.module_coach.recording.service.build_asr_adapter", lambda: _FakeAdapter())
+    monkeypatch.setattr(
+        "app.plugin.module_coach.recording.service.extract_communication_draft",
+        _fake_extract_ok,
+    )
+    case_id = _create_case(test_client, auth_headers, f"并发确认客户-{uuid.uuid4().hex[:8]}")
+    upload = _upload(test_client, auth_headers, case_id)
+    recording_id = upload["body"]["data"]["id"]
+
+    engine = create_async_engine(settings.ASYNC_DB_URI, poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with session_factory() as db:
+            admin = (await db.execute(select(UserModel).where(UserModel.username == "admin"))).scalar_one()
+            auth = AuthSchema(
+                user=CoreUserSchema(
+                    id=admin.id,
+                    username=admin.username,
+                    name=admin.name,
+                    dept_id=1,
+                    is_superuser=True,
+                )
+            )
+
+        async def _confirm() -> int | None:
+            """并发发起一次确认（自己的连接、自己的事务）。"""
+            async with session_factory() as db:
+                communication = await RecordingService(auth, db).confirm(
+                    recording_id=recording_id,
+                    case_id=case_id,
+                )
+                await db.commit()
+                return communication.id
+
+        results = await asyncio.gather(_confirm(), _confirm(), return_exceptions=True)
+        assert all(not isinstance(item, Exception) for item in results), f"两次确认都该成功：{results}"
+        comm_ids = [item for item in results if isinstance(item, int)]
+        assert len(set(comm_ids)) == 1, f"并发确认落了两条沟通记录：{comm_ids}"
+
+        communications = test_client.get(f"/coach/case/communications/{case_id}", headers=auth_headers)
+        assert communications.status_code == 200, communications.text
+        ai_records = [item for item in communications.json()["data"] if item["kind"] == 1]
+        assert len(ai_records) == 1, f"并发确认落了两条沟通记录：{ai_records}"
+    finally:
+        await engine.dispose()
+
+
 def test_recording_upload_rejects_forged_audio_header(test_client, auth_headers, monkeypatch) -> None:
     """**声明是音频、内容不是音频** → 400（文件头校验那道闸）。
 

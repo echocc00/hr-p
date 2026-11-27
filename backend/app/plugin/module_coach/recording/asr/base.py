@@ -11,7 +11,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 
 @dataclass
@@ -30,7 +30,6 @@ class AsrResult:
     speakers: list[dict[str, object]] = field(default_factory=list)
 
 
-@runtime_checkable
 class AsrAdapter(Protocol):
     """语音转写适配器协议。"""
 
