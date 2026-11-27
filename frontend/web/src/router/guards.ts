@@ -81,8 +81,10 @@ export function setupBeforeEachGuard(router: Router): void {
       refreshState.dynamicRoutesRegistered = true;
 
       // 注册动态路由后，若原导航被 catch-all 404 捕获（F5 刷新场景），重定向触发重新解析
+      // ⚠️ **必须把 query / hash 一起带上**：只回 path 会把 URL 的查询参数吃掉 ——
+      // 顾问在诊断页（`/#/coach/diagnosis?id=110`）按一下刷新，页面就退回「缺少诊断报告 ID」。
       if (to.matched.some((r) => r.name === "CatchAll404")) {
-        return { path: to.path, replace: true };
+        return { path: to.path, query: to.query, hash: to.hash, replace: true };
       }
     }
 
