@@ -26,7 +26,10 @@
 #   ⑰ 顾问授权：顾问建档**不是 403** + 工作台待办带案件 id 列表
 #      （需要 HRP_CONSULTANT_USERNAME / HRP_CONSULTANT_PASSWORD；未提供则跳过本步）
 #   ⑱ 聊天记录材料（文字）：上传 → AI 抽草稿 → **确认前不落沟通记录** → 确认才落
-#      （+ 重复确认幂等）—— 语音路径由 pytest（假 ASR 适配器）覆盖，录音需真实 ASR 端点
+#      （+ 重复确认幂等）
+#   ⑲ 聊天记录材料（**录音**）：真 wav 上传 → ASR 转写 → AI 抽草稿 → 确认才落沟通记录
+#      —— 需要后端配好 ASR（本地可用 scripts/mock_asr_gateway.py；接真实云端时
+#      指向服务商即可，断言与服务商无关）
 #
 # 前置条件：
 #   1. **本机后端已起**（默认 http://localhost:8002，用 HRP_BACKEND_ROOT_URL 覆盖）：
@@ -180,6 +183,32 @@ for off in offsets:
 out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref_at)
 with open(path, "wb") as handle:
     handle.write(bytes(out))
+PY
+}
+
+# 生成最小合法 WAV（16kHz 单声道 16bit，1 秒 440Hz 正弦音）
+#
+# **必须是真 RIFF/WAVE 头**：后端会校验音频文件头（挡「改名成 .wav 的任意文件」），
+# 所以这里用标准库 wave 模块真写一个合法 wav，而不是拼几行字节。
+make_wav() {
+  python3 - "$1" <<'PY'
+import math
+import struct
+import sys
+import wave
+
+path = sys.argv[1]
+rate = 16000
+seconds = 1.0
+frames = bytearray()
+for index in range(int(rate * seconds)):
+    sample = int(12000 * math.sin(2 * math.pi * 440 * index / rate))
+    frames += struct.pack("<h", sample)
+with wave.open(path, "wb") as handle:
+    handle.setnchannels(1)
+    handle.setsampwidth(2)
+    handle.setframerate(rate)
+    handle.writeframes(bytes(frames))
 PY
 }
 
@@ -994,11 +1023,107 @@ if [ -n "$RECORDING_ID" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# 第 ⑲ 步：聊天记录材料（录音）→ ASR 转写 → 抽草稿 → 顾问确认 → 落沟通记录
+#
+# **为什么单独一步**：第 ⑱ 步走的是文字材料（kind=0），压根不过 ASR；
+# 这一步上传**真录音文件**（真 RIFF/WAVE 头，过得了后端的文件头校验），
+# 把「存储适配器 → ASR 适配器 → 协议报文 → 响应解析」整条语音链路走一遍。
+#
+# **前置**：后端必须配好 ASR（ASR_BASE_URL 指向可用端点）。
+#   - 本地验收：scripts/mock_asr_gateway.py（假网关，只返固定文本）；
+#   - 接真实云端：把 ASR_BASE_URL / ASR_MODEL / ASR_API_KEY 指到服务商即可
+#     —— 断言与服务商无关（只断言「有转写文本」和「有草稿」，不断言文本内容）。
+#
+# **失败语义**：转写失败 → 材料状态=3（失败）+ 原因，**录音仍在库里**；
+# 这一步不把「ASR 没配」当成脚本崩掉，而是报出失败原因（提示去配 ASR_*）。
+# ---------------------------------------------------------------------------
+step_head "聊天记录材料（录音）"
+
+AUDIO_WAV="${WORK_DIR}/goldpath-recording.wav"
+make_wav "$AUDIO_WAV"
+
+# 上传**前**的沟通记录条数（断言「上传不写事实数据 / 确认才写」）
+http GET "${API_BASE}/coach/case/communications/${CASE_ID}" -H "$AUTH_HEADER"
+AUDIO_COMM_BEFORE="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+
+http POST "${API_BASE}/coach/recording/upload" \
+  -H "$AUTH_HEADER" \
+  -F "case_id=${CASE_ID}" \
+  -F "file=@${AUDIO_WAV};type=audio/wav"
+AUDIO_RECORDING_ID="$(json_get "$HTTP_BODY" "data.id")"
+AUDIO_STATUS="$(json_get "$HTTP_BODY" "data.status")"
+AUDIO_TRANSCRIPT="$(json_get "$HTTP_BODY" "data.transcript")"
+AUDIO_GOAL="$(json_get "$HTTP_BODY" "data.draft.goal")"
+AUDIO_ERROR="$(json_get "$HTTP_BODY" "data.error")"
+
+if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "201" ]; then
+  step_fail "POST /coach/recording/upload（录音）→ HTTP ${HTTP_STATUS}（期望 200/201）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+elif [ "$AUDIO_STATUS" = "3" ]; then
+  step_fail "录音材料转写失败（status=3）：${AUDIO_ERROR}"
+  step_info "→ 后端要有可用的 ASR：ASR_BASE_URL / ASR_MODEL / ASR_API_KEY（本地可用 scripts/mock_asr_gateway.py）"
+elif [ "$AUDIO_STATUS" != "2" ]; then
+  step_fail "录音材料状态=${AUDIO_STATUS}（期望 2 已抽取）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+elif [ -z "$AUDIO_TRANSCRIPT" ]; then
+  step_fail "转写文本为空（data.transcript 缺失）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+elif [ -z "$AUDIO_GOAL" ]; then
+  step_fail "抽取草稿为空（data.draft.goal 缺失）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  step_ok "POST /coach/recording/upload（录音）→ 材料 id=${AUDIO_RECORDING_ID}　转写 ${#AUDIO_TRANSCRIPT} 字　草稿目标=${AUDIO_GOAL}"
+fi
+
+if [ -n "$AUDIO_RECORDING_ID" ] && [ "$AUDIO_STATUS" = "2" ]; then
+  # 上传后不该多出沟通记录（AI 只给草稿）
+  http GET "${API_BASE}/coach/case/communications/${CASE_ID}" -H "$AUTH_HEADER"
+  AUDIO_COMM_AFTER_UPLOAD="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+  if [ "${AUDIO_COMM_AFTER_UPLOAD:-0}" -eq "${AUDIO_COMM_BEFORE:-0}" ]; then
+    step_ok "上传录音只给草稿，沟通记录条数没变（${AUDIO_COMM_AFTER_UPLOAD} 条）"
+  else
+    step_fail "上传录音后沟通记录从 ${AUDIO_COMM_BEFORE} 变成 ${AUDIO_COMM_AFTER_UPLOAD}（AI 不该直接写事实数据）"
+  fi
+
+  # 顾问确认 → 落沟通记录（kind=1）
+  http POST "${API_BASE}/coach/recording/${AUDIO_RECORDING_ID}/confirm" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d "{\"case_id\":${CASE_ID}}"
+  AUDIO_CONFIRMED_ID="$(json_get "$HTTP_BODY" "data.id")"
+  AUDIO_CONFIRMED_KIND="$(json_get "$HTTP_BODY" "data.kind")"
+  if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "201" ]; then
+    step_fail "POST /coach/recording/{id}/confirm（录音）→ HTTP ${HTTP_STATUS}（期望 200/201）"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  elif [ "$AUDIO_CONFIRMED_KIND" != "1" ]; then
+    step_fail "落下的沟通记录 kind=${AUDIO_CONFIRMED_KIND}（期望 1 AI 产出）"
+  else
+    step_ok "确认录音草稿 → 沟通记录 id=${AUDIO_CONFIRMED_ID}（kind=1）"
+  fi
+
+  http GET "${API_BASE}/coach/case/communications/${CASE_ID}" -H "$AUTH_HEADER"
+  AUDIO_COMM_AFTER_CONFIRM="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+  if [ "${AUDIO_COMM_AFTER_CONFIRM:-0}" -eq $(( ${AUDIO_COMM_BEFORE:-0} + 1 )) ]; then
+    step_ok "确认后沟通记录 +1（${AUDIO_COMM_BEFORE} → ${AUDIO_COMM_AFTER_CONFIRM}）"
+  else
+    step_fail "确认后沟通记录应为 ${AUDIO_COMM_BEFORE}+1 条，实际 ${AUDIO_COMM_AFTER_CONFIRM} 条"
+  fi
+
+  # 录音文件确实落进了存储适配器（材料不只在库里，文件也在）
+  http GET "${API_BASE}/coach/recording/detail/${AUDIO_RECORDING_ID}" -H "$AUTH_HEADER"
+  AUDIO_STORAGE_PATH="$(json_get "$HTTP_BODY" "data.storage_path")"
+  if [ -n "$AUDIO_STORAGE_PATH" ]; then
+    step_ok "录音已落存储适配器：${AUDIO_STORAGE_PATH}"
+  else
+    step_fail "录音的 storage_path 为空（文件没落存储）"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # 汇总
 # ---------------------------------------------------------------------------
 printf '\n'
 if [ "$FAIL" -eq 0 ]; then
-  printf '%s骨架金路径验收通过：18 步全 ✓%s\n' "$GREEN" "$NC"
+  printf '%s骨架金路径验收通过：19 步全 ✓%s\n' "$GREEN" "$NC"
   printf '  案件 id=%s　简历 id=%s（第二份 %s）　报告 id=%s　维度=%s\n' \
     "$CASE_ID" "${RESUME_ID_1:-}" "${RESUME_ID:-}" "$REPORT_ID" "$FIRST_DIMENSION"
   exit 0

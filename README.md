@@ -14,7 +14,7 @@
 | 实施计划 | ✅ 完成（两轮合计 17 Task：骨架轮 8 Task（Task 1–7 完成，Task 8 语音链路后置）+ 深化轮 9 Task） |
 | walking skeleton（骨架） | ✅ Task 1–7 完成（骨架端到端验收 + 可迁移性二次验收已通过） |
 | 辅导工作台深化轮 | ✅ Task 1–9 完成（金路径 14 步全 ✓；门禁 A/B、前端、可迁移性全绿） |
-| **简历档案与作业面轮** | ✅ Task 1–6 全完成（金路径 **18 步**全 ✓）；Stage 2 语音链路已落地（**待接真实 ASR 端点与密钥**） |
+| **简历档案与作业面轮** | ✅ Task 1–6 全完成（金路径 **19 步**全 ✓）；Stage 2 语音链路已落地（**待接真实 ASR 端点与密钥**，验收路径已备好） |
 | 方法论真实内容录入 | ⏸ 后置 |
 | 语音链路（可插拔 ASR） | ✅ **默认云端** OpenAI 兼容转写；本地 FunASR 保留可切位（`ASR_PROVIDER=funasr`）—— 适配器见 `backend/app/plugin/module_coach/recording/asr/` |
 
@@ -131,8 +131,31 @@ docker compose -f docker/docker-compose.dev.yaml ps   # 4 个服务都 healthy �
 python3 scripts/mock_llm_gateway.py --port 9099      # OpenAI 兼容：POST /v1/chat/completions
 ```
 
-它按提示词内容分流「简历结构化抽取」「简历诊断」「沟通提纲」三种场景，返回**合法但编造**的 JSON
+它按提示词内容分流「简历结构化抽取」「简历诊断」「沟通提纲」「沟通草稿抽取」四种场景，返回**合法但编造**的 JSON
 （维度 key 取自 `rubric/resume/v1.yaml` 的真实 key）。**它返回的简历内容是编的，不能用于任何业务判断。**
+
+### 假 ASR 网关（仅本地验收用，绝不进生产）
+
+语音链路（录音 → 转写 → 抽草稿 → 顾问确认）同样**必须真的过一次 ASR 协议**才算跑通，
+所以仓库里还有第二个**只用 Python 标准库**的假网关：
+
+```bash
+python3 scripts/mock_asr_gateway.py --port 9098      # OpenAI 兼容：POST /v1/audio/transcriptions
+```
+
+它把音频转写成一段固定的编造文本（带 `[mock-asr]` 标记），按 `verbose_json` 返回 `text` / `duration` / `segments`。
+另有两个故障开关，用来覆盖后端适配器的分支：`--no-verbose`（对 `response_format=verbose_json` 回 400 → 验证降级重试）、
+`--fail`（回 500 → 验证「失败但材料仍在库」）。**它返回的转写内容是编的，不能用于任何业务判断。**
+
+让后端指过去（只改配置，不改代码）：
+
+```bash
+# 本机直跑：
+#   ASR_BASE_URL=http://127.0.0.1:9098/v1
+#   ASR_MODEL=mock-asr
+#   ASR_API_KEY=mock-asr-key
+# 容器访问：ASR_BASE_URL=http://host.docker.internal:9098/v1
+```
 
 让后端容器指向它（`docker/.env.development` 是本地文件，已被 gitignore）：
 
@@ -153,12 +176,16 @@ docker compose -f docker/docker-compose.dev.yaml up -d backend
 # ① 可迁移性检查（不需要起栈；13 个检查点逐条实现，退出码非 0 = 不过）
 ./scripts/verify-portability.sh
 
-# ② 金路径（对着真实运行的后端跑 17 步，每步都有可判定的断言）
+# ② 金路径（对着真实运行的后端跑 19 步，每步都有可判定的断言）
 export HRP_BACKEND_ROOT_URL=http://localhost:8002   # ⚠️ 见下方说明
 export HRP_USERNAME=admin HRP_PASSWORD='<你的口令>'    # 或 export HRP_TOKEN=<access_token>
 export HRP_EXPECT_MODEL=mock-llm-gateway
 ./scripts/verify_skeleton_flow.sh
 ```
+
+> **第 ⑲ 步（录音路径）需要后端配好 ASR**：本地可用上面的假 ASR 网关（`ASR_BASE_URL=http://127.0.0.1:9098/v1`）；
+> 接真实服务商时把 `ASR_BASE_URL` / `ASR_MODEL` / `ASR_API_KEY` 指过去即可 —— **断言与服务商无关**。
+> 没配 ASR 时第 ⑲ 步会红并报出失败原因（材料仍在库，可重传），**不会让前 18 步的结论失真**。
 
 > ⚠️ **`HRP_BACKEND_ROOT_URL` 要指向本机后端（8002），不是 compose 栈（8001）**：
 > compose 的 `hrp-backend` 容器跑的是骨架轮构建的镜像，**不含深化轮新增的端点** →
