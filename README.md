@@ -4,18 +4,21 @@
 
 ## 当前状态
 
-🚧 **骨架开发中**。方案已定版，见 [`docs/wheel-first-方案-20261125.md`](docs/wheel-first-方案-20261125.md)。
+✅ **骨架轮与辅导工作台深化轮均已完成**，进入「方法论真实内容录入」阶段。
+方案见 [`docs/wheel-first-方案-20261125.md`](docs/wheel-first-方案-20261125.md)（骨架轮）与
+[`docs/wheel-first-方案-20261126-辅导工作台深化.md`](docs/wheel-first-方案-20261126-辅导工作台深化.md)（深化轮）。
 
 | 阶段 | 状态 |
 |---|---|
 | 复用调研与拆分（P1-P4） | ✅ 完成 |
-| 实施计划 | ✅ 完成（8 Task / 59 Step） |
+| 实施计划 | ✅ 完成（两轮合计 18 Task：骨架轮 9 Task + 深化轮 9 Task） |
 | walking skeleton（骨架） | ✅ Task 1–7 完成（骨架端到端验收 + 可迁移性二次验收已通过） |
+| 辅导工作台深化轮 | ✅ Task 1–9 完成（金路径 14 步全 ✓；门禁 A/B、前端、可迁移性全绿） |
 | 方法论真实内容录入 | ⏸ 后置 |
 | 语音链路（FunASR） | ⏸ 后置 |
 
 已登记的残余项（真债 / 残余风险 / 有意设计 / 底座债 / 后置）见
-[`docs/遗留债清单.md`](docs/遗留债清单.md) —— 骨架验收结论见
+[`docs/遗留债清单.md`](docs/遗留债清单.md) —— 验收结论见
 [`docs/骨架验收清单.md`](docs/骨架验收清单.md)。
 
 ## 技术栈
@@ -101,7 +104,10 @@ make collect                          # 只收集后端用例（验证依赖装�
 
 后端首次启动会自动建表并灌种子数据（底座 `init_db` 行为），**不需要手工跑迁移**。
 
-## 骨架启动与验收
+## 启动与验收
+
+> ⚠️ 下面「起栈」命令起的是**骨架轮**的 compose 镜像。若要验收**深化轮**的端点，
+> 请用**本机后端**（跑最新代码）并把 `HRP_BACKEND_ROOT_URL` 指过去 —— 见「验收入口」。
 
 ### 起栈
 
@@ -124,7 +130,7 @@ docker compose -f docker/docker-compose.dev.yaml ps   # 4 个服务都 healthy �
 python3 scripts/mock_llm_gateway.py --port 9099      # OpenAI 兼容：POST /v1/chat/completions
 ```
 
-它按提示词内容分流「简历结构化抽取」与「简历诊断」两种场景，返回**合法但编造**的 JSON
+它按提示词内容分流「简历结构化抽取」「简历诊断」「沟通提纲」三种场景，返回**合法但编造**的 JSON
 （维度 key 取自 `rubric/resume/v1.yaml` 的真实 key）。**它返回的简历内容是编的，不能用于任何业务判断。**
 
 让后端容器指向它（`docker/.env.development` 是本地文件，已被 gitignore）：
@@ -143,13 +149,19 @@ docker compose -f docker/docker-compose.dev.yaml up -d backend
 ### 验收入口
 
 ```bash
-# ① 可迁移性检查（不需要起栈；5 条要求逐条实现，退出码非 0 = 不过）
+# ① 可迁移性检查（不需要起栈；13 个检查点逐条实现，退出码非 0 = 不过）
 ./scripts/verify-portability.sh
 
-# ② 骨架金路径（对着真实运行的栈跑 10 步，每步都有可判定的断言）
+# ② 金路径（对着真实运行的后端跑 14 步，每步都有可判定的断言）
+export HRP_BACKEND_ROOT_URL=http://localhost:8002   # ⚠️ 见下方说明
 export HRP_USERNAME=admin HRP_PASSWORD='<你的口令>'    # 或 export HRP_TOKEN=<access_token>
+export HRP_EXPECT_MODEL=mock-llm-gateway
 ./scripts/verify_skeleton_flow.sh
 ```
+
+> ⚠️ **`HRP_BACKEND_ROOT_URL` 要指向本机后端（8002），不是 compose 栈（8001）**：
+> compose 的 `hrp-backend` 容器跑的是骨架轮构建的镜像，**不含深化轮新增的端点** →
+> 打在 8001 上会表现为「新端点 404」的假象。
 
 **怎么拿到 token**（脚本第 ② 步需要，二选一）：
 
