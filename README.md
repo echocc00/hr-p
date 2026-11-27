@@ -14,6 +14,7 @@
 | 实施计划 | ✅ 完成（两轮合计 17 Task：骨架轮 8 Task（Task 1–7 完成，Task 8 语音链路后置）+ 深化轮 9 Task） |
 | walking skeleton（骨架） | ✅ Task 1–7 完成（骨架端到端验收 + 可迁移性二次验收已通过） |
 | 辅导工作台深化轮 | ✅ Task 1–9 完成（金路径 14 步全 ✓；门禁 A/B、前端、可迁移性全绿） |
+| **简历档案与作业面轮** | ✅ Task 1–4 + 6 完成（金路径 **17 步**全 ✓）；⏸ Stage 2 语音链路 |
 | 方法论真实内容录入 | ⏸ 后置 |
 | 语音链路（FunASR） | ⏸ 后置 |
 
@@ -152,7 +153,7 @@ docker compose -f docker/docker-compose.dev.yaml up -d backend
 # ① 可迁移性检查（不需要起栈；13 个检查点逐条实现，退出码非 0 = 不过）
 ./scripts/verify-portability.sh
 
-# ② 金路径（对着真实运行的后端跑 14 步，每步都有可判定的断言）
+# ② 金路径（对着真实运行的后端跑 17 步，每步都有可判定的断言）
 export HRP_BACKEND_ROOT_URL=http://localhost:8002   # ⚠️ 见下方说明
 export HRP_USERNAME=admin HRP_PASSWORD='<你的口令>'    # 或 export HRP_TOKEN=<access_token>
 export HRP_EXPECT_MODEL=mock-llm-gateway

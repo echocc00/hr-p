@@ -21,6 +21,10 @@
 #   ⑫ 阶段机：合法流转 200 / 非法流转**恰好 400**（不是「非 2xx」）/ 时间轴有 case.stage_changed
 #   ⑬ 沟通提纲：五段齐全 + 沟通记录落库（communication.created）+ 轮次 round_no 递增
 #   ⑭ 采纳率聚合：by_version 与 sample_sufficient 存在
+#   ⑮ 档案作业面：客户信息写入回显 + 上传即 AI 抽取（structure_status=1）+ 应用只填空位
+#   ⑯ 沟通闭环：建轮次 → 录沟通记录 → 轮次状态流转
+#   ⑰ 顾问授权：顾问建档**不是 403** + 工作台待办带案件 id 列表
+#      （需要 HRP_CONSULTANT_USERNAME / HRP_CONSULTANT_PASSWORD；未提供则跳过本步）
 #
 # 前置条件：
 #   1. **本机后端已起**（默认 http://localhost:8002，用 HRP_BACKEND_ROOT_URL 覆盖）：
@@ -761,11 +765,157 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# 第 ⑮ 步：档案客户信息 + 简历 AI 抽取 + 应用到档案（档案作业面）
+# ---------------------------------------------------------------------------
+step_head "档案客户信息与 AI 抽取"
+
+# ⑮.1 客户信息可写可读（档案 = 案件：客户信息挂在档案上）
+http PUT "${API_BASE}/coach/case/update/${CASE_ID}" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d '{"phone":"13800001234","source":"猎头推荐","current_company":"示例科技","current_title":"后端工程师","notes":"金路径写入的备注"}'
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "PUT /coach/case/update/${CASE_ID} → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  CASE_PHONE="$(json_get "$HTTP_BODY" "data.phone")"
+  CASE_COMPANY="$(json_get "$HTTP_BODY" "data.current_company")"
+  if [ "$CASE_PHONE" = "13800001234" ] && [ "$CASE_COMPANY" = "示例科技" ]; then
+    step_ok "档案客户信息写入并回显（phone=${CASE_PHONE}　current_company=${CASE_COMPANY}）"
+  else
+    step_fail "客户信息没写进去：phone=${CASE_PHONE}　current_company=${CASE_COMPANY}"
+  fi
+fi
+
+# ⑮.2 上传即 AI 抽取：简历详情里 structure_status 应为 1（已抽取）
+http GET "${API_BASE}/coach/resume/detail/${RESUME_ID}" -H "$AUTH_HEADER"
+STRUCTURE_STATUS="$(json_get "$HTTP_BODY" "data.structure_status")"
+STRUCTURE_COMPANY="$(json_get "$HTTP_BODY" "data.structure.experiences.0.company")"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "GET /coach/resume/detail/${RESUME_ID} → HTTP ${HTTP_STATUS}（期望 200）"
+elif [ "$STRUCTURE_STATUS" != "1" ]; then
+  step_fail "简历没有结构化抽取结果（structure_status=${STRUCTURE_STATUS}，期望 1）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  step_ok "上传即 AI 抽取：structure_status=1"
+  step_info "抽取到的最近一段经历：company=${STRUCTURE_COMPANY}"
+fi
+
+# ⑮.3 应用到档案：只填空位（current_company 已填 → 不该被覆盖）
+http POST "${API_BASE}/coach/case/apply-profile" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d "{\"case_id\":${CASE_ID},\"resume_id\":${RESUME_ID}}"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "POST /coach/case/apply-profile → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  APPLIED_COMPANY="$(json_get "$HTTP_BODY" "data.current_company")"
+  APPLIED_PHONE="$(json_get "$HTTP_BODY" "data.phone")"
+  if [ "$APPLIED_COMPANY" = "示例科技" ] && [ "$APPLIED_PHONE" = "13800001234" ]; then
+    step_ok "应用抽取结果：只填空位，已有值未被覆盖（phone=${APPLIED_PHONE}）"
+  else
+    step_fail "应用结果不对：current_company=${APPLIED_COMPANY}　phone=${APPLIED_PHONE}"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ⑯ 步：沟通闭环（建轮次 → 录沟通 → 流转轮次状态）
+# ---------------------------------------------------------------------------
+step_head "沟通闭环"
+
+http POST "${API_BASE}/coach/case/rounds" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d "{\"case_id\":${CASE_ID},\"goal\":\"金路径建轮次\"}"
+NEW_ROUND_ID="$(json_get "$HTTP_BODY" "data.id")"
+if [ "$HTTP_STATUS" != "201" ] && [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "POST /coach/case/rounds → HTTP ${HTTP_STATUS}（期望 201）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  step_ok "POST /coach/case/rounds → round_id=${NEW_ROUND_ID}"
+fi
+
+if [ -n "$NEW_ROUND_ID" ]; then
+  # 录一条沟通记录（挂在刚建的轮次上）
+  http POST "${API_BASE}/coach/case/communications" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d "{\"case_id\":${CASE_ID},\"round_id\":${NEW_ROUND_ID},\"kind\":0,\"goal\":\"对齐岗位画像\",\"discussed\":\"金路径写入的沟通内容\",\"concerns\":\"担心项目深度\",\"outcome\":\"约下周复盘\",\"next_action\":\"改写项目描述\"}"
+  if [ "$HTTP_STATUS" != "201" ] && [ "$HTTP_STATUS" != "200" ]; then
+    step_fail "POST /coach/case/communications → HTTP ${HTTP_STATUS}（期望 201）"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  else
+    step_ok "POST /coach/case/communications → 沟通记录已落库"
+  fi
+
+  # 轮次状态流转：准备中 → 沟通中 → 已复盘
+  http PATCH "${API_BASE}/coach/case/round/${NEW_ROUND_ID}" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d '{"status":1,"summary":"金路径流转到沟通中"}'
+  ROUND_STATUS_AFTER="$(json_get "$HTTP_BODY" "data.status")"
+  if [ "$HTTP_STATUS" != "200" ] || [ "$ROUND_STATUS_AFTER" != "1" ]; then
+    step_fail "PATCH /coach/case/round/${NEW_ROUND_ID} → HTTP ${HTTP_STATUS}　status=${ROUND_STATUS_AFTER}（期望 200 / 1）"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  else
+    step_ok "PATCH /coach/case/round/${NEW_ROUND_ID} → 轮次状态=沟通中"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 第 ⑰ 步：顾问授权冒烟（顾问能建档 = 不再 403）
+# ---------------------------------------------------------------------------
+step_head "顾问授权"
+
+CONSULTANT_USERNAME="${HRP_CONSULTANT_USERNAME:-}"
+CONSULTANT_PASSWORD="${HRP_CONSULTANT_PASSWORD:-}"
+if [ -z "$CONSULTANT_USERNAME" ] || [ -z "$CONSULTANT_PASSWORD" ]; then
+  step_warn "未提供 HRP_CONSULTANT_USERNAME / HRP_CONSULTANT_PASSWORD → 跳过顾问授权冒烟"
+  step_info "提供后本步会：以顾问身份建档，断言不是 403（只授页面菜单时员工能看不能干）"
+else
+  http POST "${API_BASE}/system/auth/login" \
+    -H "referer: ${DOCS_URL}" \
+    -H "Content-Type: application/x-www-form-urlencoded" \
+    --data-urlencode "username=${CONSULTANT_USERNAME}" \
+    --data-urlencode "password=${CONSULTANT_PASSWORD}"
+  CONSULTANT_TOKEN="$(json_get "$HTTP_BODY" "access_token")"
+  if [ -z "$CONSULTANT_TOKEN" ]; then
+    CONSULTANT_TOKEN="$(json_get "$HTTP_BODY" "data.access_token")"
+  fi
+  if [ -z "$CONSULTANT_TOKEN" ]; then
+    step_fail "顾问登录失败 → HTTP ${HTTP_STATUS}"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  else
+    step_ok "顾问登录成功（${CONSULTANT_USERNAME}）"
+    CONSULTANT_AUTH="Authorization: Bearer ${CONSULTANT_TOKEN}"
+    http POST "${API_BASE}/coach/case/create" \
+      -H "$CONSULTANT_AUTH" -H "Content-Type: application/json" \
+      -d "{\"name\":\"金路径-顾问建档-${RUN_TAG}\",\"job_title\":\"后端工程师\"}"
+    CONSULTANT_CASE_ID="$(json_get "$HTTP_BODY" "data.id")"
+    if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "201" ]; then
+      step_ok "顾问建档成功 → case_id=${CONSULTANT_CASE_ID}（此前只授页面菜单时这里是 403）"
+    else
+      step_fail "顾问建档 → HTTP ${HTTP_STATUS}（期望 200/201；403 = 顾问没被授按钮权限）"
+      step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+    fi
+
+    # 工作台聚合：顾问能看到自己的待办，且待办带案件 id 列表（供点卡片下钻）
+    http GET "${API_BASE}/coach/workbench/summary" -H "$CONSULTANT_AUTH"
+    if [ "$HTTP_STATUS" != "200" ]; then
+      step_fail "GET /coach/workbench/summary（顾问） → HTTP ${HTTP_STATUS}（期望 200）"
+    else
+      CONSULTANT_CASE_IDS="$(json_get "$HTTP_BODY" "data.todo.case_ids.diagnose")"
+      if [ -n "$CONSULTANT_CASE_IDS" ] && [ "$CONSULTANT_CASE_IDS" != "[]" ]; then
+        step_ok "顾问工作台聚合可读，待办带案件 id 列表（待诊断：${CONSULTANT_CASE_IDS}）"
+      else
+        step_fail "顾问工作台的待办没带 case_ids（点待办卡无法下钻）"
+      fi
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # 汇总
 # ---------------------------------------------------------------------------
 printf '\n'
 if [ "$FAIL" -eq 0 ]; then
-  printf '%s骨架金路径验收通过：14 步全 ✓%s\n' "$GREEN" "$NC"
+  printf '%s骨架金路径验收通过：17 步全 ✓%s\n' "$GREEN" "$NC"
   printf '  案件 id=%s　简历 id=%s（第二份 %s）　报告 id=%s　维度=%s\n' \
     "$CASE_ID" "${RESUME_ID_1:-}" "${RESUME_ID:-}" "$REPORT_ID" "$FIRST_DIMENSION"
   exit 0

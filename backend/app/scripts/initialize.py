@@ -181,6 +181,24 @@ class InitializeData:
     # 自动获得 coach 权限的管理员角色
     _COACH_ADMIN_ROLE_CODES: tuple[str, ...] = ("SUPER_ADMIN", "ADMIN")
 
+    # ── 顾问角色（普通用户）──────────────────────────────────────────
+    # **实测踩过的坑**：只授**按钮**权限串时，员工登录后能打开「我的工作台」，
+    # 但建案件 / 传简历 / 跑诊断 / 记反馈全部 403（code=10403）；
+    # 只授**页面**菜单时，员工侧边栏只有「我的工作台」一个页面 ——
+    # **能看不能干**。两者必须都授，才是一个能开工的顾问。
+    _COACH_CONSULTANT_ROLE_CODES: tuple[str, ...] = ("USER",)
+
+    # 管理员专属的权限串 —— 顾问**不给**（与 G9「AI 不能自动改 rubric」一致）：
+    # 删除案件、方法论发布、方法论版本对比、反馈候选查询（全局方法论资产的读）。
+    _COACH_ADMIN_ONLY_PERMISSIONS: frozenset[str] = frozenset(
+        {
+            "module_coach:case:delete",
+            "module_coach:rubric:publish",
+            "module_coach:rubric:diff",
+            "module_coach:feedback:query",
+        }
+    )
+
     async def init_db(self) -> None:
         """应用数据库迁移并导入种子数据（迁移成功即证明连接正常，失败时异常上抛）"""
         await self.__apply_migrations()
@@ -470,6 +488,33 @@ class InitializeData:
         if granted:
             await db.flush()
             logger.info(f"✅️ 已向 {len(roles)} 个管理员角色授予 coach 模块权限 {granted} 条")
+
+        # ⑤ 授权给顾问角色（普通用户）：**页面菜单 + 非管理员按钮权限**
+        #    只授按钮 → 侧边栏只有「我的工作台」，顾问进不去案件列表（能看不能干）；
+        #    只授页面 → 写操作全 403。本步两者都给，管理员专属的仍不给。
+        consultant_roles = (
+            await db.execute(select(RoleModel).where(RoleModel.code.in_(self._COACH_CONSULTANT_ROLE_CODES)))
+        ).scalars().all()
+        consultant_granted = 0
+        for role in consultant_roles:
+            owned = set(
+                (
+                    await db.execute(
+                        select(RoleMenusModel.menu_id).where(RoleMenusModel.role_id == role.id)
+                    )
+                ).scalars().all()
+            )
+            for menu in coach_menus:
+                if menu.id in owned:
+                    continue
+                # 管理员专属的权限串（按钮与页面都排除）
+                if menu.permission in self._COACH_ADMIN_ONLY_PERMISSIONS:
+                    continue
+                db.add(RoleMenusModel(role_id=role.id, menu_id=menu.id))
+                consultant_granted += 1
+        if consultant_granted:
+            await db.flush()
+            logger.info(f"✅️ 已向 {len(consultant_roles)} 个顾问角色授予 coach 工作权限 {consultant_granted} 条")
 
     @staticmethod
     async def __create_dict_data_objs(db: AsyncSession, data: list[dict]) -> list[DictDataModel]:
