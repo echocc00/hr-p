@@ -2,8 +2,13 @@
 # ============================================================================
 # hr-p 骨架端到端金路径验收（Task 7 · 裁决 E）
 #
-# 对着**真实运行中的 compose 栈**跑完整金路径，每一步都有**可判定的断言**
+# 对着**本机最新代码的后端**跑完整金路径（默认 http://localhost:8002，
+# 用 HRP_BACKEND_ROOT_URL 覆盖），每一步都有**可判定的断言**
 # （不是「看起来对就行」）。退出码非 0 = 失败。
+#
+# ⚠️ **不能对着 compose 栈跑**：compose 的 `hrp-backend:0.0.1-scaffold` 是**骨架轮**
+#    构建的旧镜像，不含第 ⑪–⑭ 步用到的端点 → 打在 8001 上第 ⑪ 步就是 **404 假失败**
+#    （旧镜像实测 404，最新代码实测 401）。
 #
 #   ① 后端存活        ② 管理员登录        ③ 发布方法论
 #   ④ 建案件 + 传简历（raw_text 非空）    ⑤ 跑诊断（findings 非空、每条带 source_ref）
@@ -18,7 +23,10 @@
 #   ⑭ 采纳率聚合：by_version 与 sample_sufficient 存在
 #
 # 前置条件：
-#   1. compose 栈已起：docker compose -f docker/docker-compose.dev.yaml up -d
+#   1. **本机后端已起**（默认 http://localhost:8002，用 HRP_BACKEND_ROOT_URL 覆盖）：
+#      cd backend && SERVER_PORT=8002 OPENAI_BASE_URL=http://127.0.0.1:9099/v1 \
+#        OPENAI_MODEL=mock-llm-gateway LLM_MODEL=mock-llm-gateway .venv/bin/python main.py run --env=dev
+#      ⚠️ 不要用 compose 栈（`hrp-backend:0.0.1-scaffold` 是骨架轮旧镜像 → 第 ⑪–⑭ 步 404 假失败）
 #   2. 假 LLM 网关已起（宿主机）：python3 scripts/mock_llm_gateway.py --port 9099
 #      且后端的 OPENAI_BASE_URL 指向它 —— 否则第 ⑤ 步必然失败
 #   3. 认证凭据二选一：
@@ -36,9 +44,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # ---------------------------------------------------------------------------
 # 配置（全部外置，G3）
 # ---------------------------------------------------------------------------
-BACKEND_ROOT_URL="${HRP_BACKEND_ROOT_URL:-http://localhost:8001}"
+BACKEND_ROOT_URL="${HRP_BACKEND_ROOT_URL:-http://localhost:8002}"
 API_PREFIX="${HRP_API_PREFIX:-/api/v1}"
-FRONTEND_BASE_URL="${HRP_FRONTEND_BASE_URL:-http://localhost:9527}"
+FRONTEND_BASE_URL="${HRP_FRONTEND_BASE_URL:-http://localhost:9528}"
 API_BASE="${BACKEND_ROOT_URL}${API_PREFIX}"
 DOCS_URL="${BACKEND_ROOT_URL}/docs"
 
@@ -178,9 +186,10 @@ if [ "$HTTP_STATUS" = "200" ]; then
   step_ok "GET ${DOCS_URL} → HTTP 200"
 else
   step_fail "GET ${DOCS_URL} → HTTP ${HTTP_STATUS}（期望 200）"
-  printf '\n%s栈没起来或后端没就绪。先执行：%s\n' "$YELLOW" "$NC"
-  printf '  docker compose -f docker/docker-compose.dev.yaml up -d\n'
-  printf '  docker compose -f docker/docker-compose.dev.yaml ps   # 4 个服务都 healthy 再跑本脚本\n'
+  printf '\n%s本机后端没起来或没就绪。先执行：%s\n' "$YELLOW" "$NC"
+  printf '  cd backend && SERVER_PORT=8002 OPENAI_BASE_URL=http://127.0.0.1:9099/v1 \\\n'
+  printf '    OPENAI_MODEL=mock-llm-gateway LLM_MODEL=mock-llm-gateway .venv/bin/python main.py run --env=dev\n'
+  printf '  # ⚠️ 不要用 compose 栈（hrp-backend:0.0.1-scaffold 是骨架轮旧镜像 → 第 ⑪–⑭ 步 404 假失败）\n'
   printf '  %s\n' "$NC"
   printf '\n%s骨架金路径验收未通过（第 ① 步就断了）%s\n' "$RED" "$NC"
   exit 2
@@ -599,7 +608,7 @@ else
 fi
 
 # 非法流转：待沟通(1) → 已面试(3)（跳过「辅导中(2)」）
-http PATCH "${API_BASE}/coach/case/stage-RED-PROOF/${CASE_ID}" \
+http PATCH "${API_BASE}/coach/case/stage/${CASE_ID}" \
   -H "$AUTH_HEADER" -H "Content-Type: application/json" \
   -d '{"stage":3}'
 # 判定必须收紧到「状态码**恰好 400**」：阶段机非法流转抛 CustomException(msg=...)
