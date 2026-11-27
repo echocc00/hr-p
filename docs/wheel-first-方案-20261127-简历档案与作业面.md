@@ -143,6 +143,14 @@
 
 **落地形态**：`asr/transcribe.py` 定义 `AsrAdapter` 协议 → `asr/cloud.py`（OpenAI 兼容）/ `asr/funasr.py`（本地，Stage 2 可选）→ `asr/factory.py` 按配置选；配置全外置（G3）。
 
+> **落地修正（2026-11-27）**：
+> ① 目录名是 `asr/`（不是 `asr/transcribe.py`）→ 协议在 `asr/base.py`；
+> ② **云端后端用 httpx 直连** OpenAI 兼容 `/audio/transcriptions`（不是 `openai` SDK）——
+> 与本模块 `llm/client.py` 的既有抽象同款（那边也是 httpx 直连），零新增依赖、零 SDK 版本风险；
+> ③ 端点 / 模型 / 密钥 / 超时全部走 `coach_settings`（`ASR_PROVIDER` / `ASR_BASE_URL` / `ASR_MODEL` / `ASR_API_KEY` / `ASR_TIMEOUT`），
+> 留空时分别退回底座 `OPENAI_BASE_URL` / `OPENAI_MODEL` / `OPENAI_API_KEY`；
+> ④ **不认识的后端不静默退回云端** —— 「以为在本地跑、实际把候选人语音发上了云」必须避免。
+
 ### P4.2 模块卡（边界单一，与既有分层一致）
 
 | 模块 | 职责 | 不负责 | 落位 |
@@ -160,7 +168,12 @@
 | `POST /coach/resume/upload`（改） | `module_coach:resume:create` | 上传即抽取：纯文本解析后**同步**调 `extract_resume_structure` → 落 `structure_json`；**失败不阻塞上传**（写 `structure_status=2` + 原因） |
 | `POST /coach/resume/{id}/extract` | `module_coach:resume:create` | 抽取失败后的**手动重试** |
 | `POST /coach/recording/upload`（Stage 2） | `module_coach:recording:create`（新增权限串） | 音频/文字 → 转写 → 抽取 → 返回**草稿**，不落沟通记录 |
-| `POST /coach/recording/{id}/confirm`（Stage 2） | `module_coach:case:create` | 顾问确认草稿 → 落 `coach_communication` |
+| `POST /coach/recording/{id}/confirm`（Stage 2） | `module_coach:recording:create`（新增权限串） | 顾问确认草稿 → 落 `coach_communication`（**幂等**：重复确认不落两条） |
+
+> **实现偏差（2026-11-27 落地时修正）**：原表写「confirm 用 `module_coach:case:create`」——
+> Stage 2 既然新增了 recording 权限串，「上传」与「确认」同属写操作，用同一个串语义更准（顾问与管理员都自动获得）。
+> 另：`GET /coach/recording/list?case_id=`（材料清单）与 `GET /coach/recording/detail/{id}` 两个读端点
+> 用 `module_coach:recording:query` —— 档案页刷新后要能看到已上传的材料。
 
 > **不新增权限串的原则**（除 Stage 2 的 recording）：沿用 `module_coach:case:*` /
 > `module_coach:resume:*` —— 与「避免改动底座种子数据」的既有约定一致。
@@ -173,6 +186,9 @@
 |---|---|---|
 | **Stage 1 · 作业面**（本轮优先） | 档案字段扩展 + 简历 AI 抽取落库 + 档案页四区块（编辑/材料/沟通/推进）+ 工作台建档入口与待办可点 + 顾问权限补授 | **这是「没法开展工作」的直接解**：不装任何新依赖、不引入语音风险，先让顾问能干活 |
 | **Stage 2 · 语音链路** | `coach_recording` + ASR 适配器 + 转写 → 抽取 → 顾问确认 + 档案页语音上传区 | 依赖 Stage 1 的档案页与沟通落库通道；且 ASR 需要真实网关/权重验证，单独立项 |
+
+> **Stage 2 已于 2026-11-27 落地**（提交 `b0bb35c`）：代码、测试、金路径（第 ⑱ 步）全绿。
+> **未闭环的是「接真实 ASR 端点」与「本地 FunASR 落地」** —— 见 `docs/遗留债清单.md` A12 / A13。
 
 **本轮明确不做**：多客户多岗位（档案拆表）、微信 silk 解码、移动端、方法论真实内容录入
 （仍是 A7 产品输入缺口）。

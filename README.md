@@ -14,9 +14,9 @@
 | 实施计划 | ✅ 完成（两轮合计 17 Task：骨架轮 8 Task（Task 1–7 完成，Task 8 语音链路后置）+ 深化轮 9 Task） |
 | walking skeleton（骨架） | ✅ Task 1–7 完成（骨架端到端验收 + 可迁移性二次验收已通过） |
 | 辅导工作台深化轮 | ✅ Task 1–9 完成（金路径 14 步全 ✓；门禁 A/B、前端、可迁移性全绿） |
-| **简历档案与作业面轮** | ✅ Task 1–4 + 6 完成（金路径 **17 步**全 ✓）；⏸ Stage 2 语音链路 |
+| **简历档案与作业面轮** | ✅ Task 1–6 全完成（金路径 **18 步**全 ✓）；Stage 2 语音链路已落地（**待接真实 ASR 端点与密钥**） |
 | 方法论真实内容录入 | ⏸ 后置 |
-| 语音链路（FunASR） | ⏸ 后置 |
+| 语音链路（可插拔 ASR） | ✅ **默认云端** OpenAI 兼容转写；本地 FunASR 保留可切位（`ASR_PROVIDER=funasr`）—— 适配器见 `backend/app/plugin/module_coach/recording/asr/` |
 
 已登记的残余项（真债 / 残余风险 / 有意设计 / 底座债 / 后置）见
 [`docs/遗留债清单.md`](docs/遗留债清单.md) —— 验收结论见
@@ -31,7 +31,7 @@
 | 前端 | Vue 3.5 + Vite 7 + Element Plus 2.14 + TS 6 | 中文团队最熟，底座原生 |
 | 数据库 | PostgreSQL 16（与底座默认 MySQL 的取舍见方案 §15.4） | pgvector 支持向量检索 |
 | LLM 网关 | [LiteLLM](https://github.com/BerriAI/litellm) (MIT) | 路由/成本统计/fallback，换模型不改业务代码 |
-| 语音 | [FunASR](https://github.com/modelscope/FunASR) (MIT) | 中文 ASR 事实标准，含 VAD+标点+说话人分离 |
+| 语音 | **可插拔 ASR 适配器**：默认云端 OpenAI 兼容转写（零新增依赖）／本地 [FunASR](https://github.com/modelscope/FunASR) 可切 | 中文 ASR 事实标准（含 VAD+标点+说话人分离）；选本地时需 torch + 权重（~2GB+，**商用许可待核**），故默认走云端 |
 | 容器 | Docker Compose | **可迁移性**：本地与 Linux 云主机同一套拓扑 |
 
 ## 目录结构
