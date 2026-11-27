@@ -46,7 +46,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # ---------------------------------------------------------------------------
 BACKEND_ROOT_URL="${HRP_BACKEND_ROOT_URL:-http://localhost:8002}"
 API_PREFIX="${HRP_API_PREFIX:-/api/v1}"
-FRONTEND_BASE_URL="${HRP_FRONTEND_BASE_URL:-http://localhost:9528}"
+FRONTEND_BASE_URL="${HRP_FRONTEND_BASE_URL:-http://localhost:9527}"   # 仓库配置的 dev server 端口（frontend/web/.env:10 VITE_PORT）；端口被占时 vite 会自动顺延到下一个空闲端口
 API_BASE="${BACKEND_ROOT_URL}${API_PREFIX}"
 DOCS_URL="${BACKEND_ROOT_URL}/docs"
 
