@@ -191,6 +191,20 @@ export HRP_EXPECT_MODEL=mock-llm-gateway
 > compose 的 `hrp-backend` 容器跑的是骨架轮构建的镜像，**不含深化轮新增的端点** →
 > 打在 8001 上会表现为「新端点 404」的假象。
 
+### 排障：页面报「服务器繁忙，请稍后重试」
+
+**先看后端日志有没有那条请求**：
+
+```bash
+curl -s -o /dev/null -w "直连后端 HTTP %{http_code}\n" http://127.0.0.1:8001/api/v1/monitor/health/check
+curl -s -o /dev/null -w "走前端代理 HTTP %{http_code}\n" http://localhost:9528/api/v1/monitor/health/check
+```
+
+- **直连 200、代理 500，且后端日志里查不到请求** → vite dev server 的代理持有后端**重启前**的
+  keep-alive 连接（僵死）→ **重启前端 dev server**（`node node_modules/vite/bin/vite.js --mode development --port 9528`）即恢复。
+  这不是产品缺陷，但会让「页面打不开」看起来像功能坏了。
+- **代理 500 且后端日志有请求** → 是后端自己的错，看后端日志里的异常。
+
 **怎么拿到 token**（脚本第 ② 步需要，二选一）：
 
 - **a) 让脚本自己登录**：dev 环境底座自带「docs 豁免」—— Referer 以 `docs`/`redoc` 结尾时跳过滑块验证码
