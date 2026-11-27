@@ -175,19 +175,6 @@ class MetricsService:
             )
         )
 
-    @staticmethod
-    def _version_row_exists() -> ColumnElement:
-        """红态：模拟守护缺失——「版本行存在」的判据（不带场景条件）。
-
-        仅用于红态提交（见证新断言生效），绿态必须删除。
-        """
-        return exists(
-            select(CoachRubricVersionModel.id).where(
-                CoachRubricVersionModel.version == CoachDiagnosisReportModel.rubric_version,
-                CoachRubricVersionModel.is_deleted.is_(False),
-            )
-        )
-
     # ============================================================
     # 内部：分维度聚合
     # ============================================================
@@ -239,9 +226,6 @@ class MetricsService:
             stmt = stmt.where(CoachDiagnosisReportModel.rubric_version >= since_version)
         if scene is not None:
             stmt = stmt.where(self._scene_attribution(scene))
-        else:
-            # 红态：模拟守护缺失,用于见证新断言生效
-            stmt = stmt.where(self._version_row_exists())
 
         rows = (await self.db.execute(stmt)).all()
         return [
@@ -277,8 +261,7 @@ class MetricsService:
             .select_from(CoachFeedbackModel)
             .join(ranked, CoachFeedbackModel.id == ranked.c.id)
             .where(
-                # 红态：模拟守护缺失,用于见证新断言生效
-                # ranked.c.rn == 1,
+                ranked.c.rn == 1,
                 CoachFeedbackModel.is_deleted.is_(False),
                 CoachFeedbackModel.rubric_dim.is_not(None),
                 CoachFeedbackModel.rubric_dim != "",
