@@ -30,6 +30,9 @@ const mocks = vi.hoisted(() => ({
   listResume: vi.fn(),
   uploadResume: vi.fn(),
   extractResume: vi.fn(),
+  listRecordings: vi.fn(),
+  uploadRecording: vi.fn(),
+  confirmRecording: vi.fn(),
 }));
 
 vi.mock("@/api/module_coach/case", () => ({
@@ -53,6 +56,15 @@ vi.mock("@/api/module_coach/resume", () => ({
     listResume: mocks.listResume,
     uploadResume: mocks.uploadResume,
     extractResume: mocks.extractResume,
+  },
+}));
+
+// 档案页的「聊天记录材料」区块（Stage 2）
+vi.mock("@/api/module_coach/recording", () => ({
+  default: {
+    listRecordings: mocks.listRecordings,
+    uploadRecording: mocks.uploadRecording,
+    confirmRecording: mocks.confirmRecording,
   },
 }));
 
@@ -126,6 +138,7 @@ describe("coach 档案页 —— 档案信息可编辑（Task 3）", () => {
     mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
     mocks.listCommunications.mockResolvedValue({ data: { data: [] } });
     mocks.listResume.mockResolvedValue({ data: { data: { items: RESUMES, total: 1 } } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
     mocks.updateCase.mockResolvedValue({ data: { data: CASE } });
   });
 
@@ -167,6 +180,7 @@ describe("coach 档案页 —— 材料区与 AI 待确认（Task 3）", () => {
     mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
     mocks.listCommunications.mockResolvedValue({ data: { data: [] } });
     mocks.listResume.mockResolvedValue({ data: { data: { items: RESUMES, total: 1 } } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
     mocks.applyProfile.mockResolvedValue({ data: { data: CASE } });
   });
 
@@ -229,6 +243,7 @@ describe("coach 档案页 —— 沟通区与推进区（Task 3）", () => {
     mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
     mocks.listCommunications.mockResolvedValue({ data: { data: [] } });
     mocks.listResume.mockResolvedValue({ data: { data: { items: [], total: 0 } } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
     mocks.createRound.mockResolvedValue({ data: { data: ROUNDS[0] } });
     mocks.updateRoundStatus.mockResolvedValue({ data: { data: { ...ROUNDS[0], status: 1 } } });
     mocks.createCommunication.mockResolvedValue({ data: { data: { id: 99 } } });

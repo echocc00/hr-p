@@ -5,7 +5,8 @@
 # 这是一个**假 LLM 网关**（OpenAI 兼容协议），只做三件事：
 #   ① 把「简历结构化抽取」的提示词变成合法的 ResumeStructure JSON；
 #   ② 把「简历诊断」的提示词变成合法的 FindingList JSON；
-#   ③ 把「沟通提纲」的提示词变成合法的 CallPrepOut JSON（五段）。
+#   ③ 把「沟通提纲」的提示词变成合法的 CallPrepOut JSON（五段）；
+#   ④ 把「沟通草稿抽取」的提示词变成合法的 CommunicationDraft JSON（Stage 2 语音链路）。
 #
 # 它存在的唯一理由：本地没有真实模型网关，而骨架端到端验收
 # （scripts/verify_skeleton_flow.sh 第 5 步）**必须真的调一次模型**，
@@ -76,6 +77,11 @@ _DIMENSION_KEY_RE = re.compile(r"^\s*-\s*key:\s*([A-Za-z0-9_\-]+)\s*$", re.MULTI
 # 提示词里的场景标记
 _DIAGNOSIS_MARKERS = ("dimension_key", "评判维度", "findings")
 _EXTRACTION_MARKERS = ("experiences", "简历结构化", "简历原文")
+
+# 「沟通草稿抽取」场景的标记（Stage 2 语音链路）。
+# 「沟通纪要」只出现在 draft 的 system 提示词里（recording/extract.py）——
+# 提纲 / 诊断 / 简历抽取三个提示词都不含它，故可作独立标记。
+_DRAFT_MARKERS = ("沟通纪要",)
 
 # 「沟通提纲」场景的标记。
 # ⚠️ **分流顺序上必须排在诊断标记之前** —— 沟通提纲的提示词里**同时**含
@@ -258,6 +264,25 @@ def build_call_prep_payload(user_message: str, dimension_keys: list[str]) -> dic
     }
 
 
+def build_draft_payload(user_message: str) -> dict[str, Any]:
+    """构造「沟通草稿抽取」场景的响应载荷（CommunicationDraft 形状）。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - dict[str, Any]: 符合 CommunicationDraft 的 JSON 载荷。
+    """
+    raw = extract_resume_text(user_message) or first_meaningful_line(user_message)
+    return {
+        "goal": "[mock] 本次目标：核实候选人的求职动机与团队规模",
+        "discussed": f"[mock] 聊到：{(raw or '候选人表达了看机会的意愿')[:80]}",
+        "concerns": "[mock] 顾虑：担心项目深度不够",
+        "outcome": "[mock] 结论：约下周复盘",
+        "next_action": "[mock] 下一步：改写项目描述",
+    }
+
+
 def detect_scenario(messages: list[dict[str, Any]]) -> str:
     """判断本次请求属于哪个场景。
 
@@ -275,6 +300,9 @@ def detect_scenario(messages: list[dict[str, Any]]) -> str:
     if any(marker in text for marker in _CALLPREP_MARKERS):
         return "callprep"
     # 诊断提示词里也含结构化简历的 JSON（含 experiences）→ 必须先判诊断
+    # 沟通草稿（Stage 2）：提示词里既无诊断标记也无抽取标记 → 独立分流
+    if any(marker in text for marker in _DRAFT_MARKERS):
+        return "draft"
     if any(marker in text for marker in _DIAGNOSIS_MARKERS):
         return "diagnosis"
     if any(marker in text for marker in _EXTRACTION_MARKERS):
@@ -330,6 +358,8 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
             content = build_extraction_payload(user_message)
         elif scenario == "callprep":
             content = build_call_prep_payload(user_message, self.dimension_keys)
+        elif scenario == "draft":
+            content = build_draft_payload(user_message)
         else:
             # 场景认不出来就**明确报错** —— 静默返回错形状的 JSON 会让验收脚本
             # 在一个跟模型无关的地方失败，反而更难定位。

@@ -9,6 +9,7 @@ from app.utils.common_util import search_to_dict
 from ..case.crud import CoachCaseCRUD
 from ..case.service import CaseService
 from ..setting import coach_settings
+from ..upload import check_upload_size, ensure_size_within_limit
 from .crud import CoachResumeCRUD
 from .model import CoachResumeModel
 from .parser import ALLOWED_MIME, MIME_DOC, MIME_DOCX, MIME_PDF, extract_text
@@ -22,7 +23,7 @@ from .schema import (
     ResumeUpdateSchema,
 )
 from .scope import build_resume_scope_condition
-from .storage import build_remote_path, remove_temp_file, suffix_of, upload_local_file, write_temp_file
+from .storage import build_remote_path, remove_temp_file, suffix_of, upload_local_file, write_resume_temp_file
 from .structure import extract_resume_structure
 
 # 各格式的文件头（magic bytes）：客户端上报的 content_type 可以伪造，
@@ -32,54 +33,6 @@ FILE_SIGNATURES: dict[str, tuple[bytes, ...]] = {
     MIME_DOCX: (b"PK",),  # DOCX 是 ZIP 容器
     MIME_DOC: (b"\xd0\xcf\x11\xe0",),  # 旧版 DOC 是 OLE 复合文档
 }
-
-
-def _size_error(max_size: int) -> str:
-    """生成大小超限的报错文案。
-
-    参数:
-    - max_size (int): 上限字节数。
-
-    返回:
-    - str: 报错文案（如「上传失败，文件超过 20MB 限制」）。
-    """
-    if max_size >= 1024 * 1024:
-        limit = f"{max_size / (1024 * 1024):g}MB"
-    else:
-        limit = f"{max_size}B"
-    return f"上传失败，文件超过 {limit} 限制"
-
-
-def check_upload_size(file: UploadFile, max_size: int) -> None:
-    """上传前大小预检 —— 在读进内存之前拦住超限文件。
-
-    ``UploadFile.size`` 由 multipart 的 content-length 推断（Starlette），
-    不可用时为 None；此时预检放行，由 ``ensure_size_within_limit`` 在读完后兜底。
-
-    参数:
-    - file (UploadFile): 上传的文件。
-    - max_size (int): 上限字节数。
-
-    异常:
-    - CustomException: 文件超限时抛出（此时文件内容尚未读入内存）。
-    """
-    size = getattr(file, "size", None)
-    if size is not None and size > max_size:
-        raise CustomException(msg=_size_error(max_size))
-
-
-def ensure_size_within_limit(actual_size: int, max_size: int) -> None:
-    """读入内容后的兜底大小校验。
-
-    参数:
-    - actual_size (int): 实际字节数。
-    - max_size (int): 上限字节数。
-
-    异常:
-    - CustomException: 内容超限时抛出。
-    """
-    if actual_size > max_size:
-        raise CustomException(msg=_size_error(max_size))
 
 
 def ensure_signature_matches(content: bytes, mime_type: str) -> None:
@@ -300,7 +253,7 @@ class ResumeService:
 
         # ⑤ 先落临时文件 → 适配器上传 → 删除临时文件（G6：不写死磁盘路径）
         remote_path = build_remote_path(case_id=case_id, file_name=file.filename)
-        tmp_path = await write_temp_file(content, suffix=suffix_of(file.filename))
+        tmp_path = await write_resume_temp_file(content, suffix=suffix_of(file.filename))
         try:
             stored_path = await upload_local_file(tmp_path, remote_path)
         finally:

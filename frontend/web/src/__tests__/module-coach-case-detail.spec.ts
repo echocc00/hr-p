@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   updateCaseStage: vi.fn(),
   listRounds: vi.fn(),
   listCommunications: vi.fn(),
+  listRecordings: vi.fn(),
 }));
 
 vi.mock("@/api/module_coach/case", () => ({
@@ -42,6 +43,15 @@ vi.mock("@/api/module_coach/diagnosis", () => ({
 
 vi.mock("@/api/module_coach/resume", () => ({
   default: { listResume: vi.fn(), uploadResume: vi.fn() },
+}));
+
+// 档案页现在还有「聊天记录材料」区块（Stage 2）—— 也要给桩
+vi.mock("@/api/module_coach/recording", () => ({
+  default: {
+    listRecordings: mocks.listRecordings,
+    uploadRecording: vi.fn(),
+    confirmRecording: vi.fn(),
+  },
 }));
 
 import CaseDetail from "@/views/module_coach/case/detail.vue";
@@ -166,6 +176,7 @@ describe("coach 案件详情（时间轴）", () => {
     mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
     mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
     mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
   });
 
   it("按案件 ID 拉时间轴并渲染事件行", async () => {
@@ -209,6 +220,7 @@ describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
     mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
     mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
     mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
   });
 
   it("按案件 ID 拉轮次与沟通记录，每轮显示目标、状态与该轮沟通内容", async () => {

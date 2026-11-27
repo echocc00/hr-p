@@ -373,6 +373,85 @@
         </ul>
       </div>
 
+      <!-- 聊天记录材料（录音 / 文字）：上传 → 转写 → 抽取草稿 → 顾问确认才落沟通记录 -->
+      <div
+        class="mt-3 pt-3 border-t border-(--default-border) flex flex-col gap-2"
+        data-testid="case-recording-section"
+      >
+        <h3 class="text-xs font-medium">聊天记录材料（录音 / 文字）</h3>
+        <form class="flex flex-col gap-2" data-testid="recording-form" @submit.prevent="submitRecording">
+          <div class="flex gap-2 items-center flex-wrap">
+            <input
+              ref="recordingFileInput"
+              type="file"
+              accept=".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/wav"
+              data-testid="recording-file"
+            />
+            <button
+              type="submit"
+              class="px-3 py-1 rounded text-xs bg-primary text-white disabled:opacity-50"
+              :disabled="uploadingRecording"
+              data-testid="recording-upload"
+            >
+              {{ uploadingRecording ? "上传中…" : "上传并抽取" }}
+            </button>
+          </div>
+          <label class="flex flex-col gap-1 text-xs">
+            <span>或直接粘贴文字聊天记录</span>
+            <textarea
+              v-model="recordingText"
+              rows="2"
+              class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+              data-testid="recording-text"
+            />
+          </label>
+        </form>
+
+        <ul class="flex flex-col gap-2" data-testid="recording-list">
+          <li
+            v-for="item in recordings"
+            :key="item.id"
+            class="text-xs border border-(--default-border) rounded p-2 flex flex-col gap-1"
+            data-testid="recording-item"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span>{{ item.file_name }}</span>
+              <span class="text-g-600">{{ recordingStatusText(item.status) }}</span>
+            </div>
+            <p v-if="item.transcript" class="whitespace-pre-wrap">转写：{{ item.transcript }}</p>
+            <p v-if="item.error" class="text-danger" data-testid="recording-error">{{ item.error }}</p>
+            <!-- 草稿原样展示，不解析、不改写（后端口径） -->
+            <div v-if="item.draft" class="flex flex-col gap-0.5">
+              <p v-if="item.draft.goal">目标：{{ item.draft.goal }}</p>
+              <p v-if="item.draft.discussed">聊到：{{ item.draft.discussed }}</p>
+              <p v-if="item.draft.concerns">顾虑：{{ item.draft.concerns }}</p>
+              <p v-if="item.draft.outcome">结论：{{ item.draft.outcome }}</p>
+              <p v-if="item.draft.next_action">下一步：{{ item.draft.next_action }}</p>
+            </div>
+            <div class="flex gap-2 items-center">
+              <button
+                v-if="item.draft && !item.confirmed_communication_id"
+                type="button"
+                class="px-2 py-1 rounded border border-(--default-border) self-start disabled:opacity-50"
+                :disabled="confirmingRecordingId === item.id"
+                data-testid="recording-confirm"
+                @click="confirmRecording(item)"
+              >
+                {{ confirmingRecordingId === item.id ? "确认中…" : "确认并落沟通记录" }}
+              </button>
+              <span
+                v-if="item.confirmed_communication_id"
+                class="text-g-600"
+                data-testid="recording-confirmed"
+              >
+                已落沟通记录 #{{ item.confirmed_communication_id }}
+              </span>
+            </div>
+          </li>
+          <li v-if="!recordings.length" class="text-xs text-g-600">还没有上传聊天记录材料</li>
+        </ul>
+      </div>
+
       <!-- 录入沟通记录 -->
       <form
         class="mt-3 pt-3 border-t border-(--default-border) flex flex-col gap-2"
@@ -510,6 +589,7 @@ import CaseAPI, {
   type CaseTable,
 } from "@/api/module_coach/case";
 import DiagnosisAPI from "@/api/module_coach/diagnosis";
+import RecordingAPI, { type RecordingTable } from "@/api/module_coach/recording";
 import ResumeAPI, { type ResumeTable } from "@/api/module_coach/resume";
 
 /** 案件阶段（与后端 coach_case.stage 注释一致） */
@@ -542,6 +622,9 @@ const RESUME_STATUS_TEXT: string[] = ["待解析", "已解析", "解析失败"];
 /** 结构化抽取状态（与后端 coach_resume.structure_status 注释一致） */
 const STRUCTURE_STATUS_TEXT: string[] = ["未抽取", "已抽取", "抽取失败"];
 
+/** 聊天记录材料处理状态（与后端 coach_recording.status 注释一致） */
+const RECORDING_STATUS_TEXT: string[] = ["待处理", "已转写", "已抽取", "失败"];
+
 /**
  * 提纲五段（与后端 coach_call_prep 的列一一对应）
  *
@@ -571,6 +654,7 @@ const events = ref<CaseEvent[]>([]);
 const rounds = ref<CaseRound[]>([]);
 const communications = ref<CaseCommunication[]>([]);
 const resumes = ref<ResumeTable[]>([]);
+const recordings = ref<RecordingTable[]>([]);
 const loading = ref(false);
 const errorMsg = ref("");
 const callPrep = ref<CallPrep | null>(null);
@@ -583,6 +667,14 @@ const runningResumeId = ref<number | null>(null);
 const reextractingResumeId = ref<number | null>(null);
 const creatingRound = ref(false);
 const submittingCommunication = ref(false);
+const uploadingRecording = ref(false);
+const confirmingRecordingId = ref<number | null>(null);
+
+/** 录音上传控件（上传后要清空，否则同一文件不能重复选） */
+const recordingFileInput = ref<HTMLInputElement | null>(null);
+
+/** 直接粘贴的文字聊天记录 */
+const recordingText = ref("");
 
 /** 简历上传控件（上传后要清空，否则同一文件不能重复选） */
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -651,6 +743,11 @@ function resumeStatusText(status?: number): string {
 
 function structureStatusText(status?: number): string {
   return STRUCTURE_STATUS_TEXT[status ?? 0] ?? "未知";
+}
+
+/** 聊天记录材料处理状态中文名 */
+function recordingStatusText(status?: number): string {
+  return RECORDING_STATUS_TEXT[status ?? 0] ?? "未知";
 }
 
 /** 挂在某一轮上的沟通记录 */
@@ -752,23 +849,97 @@ async function loadDetail(): Promise<void> {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const [detail, timeline, roundList, communicationList, resumePage] = await Promise.all([
+    const [detail, timeline, roundList, communicationList, resumePage, recordingList] = await Promise.all([
       CaseAPI.detailCase(id),
       CaseAPI.timeline(id),
       CaseAPI.listRounds(id),
       CaseAPI.listCommunications(id),
       ResumeAPI.listResume({ page_no: 1, page_size: 50, case_id: id }),
+      RecordingAPI.listRecordings(id),
     ]);
     caseInfo.value = detail.data.data;
     events.value = timeline.data.data ?? [];
     rounds.value = roundList.data.data ?? [];
     communications.value = communicationList.data.data ?? [];
     resumes.value = resumePage?.data?.data?.items ?? [];
+    recordings.value = recordingList?.data?.data ?? [];
     fillProfileForm(caseInfo.value);
   } catch (err) {
     errorMsg.value = readableError(err, "档案加载失败");
   } finally {
     loading.value = false;
+  }
+}
+
+/** 拉取聊天记录材料列表 */
+async function loadRecordings(): Promise<void> {
+  const id = caseId.value;
+  if (id === null) return;
+  try {
+    const res = await RecordingAPI.listRecordings(id);
+    recordings.value = res?.data?.data ?? [];
+  } catch (err) {
+    errorMsg.value = readableError(err, "聊天记录材料加载失败");
+  }
+}
+
+/**
+ * 上传聊天记录材料（录音优先，没有文件就用文字）
+ *
+ * **上传返回的是草稿**（AI 抽到的沟通要点），**不直接落沟通记录** ——
+ * 顾问点「确认并落沟通记录」才落（N2）。
+ */
+async function submitRecording(): Promise<void> {
+  const id = caseId.value;
+  if (id === null) {
+    errorMsg.value = "缺少案件 ID";
+    return;
+  }
+  const file = recordingFileInput.value?.files?.[0];
+  const text = recordingText.value.trim();
+  if (!file && !text) {
+    errorMsg.value = "请选择录音文件，或粘贴文字聊天记录";
+    return;
+  }
+  uploadingRecording.value = true;
+  errorMsg.value = "";
+  try {
+    const form = new FormData();
+    if (file) {
+      form.append("file", file);
+    } else {
+      form.append("text", text);
+    }
+    form.append("case_id", String(id));
+    await RecordingAPI.uploadRecording(form);
+    ElMessage.success("已上传，正在看抽取结果");
+    if (recordingFileInput.value) recordingFileInput.value.value = "";
+    recordingText.value = "";
+    await loadRecordings();
+  } catch (err) {
+    errorMsg.value = readableError(err, "聊天记录材料上传失败");
+  } finally {
+    uploadingRecording.value = false;
+  }
+}
+
+/** 确认草稿 → 落沟通记录（后端幂等：重复确认不会落两条） */
+async function confirmRecording(item: RecordingTable): Promise<void> {
+  const id = caseId.value;
+  if (id === null || item.id === undefined) {
+    errorMsg.value = "缺少案件 ID";
+    return;
+  }
+  confirmingRecordingId.value = item.id;
+  errorMsg.value = "";
+  try {
+    await RecordingAPI.confirmRecording(item.id, { case_id: id });
+    ElMessage.success("已落沟通记录");
+    await Promise.all([loadRecordings(), loadDetail()]);
+  } catch (err) {
+    errorMsg.value = readableError(err, "确认沟通记录失败");
+  } finally {
+    confirmingRecordingId.value = null;
   }
 }
 

@@ -25,6 +25,8 @@
 #   ⑯ 沟通闭环：建轮次 → 录沟通记录 → 轮次状态流转
 #   ⑰ 顾问授权：顾问建档**不是 403** + 工作台待办带案件 id 列表
 #      （需要 HRP_CONSULTANT_USERNAME / HRP_CONSULTANT_PASSWORD；未提供则跳过本步）
+#   ⑱ 聊天记录材料（文字）：上传 → AI 抽草稿 → **确认前不落沟通记录** → 确认才落
+#      （+ 重复确认幂等）—— 语音路径由 pytest（假 ASR 适配器）覆盖，录音需真实 ASR 端点
 #
 # 前置条件：
 #   1. **本机后端已起**（默认 http://localhost:8002，用 HRP_BACKEND_ROOT_URL 覆盖）：
@@ -911,11 +913,92 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# 第 ⑱ 步：聊天记录材料（文字）→ 抽取草稿 → 顾问确认 → 落沟通记录
+#
+# **为什么用文字材料而不是录音**：录音要走 ASR（需要真实云端端点与密钥），
+# 本地验收没有 → 走文字材料（kind=0）这条**不需要 ASR** 的路径，
+# 验收的是「上传 → AI 抽草稿 → 顾问确认才落沟通记录」这条主链。
+# 语音路径由 backend/tests/test_coach_recording.py（假 ASR 适配器）覆盖。
+# ---------------------------------------------------------------------------
+step_head "聊天记录材料（文字）"
+
+# 上传**前**的沟通记录条数（后面用来断言「上传不写事实数据 / 确认才写」）
+http GET "${API_BASE}/coach/case/communications/${CASE_ID}" -H "$AUTH_HEADER"
+COMM_COUNT_BEFORE="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+
+http POST "${API_BASE}/coach/recording/upload" \
+  -H "$AUTH_HEADER" \
+  -F "case_id=${CASE_ID}" \
+  -F "text=金路径文字聊天记录：候选人关心团队规模与项目深度。"
+RECORDING_ID="$(json_get "$HTTP_BODY" "data.id")"
+RECORDING_STATUS="$(json_get "$HTTP_BODY" "data.status")"
+RECORDING_GOAL="$(json_get "$HTTP_BODY" "data.draft.goal")"
+if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "201" ]; then
+  step_fail "POST /coach/recording/upload → HTTP ${HTTP_STATUS}（期望 200/201）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+elif [ "$RECORDING_STATUS" != "2" ]; then
+  step_fail "材料状态=${RECORDING_STATUS}（期望 2 已抽取）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+elif [ -z "$RECORDING_GOAL" ]; then
+  step_fail "抽取草稿为空（data.draft.goal 缺失）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  step_ok "POST /coach/recording/upload → 材料 id=${RECORDING_ID}　草稿目标=${RECORDING_GOAL}"
+fi
+
+if [ -n "$RECORDING_ID" ]; then
+  # **上传后不该多出沟通记录** —— AI 只给草稿，事实由顾问确认后才落
+  http GET "${API_BASE}/coach/case/communications/${CASE_ID}" -H "$AUTH_HEADER"
+  COMM_COUNT_AFTER_UPLOAD="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+  if [ "${COMM_COUNT_AFTER_UPLOAD:-0}" -eq "${COMM_COUNT_BEFORE:-0}" ]; then
+    step_ok "上传只给草稿，沟通记录条数没变（${COMM_COUNT_AFTER_UPLOAD} 条）"
+  else
+    step_fail "上传后沟通记录从 ${COMM_COUNT_BEFORE} 变成 ${COMM_COUNT_AFTER_UPLOAD}（AI 不该直接写事实数据）"
+  fi
+
+  http POST "${API_BASE}/coach/recording/${RECORDING_ID}/confirm" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d "{\"case_id\":${CASE_ID}}"
+  CONFIRMED_COMM_ID="$(json_get "$HTTP_BODY" "data.id")"
+  CONFIRMED_KIND="$(json_get "$HTTP_BODY" "data.kind")"
+  if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "201" ]; then
+    step_fail "POST /coach/recording/{id}/confirm → HTTP ${HTTP_STATUS}（期望 200/201）"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  elif [ "$CONFIRMED_KIND" != "1" ]; then
+    step_fail "落下的沟通记录 kind=${CONFIRMED_KIND}（期望 1 AI 产出）"
+  else
+    step_ok "POST /coach/recording/{id}/confirm → 沟通记录 id=${CONFIRMED_COMM_ID}（kind=1）"
+  fi
+
+  http GET "${API_BASE}/coach/case/communications/${CASE_ID}" -H "$AUTH_HEADER"
+  COMM_COUNT_AFTER_CONFIRM="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+  if [ "${COMM_COUNT_AFTER_CONFIRM:-0}" -eq $(( ${COMM_COUNT_BEFORE:-0} + 1 )) ]; then
+    step_ok "确认后沟通记录 +1（${COMM_COUNT_BEFORE} → ${COMM_COUNT_AFTER_CONFIRM}）"
+  else
+    step_fail "确认后沟通记录应为 ${COMM_COUNT_BEFORE}+1 条，实际 ${COMM_COUNT_AFTER_CONFIRM} 条"
+  fi
+
+  # 幂等：再确认一次应落同一条（顾问手滑点两次不该产生两条）
+  http POST "${API_BASE}/coach/recording/${RECORDING_ID}/confirm" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d "{\"case_id\":${CASE_ID}}"
+  RECONFIRMED_COMM_ID="$(json_get "$HTTP_BODY" "data.id")"
+  http GET "${API_BASE}/coach/case/communications/${CASE_ID}" -H "$AUTH_HEADER"
+  COMM_COUNT_AFTER_RECONFIRM="$(json_len "$(json_get "$HTTP_BODY" "data")")"
+  if [ "$RECONFIRMED_COMM_ID" = "$CONFIRMED_COMM_ID" ] && [ -n "$CONFIRMED_COMM_ID" ] \
+     && [ "${COMM_COUNT_AFTER_RECONFIRM:-0}" -eq "${COMM_COUNT_AFTER_CONFIRM:-0}" ]; then
+    step_ok "重复确认落同一条沟通记录（幂等，条数没变）"
+  else
+    step_fail "重复确认落了两条（第一次=${CONFIRMED_COMM_ID}　第二次=${RECONFIRMED_COMM_ID}）"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # 汇总
 # ---------------------------------------------------------------------------
 printf '\n'
 if [ "$FAIL" -eq 0 ]; then
-  printf '%s骨架金路径验收通过：17 步全 ✓%s\n' "$GREEN" "$NC"
+  printf '%s骨架金路径验收通过：18 步全 ✓%s\n' "$GREEN" "$NC"
   printf '  案件 id=%s　简历 id=%s（第二份 %s）　报告 id=%s　维度=%s\n' \
     "$CASE_ID" "${RESUME_ID_1:-}" "${RESUME_ID:-}" "$REPORT_ID" "$FIRST_DIMENSION"
   exit 0

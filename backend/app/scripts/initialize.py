@@ -177,6 +177,10 @@ class InitializeData:
         {"name": "诊断审核", "permission": "module_coach:diagnosis:patch", "order": 16},
         {"name": "反馈记录", "permission": "module_coach:feedback:create", "order": 17},
         {"name": "反馈候选查询", "permission": "module_coach:feedback:query", "order": 18},
+        # 语音链路（Stage 2）：上传/确认聊天记录材料 + 查材料清单
+        # （顾问必须能上传通话录音 —— 不然「顾问的工作台」名不副实）
+        {"name": "聊天记录材料查询", "permission": "module_coach:recording:query", "order": 19},
+        {"name": "聊天记录材料上传", "permission": "module_coach:recording:create", "order": 20},
     ]
     # 自动获得 coach 权限的管理员角色
     _COACH_ADMIN_ROLE_CODES: tuple[str, ...] = ("SUPER_ADMIN", "ADMIN")

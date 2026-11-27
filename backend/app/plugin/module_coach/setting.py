@@ -115,9 +115,32 @@ class CoachSettings(BaseSettings):
 
     # ================= 临时目录（先落临时文件 → 适配器上传 → 删临时文件） =================
     RESUME_TEMP_DIR: Path = Path("static/upload/tmp")
+    RECORDING_TEMP_DIR: Path = Path("static/upload/tmp")
 
     # ================= 限制 =================
     RESUME_MAX_SIZE: int = 20 * 1024 * 1024  # 单个简历文件上限（20MB）
+    RECORDING_MAX_SIZE: int = 50 * 1024 * 1024  # 单个聊天录音上限（50MB —— 通话录音比文档长）
+
+    # ================= 聊天录音存储（G6：与简历同一套适配器，只是远端前缀不同） =================
+    RECORDING_STORAGE_PATH_PREFIX: str = "recordings"  # 远端路径前缀（相对存储真根）
+
+    # ================= ASR 语音转写（配置全外置，G3） =================
+    # 后端选谁：cloud（OpenAI 兼容云端转写接口，默认）/ funasr（本地，可切）。
+    # **代码不写死端点与模型名** —— 换服务商只改配置。
+    ASR_PROVIDER: str = "cloud"
+    # OpenAI 兼容转写端点前缀；留空则退回底座 settings.OPENAI_BASE_URL（同 LLM 的选择顺序）。
+    ASR_BASE_URL: str = ""
+    # 转写模型名；留空则退回底座 settings.OPENAI_MODEL。
+    ASR_MODEL: str = ""
+    # 转写接口密钥；留空则退回底座 settings.OPENAI_API_KEY（不重复声明同一份配置）。
+    ASR_API_KEY: str = ""
+    # 转写超时（秒）—— 录音比文本大，给得比 LLM 宽。
+    ASR_TIMEOUT: float = 300.0
+    # 识别语种提示（zh / en / 空 = 自动）。
+    ASR_LANGUAGE: str = "zh"
+    # 本地 FunASR 后端的模型名与设备（仅 ASR_PROVIDER=funasr 时生效）。
+    ASR_FUNASR_MODEL: str = "paraformer-zh"
+    ASR_FUNASR_DEVICE: str = "cpu"
 
     # ================= 方法论资产目录 =================
     # 绝对路径 → 原样使用（容器内 /app/rubric）；相对路径 → 按**仓库根**解析；
@@ -162,7 +185,7 @@ class CoachSettings(BaseSettings):
     def _resolve_paths(self) -> "CoachSettings":
         """把相对路径解析为绝对路径。
 
-        简历相关的相对路径按 ``BASE_DIR`` 解析（容器内 BASE_DIR=/app）；
+        简历与录音相关的相对路径按 ``BASE_DIR`` 解析（容器内 BASE_DIR=/app）；
         ``RUBRIC_DIR`` 与 ``SKILLS_DIR`` 按**仓库根**解析（方法论资产与技能包产物都比 BASE_DIR 高一层）；
         ``LLM_TOKENIZER_CACHE_DIR`` 是**包内**相对路径（编码表随包走），按本文件所在目录解析。
 
@@ -172,7 +195,7 @@ class CoachSettings(BaseSettings):
         返回:
         - CoachSettings: 自身（pydantic after-validator 约定）。
         """
-        for field_name in ("RESUME_STORAGE_ROOT", "RESUME_TEMP_DIR"):
+        for field_name in ("RESUME_STORAGE_ROOT", "RESUME_TEMP_DIR", "RECORDING_TEMP_DIR"):
             value: Path = getattr(self, field_name)
             if not value.is_absolute():
                 setattr(self, field_name, (BASE_DIR / value).resolve())
