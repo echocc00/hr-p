@@ -2,7 +2,7 @@ import asyncio
 import json
 from typing import Any
 
-from sqlalchemy import func, inspect, select
+from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.enums import EnvironmentEnum
@@ -190,9 +190,15 @@ class InitializeData:
 
     # 管理员专属的权限串 —— 顾问**不给**（与 G9「AI 不能自动改 rubric」一致）：
     # 删除案件、方法论发布、方法论版本对比、反馈候选查询（全局方法论资产的读）。
+    #
+    # **方法论（rubric）的读也归管理员**（2026-11-27 修）：方法论是**平台级资产**，
+    # 顾问是「用方法论的人」不是「管方法论的人」—— 一线顾问读得到完整 rubric 原文，
+    # 既没必要（诊断是服务端按 rubric 跑的，不需要人读）也会把平台资产摊开给每个人。
     _COACH_ADMIN_ONLY_PERMISSIONS: frozenset[str] = frozenset(
         {
             "module_coach:case:delete",
+            "module_coach:rubric:query",
+            "module_coach:rubric:detail",
             "module_coach:rubric:publish",
             "module_coach:rubric:diff",
             "module_coach:feedback:query",
@@ -515,6 +521,31 @@ class InitializeData:
         if consultant_granted:
             await db.flush()
             logger.info(f"✅️ 已向 {len(consultant_roles)} 个顾问角色授予 coach 工作权限 {consultant_granted} 条")
+
+        # ⑤-1 **收回**管理员专属权限（幂等）
+        #     上面那步是「只补不删」—— 老库里若已授过管理员专属权限串（早期 seed 的口径），
+        #     光补不删会让顾问一直攥着不该有的权限（实测：方法论读权限授给了顾问，
+        #     顾问因此能打开平台方法论资产）。这里显式收回，让口径**收敛**到当前定义。
+        admin_only_menu_ids = set(
+            (
+                await db.execute(
+                    select(MenuModel.id).where(MenuModel.permission.in_(self._COACH_ADMIN_ONLY_PERMISSIONS))
+                )
+            ).scalars().all()
+        )
+        if admin_only_menu_ids:
+            revoked = 0
+            for role in consultant_roles:
+                result = await db.execute(
+                    delete(RoleMenusModel).where(
+                        RoleMenusModel.role_id == role.id,
+                        RoleMenusModel.menu_id.in_(admin_only_menu_ids),
+                    )
+                )
+                revoked += result.rowcount or 0
+            if revoked:
+                await db.flush()
+                logger.info(f"✅️ 已从顾问角色收回 {revoked} 条管理员专属权限（方法论读 / 删案件 / 候选查询）")
 
     @staticmethod
     async def __create_dict_data_objs(db: AsyncSession, data: list[dict]) -> list[DictDataModel]:

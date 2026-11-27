@@ -35,12 +35,35 @@ WHERE r.code = 'USER'
         m.permission IS NULL
      OR m.permission NOT IN (
             'module_coach:case:delete',
+            'module_coach:rubric:query',
+            'module_coach:rubric:detail',
             'module_coach:rubric:publish',
             'module_coach:rubric:diff',
             'module_coach:feedback:query'
         )
   )
 ON CONFLICT (role_id, menu_id) DO NOTHING;
+
+-- **收回**管理员专属权限（幂等）：
+-- 早期 seed 的口径只「补不删」，老库里顾问可能还攥着方法论读权限等管理员专属串
+-- （方法论是平台级资产，一线顾问读它没必要也不该）。
+COMMIT;
+
+BEGIN;
+
+DELETE FROM sys_role_menus rm
+USING sys_role r, sys_menu m
+WHERE rm.role_id = r.id
+  AND rm.menu_id = m.id
+  AND r.code = 'USER'
+  AND m.permission IN (
+        'module_coach:case:delete',
+        'module_coach:rubric:query',
+        'module_coach:rubric:detail',
+        'module_coach:rubric:publish',
+        'module_coach:rubric:diff',
+        'module_coach:feedback:query'
+  );
 
 COMMIT;
 
