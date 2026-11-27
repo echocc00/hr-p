@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 
 import pytest
 
@@ -43,6 +44,34 @@ def test_case_crud_api(test_client, auth_headers) -> None:
         assert staged.status_code == 200 and staged.json()["data"]["stage"] == 1
     finally:
         assert test_client.request("DELETE", f"{base}/delete", json=[oid], headers=auth_headers).status_code == 200
+
+
+def test_case_list_can_filter_by_ids(test_client, auth_headers) -> None:
+    """案件列表支持按**id 集合**过滤（待办卡下钻用）。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    """
+    base = _base(test_client)
+    tag = uuid.uuid4().hex[:8]
+    ids: list[int] = []
+    for index in range(2):
+        created = test_client.post(f"{base}/create", json={"name": f"下钻客户-{tag}-{index}"}, headers=auth_headers)
+        assert created.status_code in (200, 201), created.text
+        ids.append(int(created.json()["data"]["id"]))
+    try:
+        hit = test_client.get(f"{base}/list", params=[("ids", str(ids[0])), ("ids", str(ids[1]))], headers=auth_headers)
+        assert hit.status_code == 200, hit.text
+        hit_ids = {item["id"] for item in hit.json()["data"]["items"]}
+        assert ids[0] in hit_ids and ids[1] in hit_ids, "按 id 集合查应命中这两个案件"
+
+        single = test_client.get(f"{base}/list", params=[("ids", str(ids[0]))], headers=auth_headers)
+        assert single.status_code == 200, single.text
+        single_ids = {item["id"] for item in single.json()["data"]["items"]}
+        assert single_ids == {ids[0]}, f"按单个 id 查只应命中一个案件，实际 {single_ids}"
+    finally:
+        test_client.request("DELETE", f"{base}/delete", json=ids, headers=auth_headers)
 
 
 def test_case_detail_not_found(test_client, auth_headers) -> None:

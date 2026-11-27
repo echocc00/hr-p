@@ -40,6 +40,13 @@ export interface WorkbenchTodo {
   prep?: number;
   /** 待跟进：有「沟通中」沟通轮次的案件 */
   followup?: number;
+  /**
+   * 每类待办对应的**案件 id 列表**（点待办卡下钻用）
+   *
+   * id 由**后端**给出 —— 「哪些案件算待诊断」是后端口径，
+   * 前端自己推断就会与后端分叉。
+   */
+  case_ids?: Record<string, number[]>;
 }
 
 /** 工作台里的案件摘要 */

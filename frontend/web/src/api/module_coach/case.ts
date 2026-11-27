@@ -164,6 +164,8 @@ export interface CasePageQuery extends PageQuery, UserByQueryParams {
   job_company?: string;
   stage?: number;
   owner_id?: number;
+  /** 案件ID集合（待办卡下钻用；数组会被序列化成 ids=1&ids=2） */
+  ids?: number[];
 }
 
 /** 案件行数据 */

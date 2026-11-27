@@ -115,6 +115,23 @@
       {{ errorMsg }}
     </p>
 
+    <!-- 待办下钻筛选（来自工作台待办卡）：只显示这批档案 -->
+    <p
+      v-if="drilldownIds.length"
+      class="text-xs text-g-700 flex items-center gap-2"
+      data-testid="case-drilldown-hint"
+    >
+      <span>仅显示待办筛选出的 {{ drilldownIds.length }} 个档案</span>
+      <button
+        type="button"
+        class="px-2 py-1 rounded border border-(--default-border)"
+        data-testid="case-drilldown-clear"
+        @click="clearDrilldown"
+      >
+        清除筛选
+      </button>
+    </p>
+
     <!-- 案件列表 -->
     <section class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)">
       <table class="w-full text-xs" data-testid="case-table">
@@ -281,6 +298,22 @@ const STAGE_TEXT: string[] = ["待筛", "待沟通", "辅导中", "已面试", "
 const RESUME_STATUS_TEXT: string[] = ["待解析", "已解析", "解析失败"];
 
 const router = useRouter();
+const route = useRoute();
+
+/**
+ * 待办下钻带来的案件 id 集合（工作台待办卡 → 本页）
+ *
+ * id 由**后端**给出（哪些档案算待办是后端口径），前端只负责传下去。
+ */
+const drilldownIds = computed<number[]>(() => {
+  const raw = route.query.ids;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (!value) return [];
+  return String(value)
+    .split(",")
+    .map((item) => Number(item.trim()))
+    .filter((item) => Number.isFinite(item) && item > 0);
+});
 
 const cases = ref<CaseTable[]>([]);
 const total = ref(0);
@@ -344,6 +377,7 @@ async function loadCases(): Promise<void> {
       page_size: pageSize,
       name: searchForm.name || undefined,
       job_title: searchForm.job_title || undefined,
+      ids: drilldownIds.value.length ? drilldownIds.value : undefined,
     });
     const page = res.data.data;
     cases.value = page.items ?? [];
@@ -363,6 +397,13 @@ function searchCases(): void {
 function resetSearch(): void {
   searchForm.name = "";
   searchForm.job_title = "";
+  pageNo.value = 1;
+  void loadCases();
+}
+
+/** 清除待办下钻筛选（回到全量列表） */
+function clearDrilldown(): void {
+  void router.replace({ path: "/coach/case" });
   pageNo.value = 1;
   void loadCases();
 }

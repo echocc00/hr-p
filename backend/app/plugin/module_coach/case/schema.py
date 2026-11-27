@@ -118,3 +118,8 @@ class CaseQueryParam(BaseQueryParam, UserByQueryParam):
     phone: str | None = Field(None, description="手机号", json_schema_extra={"q": "eq"})
     source: str | None = Field(None, description="来源渠道", json_schema_extra={"q": "eq"})
     intention: int | None = Field(None, ge=0, le=5, description="意向强度", json_schema_extra={"q": "eq"})
+    ids: list[int] | None = Field(
+        None,
+        description="案件ID集合（待办卡下钻用；重复传 ids=1&ids=2）",
+        json_schema_extra={"q": "in"},
+    )

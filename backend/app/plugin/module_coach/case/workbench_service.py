@@ -78,6 +78,15 @@ class WorkbenchTodo(BaseModel):
     review: int = 0
     prep: int = 0
     followup: int = 0
+    """
+    每类待办对应的**案件 id 列表**（供前端点待办卡直达这些档案）。
+
+    **为什么要带 id**：计数只说「有 3 件待诊断」，顾问得点进去才知道是哪 3 件。
+    id 列表由**后端**给出 —— 「哪些案件算待诊断」是后端口径，
+    前端自己推断就会与后端分叉（两处各算一套，迟早给两个答案）。
+    """
+
+    case_ids: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class WorkbenchCaseBrief(BaseModel):
@@ -307,26 +316,37 @@ class WorkbenchService:
         )
 
     async def _todo(self, cases: list[WorkbenchCaseBrief]) -> WorkbenchTodo:
-        """算四类待办（全部按**案件**计数）。
+        """算四类待办（全部按**案件**计数），并给出各自的**案件 id 列表**。
 
         参数:
         - cases (list[WorkbenchCaseBrief]): 可见案件摘要。
 
         返回:
-        - WorkbenchTodo: 四类待办计数。
+        - WorkbenchTodo: 四类待办计数 + id 列表。
         """
         # 待诊断：还没诊断过、且流程仍在进行中（已流失的案件不该再出现在待办里）
         reported = await self._case_ids_with(CoachDiagnosisReportModel)
-        diagnose = sum(1 for case in cases if case.stage != CASE_STAGE_LOST and case.id not in reported)
+        diagnose_ids = [case.id for case in cases if case.stage != CASE_STAGE_LOST and case.id not in reported]
 
         # 待审核：有「未审」的诊断漏洞 → 猎头得逐条裁决 AI 的判断
-        review = len(await self._case_ids_with(CoachDiagnosisFindingModel, adopt_state=FINDING_ADOPT_UNREVIEWED))
+        review_ids = sorted(await self._case_ids_with(CoachDiagnosisFindingModel, adopt_state=FINDING_ADOPT_UNREVIEWED))
 
         # 待准备 / 待跟进：沟通轮次的两个进行中状态
-        prep = len(await self._case_ids_with(CoachCaseRoundModel, status=ROUND_STATUS_PREPARING))
-        followup = len(await self._case_ids_with(CoachCaseRoundModel, status=ROUND_STATUS_IN_PROGRESS))
+        prep_ids = sorted(await self._case_ids_with(CoachCaseRoundModel, status=ROUND_STATUS_PREPARING))
+        followup_ids = sorted(await self._case_ids_with(CoachCaseRoundModel, status=ROUND_STATUS_IN_PROGRESS))
 
-        return WorkbenchTodo(diagnose=diagnose, review=review, prep=prep, followup=followup)
+        return WorkbenchTodo(
+            diagnose=len(diagnose_ids),
+            review=len(review_ids),
+            prep=len(prep_ids),
+            followup=len(followup_ids),
+            case_ids={
+                "diagnose": diagnose_ids,
+                "review": review_ids,
+                "prep": prep_ids,
+                "followup": followup_ids,
+            },
+        )
 
     async def _recent_events(
         self,

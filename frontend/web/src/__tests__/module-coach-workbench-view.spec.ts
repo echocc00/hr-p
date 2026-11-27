@@ -84,6 +84,13 @@ describe("员工工作台页面", () => {
     vi.doMock("@/api/module_coach/workbench", () => ({
       default: { summary: mocks.summary, caseDetail: mocks.caseDetail },
     }));
+    // 工作台页现在会 import 案件 API（建档用）→ 真实模块会把底座 `@utils` 桶文件
+    // 拉进来，触发 `config/index → fastEnter → @utils → … → config/index` 的
+    // **既有循环导入**（jsdom 下 WEB_LINKS 此刻还没导出 → 读 .DOCS 报 undefined）。
+    // 与本文件既有做法一致：API 模块一律给桩。
+    vi.doMock("@/api/module_coach/case", () => ({
+      default: { createCase: vi.fn() },
+    }));
     // ECharts 在 jsdom 里没有画布尺寸 → 用桩替掉，只校验「喂给图表的数据」
     vi.doMock("@/components/charts/fa-echarts/index.vue", () => ({
       default: {

@@ -410,6 +410,41 @@ def test_workbench_summary_counts_todos(test_client) -> None:
         _cleanup_consultants(consultant)
 
 
+def test_workbench_todo_exposes_case_ids_for_drilldown(test_client) -> None:
+    """四类待办同时给出**案件 id 列表**（供前端点待办卡直达对应档案）。
+
+    **为什么要 id 列表**：计数只说「有 3 件待诊断」，顾问得点进去才知道是哪 3 件。
+    id 列表由后端给出 —— 前端不该自己猜「哪几个案件算待诊断」（那是后端口径）。
+
+    参数:
+    - test_client: 应用 TestClient。
+    """
+    tag = uuid.uuid4().hex[:8]
+    consultant = _make_consultant(f"i{tag}")
+    case_no_report = _make_case(consultant["user_id"], f"工作台-下钻-待诊断-{tag}", STAGE_PENDING_SCREEN)
+    case_full = _make_case(consultant["user_id"], f"工作台-下钻-全齐-{tag}", STAGE_PENDING_CONTACT)
+    try:
+        _make_downstream(case_no_report, report=False, finding=False, rounds=())
+        _make_downstream(case_full, report=True, finding=True, rounds=(0, 1))
+
+        headers = _login(test_client, consultant["username"], CONSULTANT_PASSWORD)
+        resp = test_client.get("/coach/workbench/summary", headers=headers)
+        assert resp.status_code == 200, resp.text
+        todo = resp.json()["data"]["todo"]
+
+        case_ids = todo.get("case_ids")
+        assert isinstance(case_ids, dict), f"待办应带 case_ids，实际 {type(case_ids)}"
+        assert list(case_ids.get("diagnose", [])) == [case_no_report], f"待诊断 id 集合不对：{case_ids.get('diagnose')}"
+        assert list(case_ids.get("review", [])) == [case_full], f"待审核 id 集合不对：{case_ids.get('review')}"
+        assert list(case_ids.get("prep", [])) == [case_full], f"待准备 id 集合不对：{case_ids.get('prep')}"
+        assert list(case_ids.get("followup", [])) == [case_full], f"待跟进 id 集合不对：{case_ids.get('followup')}"
+        # id 列表长度必须与计数一致（否则前端按 id 下钻会漏）
+        assert len(case_ids.get("diagnose", [])) == int(todo["diagnose"])
+    finally:
+        _cleanup_cases(case_no_report, case_full)
+        _cleanup_consultants(consultant)
+
+
 def test_workbench_case_detail_respects_case_visibility(test_client) -> None:
     """案件详情走案件维度闸门：读别人的案件 4xx，读自己的 200。
 

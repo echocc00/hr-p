@@ -86,11 +86,15 @@ class CaseService:
         - PageResultSchema[CaseOutSchema]: 分页结果。
         """
         offset = (page_no - 1) * page_size
+        search_dict: dict[str, Any] = search_to_dict(search, {}) or {}
+        # `ids` 是**查询参数名**，不是列名 → 映射到主键列 `id`（CRUD 按列名拼条件）
+        if "ids" in search_dict:
+            search_dict["id"] = search_dict.pop("ids")
         return await (await self.scoped_crud()).page(
             offset=offset,
             limit=page_size,
             order_by=order_by or [{"id": "desc"}],
-            search=search_to_dict(search, {}),
+            search=search_dict,
             out_schema=CaseOutSchema,
         )
 
