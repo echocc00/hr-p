@@ -110,11 +110,14 @@
 
     <!-- 审核反馈记录：猎头自己写下的原话在这里 -->
     <section
-      v-if="feedbacks.length"
+      v-if="feedbacks.length || feedbackNotice"
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
       data-testid="feedback-panel"
     >
       <h2 class="text-sm font-medium">本案件的审核反馈记录</h2>
+      <p v-if="feedbackNotice" class="mt-2 text-xs text-g-600" data-testid="feedback-notice">
+        {{ feedbackNotice }}
+      </p>
       <ul class="mt-2 flex flex-col gap-2">
         <li v-for="item in feedbacks" :key="item.id" class="text-xs">
           <span>{{ decisionText(item.decision) }}</span>
@@ -177,6 +180,8 @@ const report = ref<{
 } | null>(null);
 const findings = ref<WorkbenchFinding[]>([]);
 const feedbacks = ref<WorkbenchFeedback[]>([]);
+/** 反馈区块的中性提示（无权限等）—— 不占用页面级红色横幅 */
+const feedbackNotice = ref("");
 const loading = ref(false);
 const submittingId = ref<number | null>(null);
 const errorMsg = ref("");
@@ -210,6 +215,18 @@ function decisionText(decision: number): string {
 function readableError(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : String(err ?? "");
   return raw || fallback;
+}
+
+/**
+ * 判断是不是「无权限」（403）。
+ *
+ * `utils/http` 的响应拦截器在 403 分支里抛 `new HttpError(msg, ApiStatus.forbidden)`
+ * → `code === 403`；这里同时兜住裸 axios 错误的 `response.status`。
+ */
+function isForbiddenError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; response?: { status?: unknown } };
+  return e.code === 403 || e.response?.status === 403;
 }
 
 function normalizeFinding(raw: FindingTable): WorkbenchFinding {
@@ -269,7 +286,19 @@ async function loadFeedbacks(): Promise<void> {
   try {
     const res = await CandidateAPI.listFeedback({ case_id: caseId });
     feedbacks.value = (res.data.data ?? []).map(normalizeFeedback);
+    feedbackNotice.value = "";
   } catch (err) {
+    // **403 不弹页面级红色横幅**（A18）：反馈列表是诊断页的**附属区块**，
+    // 读不到它不该让整页看起来「坏了」——主作业面（报告 + 逐条审核）照常可用。
+    // 与「档案页不被录音列表拖垮」同一口径：可选能力失败不连坐主作业面。
+    // 但要**如实**说明这一块读不到（不能装作「没有反馈」——那会让顾问
+    // 以为自己写过的原话丢了）。
+    if (isForbiddenError(err)) {
+      feedbacks.value = [];
+      feedbackNotice.value = "当前账号没有查看本案件审核反馈记录的权限";
+      return;
+    }
+    feedbackNotice.value = "";
     errorMsg.value = readableError(err, "反馈记录加载失败");
   }
 }

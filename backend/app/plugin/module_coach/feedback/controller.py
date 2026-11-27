@@ -7,8 +7,13 @@
 
 权限串（与 ``module_coach:case:detail`` 同一格式）：
 - ``module_coach:feedback:create`` —— 记录反馈（归因到方法论维度）
-- ``module_coach:feedback:query``  —— 查询方法论修订候选（**只提候选，等人审**）
-  **与查询案件维度的反馈列表**（同一权限串：它本来就是「查询反馈类信息」的门控）
+- ``module_coach:feedback:case:query`` —— 查询**案件维度**的反馈列表（**顾问可用**）
+- ``module_coach:feedback:query``  —— 查询方法论修订候选（**只提候选，等人审**，管理员专属）
+
+⚠️ 这两个「读反馈」是**两件事**，权限串必须分开（A18）：
+「案件维度的反馈列表」是**顾问自己案件**的下游数据（他要能看回自己写下的审核原话），
+服务层按案件 scope 收敛；而「方法论候选」是**平台级方法论资产**（管理员专属），
+两者曾共用 ``feedback:query`` → 收回 rubric 读时把顾问「看自己原话」的能力一起收走了。
 """
 
 from typing import Annotated
@@ -64,7 +69,7 @@ async def get_rubric_candidates_controller(
     response_model=ResponseSchema[list[FeedbackOutSchema]],
 )
 async def list_feedback_controller(
-    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:feedback:query"]))],
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:feedback:case:query"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
     case_id: Annotated[int | None, Query(description="案件ID（可空：不填则返回全部可见案件）", ge=1)] = None,
 ) -> JSONResponse:

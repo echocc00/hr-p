@@ -68,12 +68,15 @@ pytestmark = pytest.mark.skipif(
 )
 
 # 诊断与反馈的权限串：必须与 initialize.py / controller 的声明逐字一致（裁决 J）
+# A18：「案件维度反馈列表」与「方法论候选清单」是**两个不同的串** ——
+# 前者顾问可用（自己案件的反馈，含自己写下的原话），后者管理员专属（平台级方法论资产）。
 COACH_PERMISSIONS: tuple[str, ...] = (
     "module_coach:diagnosis:run",
     "module_coach:diagnosis:detail",
     "module_coach:diagnosis:patch",
     "module_coach:feedback:create",
     "module_coach:feedback:query",
+    "module_coach:feedback:case:query",
 )
 
 # 顾问账号额外需要的权限串：建自己的案件 + 上传简历（可见性由 data_scope 决定，与功能权限无关）
@@ -1023,6 +1026,48 @@ def test_consultant_can_review_own_case(test_client, auth_headers, monkeypatch) 
     assert reviewed.status_code == 200, reviewed.text
     assert reviewed.json()["data"]["adopt_state"] == 2
     assert reviewed.json()["data"]["adopt_note"] == "这条岗位不看重成果量化"
+
+
+# ============================================================
+# A18：案件维度反馈列表的权限串，要跟「方法论候选」清单分开
+# ============================================================
+
+# 顾问角色的权限集：**除管理员专属的 feedback:query 外**的 coach 权限串
+# （案件维度反馈列表 feedback:case:query 已在 COACH_PERMISSIONS 里，顾问要能用）
+# ＋ 建自己的案件 / 传简历那几串（用例要真的建出案件来读它的反馈列表）
+CONSULTANT_ROLE_PERMISSIONS: tuple[str, ...] = (
+    tuple(permission for permission in COACH_PERMISSIONS if permission != "module_coach:feedback:query")
+    + CONSULTANT_EXTRA_PERMISSIONS
+)
+
+
+def test_consultant_can_read_own_case_feedback_list(test_client, auth_headers, monkeypatch) -> None:
+    """顾问要能读**自己案件**的审核反馈（含自己写下的原话）。
+
+    背景（A18）：这个接口原先挂着管理员专属的 `module_coach:feedback:query`
+    —— 那个串**同时**管着「方法论候选」清单 → 提交 3245f31 收回 rubric 读时
+    一并收走 → 顾问在诊断工作台看到红色「无权限操作」，自己写的审核原话也读不出来。
+    """
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    username, password = asyncio_run(_make_consultant("fblist", CONSULTANT_ROLE_PERMISSIONS))
+    headers = _login(test_client, username, password)
+    case_id, _ = _consultant_own_case(test_client, headers, "读自己反馈的顾问")
+
+    resp = test_client.get("/coach/feedback/list", params={"case_id": case_id}, headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"] == [], "自己案件的反馈列表应可读（空列表也是 200）"
+
+
+def test_consultant_still_cannot_read_rubric_candidates(test_client, auth_headers, monkeypatch) -> None:
+    """拆权限串**不能**顺手把「方法论候选」清单也放给顾问 —— 那是平台级资产（裁决 K-3）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    username, password = asyncio_run(_make_consultant("fbcand", CONSULTANT_ROLE_PERMISSIONS))
+    headers = _login(test_client, username, password)
+
+    resp = test_client.get("/coach/feedback/candidates", params={"scene": "resume"}, headers=headers)
+    assert resp.status_code == 403, resp.text
 
 
 # ============================================================

@@ -965,6 +965,28 @@ else
         step_fail "顾问工作台的待办没带 case_ids（点待办卡无法下钻）"
       fi
     fi
+
+    # A18 守护：「案件维度的反馈列表」顾问要能读（自己案件的，含自己写下的原话）——
+    # 这个接口曾挂管理员专属的 feedback:query → 顾问在诊断页看到红色「无权限操作」。
+    if [ -n "$CONSULTANT_CASE_ID" ]; then
+      http GET "${API_BASE}/coach/feedback/list?case_id=${CONSULTANT_CASE_ID}" -H "$CONSULTANT_AUTH"
+      if [ "$HTTP_STATUS" = "200" ]; then
+        step_ok "顾问能读自己案件的反馈列表 → 200（曾经 403，A18）"
+      else
+        step_fail "GET /coach/feedback/list（顾问） → HTTP ${HTTP_STATUS}（期望 200；403 = 权限串没拆开）"
+        step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+      fi
+    fi
+
+    # A18 守护（另一半）：「方法论候选」是**平台级资产** → 顾问必须**仍然**读不到
+    # （拆权限串时不能顺手把它一起放给顾问）
+    http GET "${API_BASE}/coach/feedback/candidates?scene=resume" -H "$CONSULTANT_AUTH"
+    if [ "$HTTP_STATUS" = "403" ]; then
+      step_ok "顾问读不到方法论候选清单 → 403（平台级资产，管理员专属）"
+    else
+      step_fail "GET /coach/feedback/candidates（顾问） → HTTP ${HTTP_STATUS}（期望 403；200 = 顾问越权读了平台资产）"
+      step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+    fi
   fi
 fi
 

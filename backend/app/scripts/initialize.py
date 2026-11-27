@@ -181,6 +181,11 @@ class InitializeData:
         # （顾问必须能上传通话录音 —— 不然「顾问的工作台」名不副实）
         {"name": "聊天记录材料查询", "permission": "module_coach:recording:query", "order": 19},
         {"name": "聊天记录材料上传", "permission": "module_coach:recording:create", "order": 20},
+        # 案件维度的反馈列表：**顾问自己的案件**，含他写下的原话（裁决 P）
+        # —— 必须与上面的「反馈候选查询」分开：
+        #    后者是**平台级方法论资产**（管理员专属，顾问不给），
+        #    两者共用一个串时，收回 rubric 读会把顾问「看自己原话」的能力一起收走（A18）
+        {"name": "案件维度反馈查询", "permission": "module_coach:feedback:case:query", "order": 21},
     ]
     # 自动获得 coach 权限的管理员角色
     _COACH_ADMIN_ROLE_CODES: tuple[str, ...] = ("SUPER_ADMIN", "ADMIN")

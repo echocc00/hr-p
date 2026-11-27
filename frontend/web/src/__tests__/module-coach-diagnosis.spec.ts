@@ -181,6 +181,46 @@ describe("coach 诊断页的维度中文名（A16）", () => {
   });
 });
 
+describe("coach 诊断页的反馈列表容错（A18）", () => {
+  /**
+   * 构造「无权限」错误：与 `utils/http` 的响应拦截器产出的形状一致
+   * （403 分支里 `new HttpError(msg, ApiStatus.forbidden)` → name="HttpError"、code=403）。
+   */
+  function forbiddenError(): Error & { code: number } {
+    const err = new Error("无权限操作") as Error & { code: number };
+    err.name = "HttpError";
+    err.code = 403;
+    return err;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailDiagnosis.mockResolvedValue({ data: { data: REPORT } });
+  });
+
+  it("反馈列表 403 时不弹页面级红色横幅，诊断主作业面照常可用", async () => {
+    mocks.listFeedback.mockRejectedValue(forbiddenError());
+
+    const wrapper = await mountWorkbench();
+
+    // 页面级错误横幅不得出现（页面像是「坏了」）
+    expect(wrapper.find('[data-testid="diagnosis-error"]').exists()).toBe(false);
+    // 主作业面照常：报告 + 逐条审核卡片都在
+    expect(wrapper.findAll('[data-testid="finding-card"]')).toHaveLength(3);
+    // 但要**如实**告知这一块读不到（不能装作「没有反馈」）
+    expect(wrapper.find('[data-testid="feedback-notice"]').text()).toContain("权限");
+  });
+
+  it("反馈列表是别的错误时仍然要报出来（容错不能吞掉真故障）", async () => {
+    mocks.listFeedback.mockRejectedValue(new Error("服务端开小差了"));
+
+    const wrapper = await mountWorkbench();
+
+    expect(wrapper.find('[data-testid="diagnosis-error"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="feedback-notice"]').exists()).toBe(false);
+  });
+});
+
 describe("coach 页面文件与后端菜单 component_path 对应", () => {
   // 前端 route-loader 用 /src/views/{component_path}.vue 匹配组件，
   // 文件名对不上 = 页面在侧边栏点开是「找不到组件」。
