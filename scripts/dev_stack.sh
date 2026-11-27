@@ -259,13 +259,29 @@ status_all() {
   local pid state
   row() {  # row <名字> <端口> <pid> <健康?>
     local name="$1" port="$2" pid="$3" healthy="$4"
-    if [ "$healthy" = "yes" ]; then state="${GREEN}健康${NC}"; else state="${RED}不通${NC}"; fi
+    case "$healthy" in
+      yes) state="${GREEN}健康${NC}" ;;
+      # 端口能应答、但**不是我们起的那个进程** → 如 compose 容器占着 8001/9527
+      # 此时报「健康」是误导（会让人以为本地栈还活着）→ 单独标出来
+      other) state="${YELLOW}端口被别的服务占用${NC}（本地进程未运行）" ;;
+      *) state="${RED}不通${NC}" ;;
+    esac
     printf '  %-12s 端口 %-6s pid %-8s %b\n' "$name" "$port" "${pid:--}" "$state"
   }
-  pid="$(pid_of mock_llm)"; http_ok "http://127.0.0.1:${MOCK_LLM_PORT}/health" && row "假 LLM 网关" "$MOCK_LLM_PORT" "$pid" yes || row "假 LLM 网关" "$MOCK_LLM_PORT" "$pid" no
-  pid="$(pid_of mock_asr)"; http_ok "http://127.0.0.1:${MOCK_ASR_PORT}/health" && row "假 ASR 网关" "$MOCK_ASR_PORT" "$pid" yes || row "假 ASR 网关" "$MOCK_ASR_PORT" "$pid" no
-  pid="$(pid_of backend)"; http_ok "http://127.0.0.1:${BACKEND_PORT}/api/v1/monitor/health/check" && row "后端" "$BACKEND_PORT" "$pid" yes || row "后端" "$BACKEND_PORT" "$pid" no
-  pid="$(pid_of frontend)"; http_ok "http://127.0.0.1:${FRONTEND_PORT}/" && row "前端 dev" "$FRONTEND_PORT" "$pid" yes || row "前端 dev" "$FRONTEND_PORT" "$pid" no
+  # 端口通不通 与 「是不是我们起的」是两件事 → 分开判
+  # svc_state <服务键> <显示名> <端口> <pid> <健康检查URL> <进程标记>
+  # ⚠️ 服务键（mock_llm/backend…）用来查 pid 文件；显示名只给人看 —— 两者不能混用
+  svc_state() {
+    local key="$1" name="$2" port="$3" pid="$4" url="$5" marker="$6"
+    if ! http_ok "$url"; then row "$name" "$port" "$pid" no
+    elif owned_alive "$key" "$marker"; then row "$name" "$port" "$pid" yes
+    else row "$name" "$port" "$pid" other
+    fi
+  }
+  svc_state "mock_llm" "假 LLM 网关" "$MOCK_LLM_PORT" "$(pid_of mock_llm)" "http://127.0.0.1:${MOCK_LLM_PORT}/health" "mock_llm_gateway.py"
+  svc_state "mock_asr" "假 ASR 网关" "$MOCK_ASR_PORT" "$(pid_of mock_asr)" "http://127.0.0.1:${MOCK_ASR_PORT}/health" "mock_asr_gateway.py"
+  svc_state "backend" "后端" "$BACKEND_PORT" "$(pid_of backend)" "http://127.0.0.1:${BACKEND_PORT}/api/v1/monitor/health/check" "main.py run"
+  svc_state "frontend" "前端 dev" "$FRONTEND_PORT" "$(pid_of frontend)" "http://127.0.0.1:${FRONTEND_PORT}/" "vite"
   printf '\n  前端地址：http://127.0.0.1:%s/#/coach/workbench\n' "$FRONTEND_PORT"
   printf '  金路径：HRP_BACKEND_ROOT_URL=http://127.0.0.1:%s bash scripts/verify_skeleton_flow.sh\n\n' "$BACKEND_PORT"
 }
