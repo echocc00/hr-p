@@ -12,6 +12,16 @@ class CaseCreateSchema(BaseModel):
     job_title: str | None = Field(default=None, max_length=128, description="目标岗位")
     job_company: str | None = Field(default=None, max_length=128, description="目标公司")
     jd_text: str | None = Field(default=None, description="岗位JD原文")
+    phone: str | None = Field(default=None, max_length=32, description="手机号")
+    wechat: str | None = Field(default=None, max_length=64, description="微信")
+    email: str | None = Field(default=None, max_length=128, description="邮箱")
+    source: str | None = Field(default=None, max_length=64, description="来源渠道")
+    current_company: str | None = Field(default=None, max_length=128, description="当前公司")
+    current_title: str | None = Field(default=None, max_length=128, description="当前职位")
+    expected_salary: str | None = Field(default=None, max_length=64, description="期望薪资(自由文本)")
+    intention: int | None = Field(default=None, ge=0, le=5, description="意向强度(0未知 1很低 2较低 3一般 4较高 5很高)")
+    tags: str | None = Field(default=None, max_length=256, description="标签(逗号分隔)")
+    notes: str | None = Field(default=None, description="备注")
 
     @field_validator("name")
     @classmethod
@@ -40,6 +50,16 @@ class CaseUpdateSchema(BaseModel):
     job_title: str | None = Field(default=None, max_length=128, description="目标岗位")
     job_company: str | None = Field(default=None, max_length=128, description="目标公司")
     jd_text: str | None = Field(default=None, description="岗位JD原文")
+    phone: str | None = Field(default=None, max_length=32, description="手机号")
+    wechat: str | None = Field(default=None, max_length=64, description="微信")
+    email: str | None = Field(default=None, max_length=128, description="邮箱")
+    source: str | None = Field(default=None, max_length=64, description="来源渠道")
+    current_company: str | None = Field(default=None, max_length=128, description="当前公司")
+    current_title: str | None = Field(default=None, max_length=128, description="当前职位")
+    expected_salary: str | None = Field(default=None, max_length=64, description="期望薪资(自由文本)")
+    intention: int | None = Field(default=None, ge=0, le=5, description="意向强度(0未知 1很低 2较低 3一般 4较高 5很高)")
+    tags: str | None = Field(default=None, max_length=256, description="标签(逗号分隔)")
+    notes: str | None = Field(default=None, description="备注")
 
 
 class CaseStageUpdateSchema(BaseModel):
@@ -84,3 +104,6 @@ class CaseQueryParam(BaseQueryParam, UserByQueryParam):
     job_company: str | None = Field(None, description="目标公司", json_schema_extra={"q": "like"})
     stage: int | None = Field(None, description="阶段", json_schema_extra={"q": "eq"})
     owner_id: int | None = Field(None, description="当前归属顾问", json_schema_extra={"q": "eq"})
+    phone: str | None = Field(None, description="手机号", json_schema_extra={"q": "eq"})
+    source: str | None = Field(None, description="来源渠道", json_schema_extra={"q": "eq"})
+    intention: int | None = Field(None, ge=0, le=5, description="意向强度", json_schema_extra={"q": "eq"})
