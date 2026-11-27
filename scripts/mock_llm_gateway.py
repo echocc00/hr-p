@@ -2,9 +2,10 @@
 # ============================================================================
 # ⚠️⚠️⚠️ 仅供本地验收使用，绝不进生产 ⚠️⚠️⚠️
 #
-# 这是一个**假 LLM 网关**（OpenAI 兼容协议），只做两件事：
+# 这是一个**假 LLM 网关**（OpenAI 兼容协议），只做三件事：
 #   ① 把「简历结构化抽取」的提示词变成合法的 ResumeStructure JSON；
-#   ② 把「简历诊断」的提示词变成合法的 FindingList JSON。
+#   ② 把「简历诊断」的提示词变成合法的 FindingList JSON；
+#   ③ 把「沟通提纲」的提示词变成合法的 CallPrepOut JSON（五段）。
 #
 # 它存在的唯一理由：本地没有真实模型网关，而骨架端到端验收
 # （scripts/verify_skeleton_flow.sh 第 5 步）**必须真的调一次模型**，
@@ -35,7 +36,8 @@
 - 只用标准库 ``http.server``，不引任何依赖（G4）；
 - 端点：``POST /v1/chat/completions``（另兼容无 ``/v1`` 前缀的路径）、
   ``GET /health``（就绪探针）；
-- 按提示词内容**分流两种场景**：抽取（ResumeStructure）/ 诊断（FindingList）；
+- 按提示词内容**分流三种场景**：抽取（ResumeStructure）/ 诊断（FindingList）/
+  沟通提纲（CallPrepOut）；
 - ``model`` 字段原样回显；``choices[0].message.content`` 是 JSON 字符串。
 """
 
@@ -74,6 +76,13 @@ _DIMENSION_KEY_RE = re.compile(r"^\s*-\s*key:\s*([A-Za-z0-9_\-]+)\s*$", re.MULTI
 # 提示词里的场景标记
 _DIAGNOSIS_MARKERS = ("dimension_key", "评判维度", "findings")
 _EXTRACTION_MARKERS = ("experiences", "简历结构化", "简历原文")
+
+# 「沟通提纲」场景的标记。
+# ⚠️ **分流顺序上必须排在诊断标记之前** —— 沟通提纲的提示词里**同时**含
+# `dimension_key` 与「评判维度」两个诊断标记（callprep/prompt.py 的规则 1 与
+# 「评判维度」块）→ 若先判诊断，提纲请求会被误当成诊断，返回 {"findings": [...]}
+# → CallPrepOut 校验失败 → 端点报错。所以下面 detect_scenario 先判提纲。
+_CALLPREP_MARKERS = ("沟通提纲", "must_ask", "talking_points")
 
 
 def resolve_rubric_file(explicit: str | None = None) -> Path:
@@ -212,16 +221,59 @@ def build_diagnosis_payload(user_message: str, dimension_keys: list[str]) -> dic
     return {"findings": findings}
 
 
+def build_call_prep_payload(user_message: str, dimension_keys: list[str]) -> dict[str, Any]:
+    """构造「沟通提纲」场景的响应载荷（CallPrepOut 形状：五段）。
+
+    **两条硬约束（与 callprep/schema.py::CallPrepOut 逐条对齐）**：
+
+    1. ``must_ask[].basis`` 是**必填**（``min_length=1``）—— 不能给空串；
+    2. ``must_ask[].dimension_key`` 必须取方法论里**真实存在**的维度 key ——
+       服务层会再校验一次（自创维度 → 502）。故这里复用**同一份**维度 key 清单
+       （``self.dimension_keys``，读自 rubric/<scene>/<version>.yaml），不另写一套。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+    - dimension_keys (list[str]): 方法论里真实存在的维度 key。
+
+    返回:
+    - dict[str, Any]: 符合 CallPrepOut 的 JSON 载荷。
+    """
+    keys = dimension_keys or list(FALLBACK_DIMENSION_KEYS)
+    must_ask: list[dict[str, Any]] = []
+    # 每个维度给一条必问项 —— 验收要能断言「必问项挂在真实维度上」
+    for key in keys[:3]:
+        must_ask.append(
+            {
+                "question": f"[mock] 维度 {key}：这一项的证据是什么？",
+                "basis": f"[mock] 依据：方法论维度 {key} 的判定标准（挂该维度出处），以及本次未处理漏洞的证据。",
+                "dimension_key": key,
+            }
+        )
+    return {
+        "goals": ["[mock] 本次目标：核实候选人在方法论各维度上的可验证证据"],
+        "must_ask": must_ask,
+        "talking_points": ["[mock] 建议话术：先复述候选人的原话，再逐条对照方法论维度提问"],
+        "risks": ["[mock] 风险：候选人用主观形容词代替可验证数据"],
+        "closings": ["[mock] 收尾确认：确认下一步动作与时间点"],
+    }
+
+
 def detect_scenario(messages: list[dict[str, Any]]) -> str:
     """判断本次请求属于哪个场景。
+
+    ⚠️ **分流顺序要紧**：提纲 → 诊断 → 抽取。提纲的提示词里也含诊断标记
+    （见 ``_CALLPREP_MARKERS`` 的注释），提纲若排在诊断之后会被永远抢走。
 
     参数:
     - messages (list[dict[str, Any]]): 请求里的 messages 数组。
 
     返回:
-    - str: ``extraction`` / ``diagnosis`` / ``unknown``。
+    - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``unknown``。
     """
     text = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+    # 沟通提纲必须**先判**：它的提示词同时含 dimension_key 与「评判维度」两个诊断标记
+    if any(marker in text for marker in _CALLPREP_MARKERS):
+        return "callprep"
     # 诊断提示词里也含结构化简历的 JSON（含 experiences）→ 必须先判诊断
     if any(marker in text for marker in _DIAGNOSIS_MARKERS):
         return "diagnosis"
@@ -276,6 +328,8 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
             content = build_diagnosis_payload(user_message, self.dimension_keys)
         elif scenario == "extraction":
             content = build_extraction_payload(user_message)
+        elif scenario == "callprep":
+            content = build_call_prep_payload(user_message, self.dimension_keys)
         else:
             # 场景认不出来就**明确报错** —— 静默返回错形状的 JSON 会让验收脚本
             # 在一个跟模型无关的地方失败，反而更难定位。
@@ -299,7 +353,7 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
         }
         print(
             f"[mock-llm] POST {self.path} model={model} scenario={scenario} "
-            f"findings={len(content.get('findings', [])) if isinstance(content, dict) else 0}",
+            f"items={len(content.get('findings', content.get('must_ask', [])))}",
             file=sys.stderr,
             flush=True,
         )

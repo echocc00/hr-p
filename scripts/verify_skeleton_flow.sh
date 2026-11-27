@@ -538,25 +538,212 @@ fi
 # 第 ⑪ 步：案件时间轴（诊断完成后）
 # ---------------------------------------------------------------------------
 step_head "案件时间轴"
-step_fail "第 ⑪ 步尚未实现"
+http GET "${API_BASE}/coach/case/timeline/${CASE_ID}" -H "$AUTH_HEADER"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "GET /coach/case/timeline/${CASE_ID} → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  TIMELINE="$(json_get "$HTTP_BODY" "data")"
+  TIMELINE_COUNT="$(json_len "$TIMELINE")"
+  step_ok "GET /coach/case/timeline/${CASE_ID} → HTTP 200（事件 ${TIMELINE_COUNT} 条）"
+  # 打印事件类型清单（可复核的实测输出，不是「应该能过」）
+  EVENT_TYPES="$(printf '%s' "$TIMELINE" | python3 -c '
+import json, sys
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print(""); raise SystemExit(0)
+print("、".join(str(e.get("event_type") or "") for e in items))
+' 2>/dev/null || true)"
+  step_info "事件类型清单：${EVENT_TYPES}"
+  # 数一数 diagnosis.completed 出现了几次（不只看有没有 → 避免「恰好一次」的空断言）
+  DIAG_EVENTS="$(printf '%s' "$TIMELINE" | python3 -c '
+import json, sys
+want = sys.argv[1]
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print("0"); raise SystemExit(0)
+print(sum(1 for e in items if e.get("event_type") == want))
+' "diagnosis.completed" 2>/dev/null || echo 0)"
+  if [ "${DIAG_EVENTS:-0}" -ge 1 ] 2>/dev/null; then
+    step_ok "时间轴里有 diagnosis.completed 事件（${DIAG_EVENTS} 条）"
+  else
+    step_fail "时间轴里没有 diagnosis.completed 事件（实测 ${DIAG_EVENTS} 条）"
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # 第 ⑫ 步：阶段机（合法流转 → 非法流转）
 # ---------------------------------------------------------------------------
 step_head "阶段机"
-step_fail "第 ⑫ 步尚未实现"
+# 先读当前阶段：断言的前提是「案件刚建、阶段为 0 待筛」→ 前提变了要看得见
+http GET "${API_BASE}/coach/case/detail/${CASE_ID}" -H "$AUTH_HEADER"
+CURRENT_STAGE="$(json_get "$HTTP_BODY" "data.stage")"
+if [ "$CURRENT_STAGE" != "0" ]; then
+  step_fail "案件 ${CASE_ID} 的当前阶段是「${CURRENT_STAGE}」，不是预期的 0（待筛）—— 第 ⑫ 步的前提不成立"
+else
+  step_ok "案件 ${CASE_ID} 当前阶段 = 0（待筛）"
+fi
+
+# 合法流转：待筛(0) → 待沟通(1)
+http PATCH "${API_BASE}/coach/case/stage/${CASE_ID}" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d '{"stage":1}'
+if [ "$HTTP_STATUS" = "200" ]; then
+  step_ok "合法流转 待筛(0) → 待沟通(1) → HTTP 200"
+  step_info "回显 stage=$(json_get "$HTTP_BODY" "data.stage")　allowed_next_stages=$(json_get "$HTTP_BODY" "data.allowed_next_stages")"
+else
+  step_fail "合法流转 待筛(0) → 待沟通(1) → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+fi
+
+# 非法流转：待沟通(1) → 已面试(3)（跳过「辅导中(2)」）
+http PATCH "${API_BASE}/coach/case/stage/${CASE_ID}" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d '{"stage":3}'
+if [ "$HTTP_STATUS" = "200" ]; then
+  step_fail "非法流转 待沟通(1) → 已面试(3) 竟然返回 200 —— 阶段机没拦住"
+else
+  step_ok "非法流转 待沟通(1) → 已面试(3) → HTTP ${HTTP_STATUS}（非 2xx，被阶段机拦下）"
+  step_info "错误文案：$(json_get "$HTTP_BODY" "msg")"
+fi
+
+# 阶段流转要在时间轴上留痕
+http GET "${API_BASE}/coach/case/timeline/${CASE_ID}" -H "$AUTH_HEADER"
+STAGE_EVENTS="$(json_get "$HTTP_BODY" "data" | python3 -c '
+import json, sys
+want = sys.argv[1]
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print("0"); raise SystemExit(0)
+print(sum(1 for e in items if e.get("event_type") == want))
+' "case.stage_changed" 2>/dev/null || echo 0)"
+if [ "${STAGE_EVENTS:-0}" -ge 1 ] 2>/dev/null; then
+  step_ok "时间轴里有 case.stage_changed 事件（${STAGE_EVENTS} 条）"
+else
+  step_fail "时间轴里没有 case.stage_changed 事件（实测 ${STAGE_EVENTS} 条）"
+fi
 
 # ---------------------------------------------------------------------------
 # 第 ⑬ 步：沟通提纲 + 沟通记录 + 轮次递增
 # ---------------------------------------------------------------------------
 step_head "沟通提纲与轮次"
-step_fail "第 ⑬ 步尚未实现"
+PREP_ROUND_ID=""
+# ① 生成提纲（不传 round_id → 服务端自动开一轮）
+http POST "${API_BASE}/coach/case/call-prep" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d "{\"case_id\":${CASE_ID}}"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "POST /coach/case/call-prep → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 400)"
+  step_info "若报「模型返回了不在当前生效方法论维度中的必问项」→ 假网关自创了维度（见 mock_llm_gateway.py 的 build_call_prep_payload）"
+else
+  PREP_ROUND_ID="$(json_get "$HTTP_BODY" "data.round_id")"
+  step_ok "POST /coach/case/call-prep → HTTP 200（round_id=${PREP_ROUND_ID}　rubric_version=$(json_get "$HTTP_BODY" "data.rubric_version")）"
+  # ② 五段齐全（对应 callprep/schema.py::CallPrepOutSchema 的五个文本字段）
+  MISSING_SEG=""
+  for seg in goals must_ask talking_points risks closings; do
+    seg_value="$(json_get "$HTTP_BODY" "data.${seg}")"
+    if [ -z "$seg_value" ]; then
+      MISSING_SEG="${MISSING_SEG} ${seg}"
+    fi
+  done
+  if [ -n "$MISSING_SEG" ]; then
+    step_fail "沟通提纲缺段：${MISSING_SEG}"
+  else
+    step_ok "沟通提纲五段齐全（goals / must_ask / talking_points / risks / closings）"
+    step_info "必问清单：$(json_get "$HTTP_BODY" "data.must_ask")"
+  fi
+fi
+
+# ③ 轮次递增：记下当前最大 round_no → 再开一轮 → 必须 +1
+http GET "${API_BASE}/coach/case/rounds/${CASE_ID}" -H "$AUTH_HEADER"
+ROUNDS_BEFORE="$(json_get "$HTTP_BODY" "data")"
+MAX_ROUND_NO="$(printf '%s' "$ROUNDS_BEFORE" | python3 -c '
+import json, sys
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print(0); raise SystemExit(0)
+print(max([int(r.get("round_no") or 0) for r in items], default=0))
+' 2>/dev/null || echo 0)"
+MAX_ROUND_NO="${MAX_ROUND_NO:-0}"
+step_info "提纲自动开的那一轮之后，案件现有轮次 ${MAX_ROUND_NO}（最大 round_no）"
+http POST "${API_BASE}/coach/case/rounds" \
+  -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+  -d "{\"case_id\":${CASE_ID},\"goal\":\"验收用：验证轮次 round_no 递增\"}"
+NEW_ROUND_ID="$(json_get "$HTTP_BODY" "data.id")"
+NEW_ROUND_NO="$(json_get "$HTTP_BODY" "data.round_no")"
+if [ -z "$NEW_ROUND_NO" ]; then
+  step_fail "POST /coach/case/rounds → HTTP ${HTTP_STATUS}（期望 200），拿不到 round_no"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+elif [ "$NEW_ROUND_NO" -eq "$((MAX_ROUND_NO + 1))" ]; then
+  step_ok "下一轮 round_no 递增（${MAX_ROUND_NO} → ${NEW_ROUND_NO}，round_id=${NEW_ROUND_ID}）"
+else
+  step_fail "下一轮 round_no 没有递增（现有最大 ${MAX_ROUND_NO} → 新轮 ${NEW_ROUND_NO}，期望 $((MAX_ROUND_NO + 1))）"
+fi
+
+# ④ 录一条沟通记录 → 时间轴上出现 communication.created
+COMM_TARGET_ROUND="${PREP_ROUND_ID:-${NEW_ROUND_ID}}"
+if [ -z "$COMM_TARGET_ROUND" ]; then
+  step_fail "没有可用的 round_id，无法录入沟通记录"
+else
+  http POST "${API_BASE}/coach/case/communications" \
+    -H "$AUTH_HEADER" -H "Content-Type: application/json" \
+    -d "{\"case_id\":${CASE_ID},\"round_id\":${COMM_TARGET_ROUND},\"kind\":0,\"goal\":\"验收用目标\",\"discussed\":\"验收用沟通原文\",\"concerns\":\"验收用顾虑\",\"outcome\":\"验收用结论\",\"next_action\":\"验收用下一步\"}"
+  if [ "$HTTP_STATUS" != "200" ]; then
+    step_fail "POST /coach/case/communications → HTTP ${HTTP_STATUS}（期望 200）"
+    step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+  else
+    step_ok "POST /coach/case/communications → HTTP 200（communication_id=$(json_get "$HTTP_BODY" "data.id")，round_id=${COMM_TARGET_ROUND}）"
+    http GET "${API_BASE}/coach/case/timeline/${CASE_ID}" -H "$AUTH_HEADER"
+    COMM_EVENTS="$(json_get "$HTTP_BODY" "data" | python3 -c '
+import json, sys
+want = sys.argv[1]
+try:
+    items = json.load(sys.stdin)
+except Exception:
+    print("0"); raise SystemExit(0)
+print(sum(1 for e in items if e.get("event_type") == want))
+' "communication.created" 2>/dev/null || echo 0)"
+    if [ "${COMM_EVENTS:-0}" -ge 1 ] 2>/dev/null; then
+      step_ok "时间轴里有 communication.created 事件（${COMM_EVENTS} 条）"
+    else
+      step_fail "时间轴里没有 communication.created 事件（实测 ${COMM_EVENTS} 条）"
+    fi
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # 第 ⑭ 步：采纳率聚合
 # ---------------------------------------------------------------------------
 step_head "采纳率聚合"
-step_fail "第 ⑭ 步尚未实现"
+http GET "${API_BASE}/coach/metrics/adoption" -H "$AUTH_HEADER"
+if [ "$HTTP_STATUS" != "200" ]; then
+  step_fail "GET /coach/metrics/adoption → HTTP ${HTTP_STATUS}（期望 200）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
+else
+  step_ok "GET /coach/metrics/adoption → HTTP 200"
+  BY_VERSION="$(json_get "$HTTP_BODY" "data.by_version")"
+  BY_DIMENSION="$(json_get "$HTTP_BODY" "data.by_dimension")"
+  SAMPLE_SIZE="$(json_get "$HTTP_BODY" "data.sample_size")"
+  SAMPLE_SUFFICIENT="$(json_get "$HTTP_BODY" "data.sample_sufficient")"
+  EXCLUDED_ROWS="$(json_get "$HTTP_BODY" "data.excluded_null_case_rows")"
+  step_info "by_version=${BY_VERSION}"
+  step_info "by_dimension=${BY_DIMENSION}"
+  step_info "sample_size=${SAMPLE_SIZE}　sample_sufficient=${SAMPLE_SUFFICIENT}　excluded_null_case_rows=${EXCLUDED_ROWS}"
+  if [ -z "$BY_VERSION" ]; then
+    step_fail "响应里没有 by_version 字段"
+  elif [ -z "$SAMPLE_SUFFICIENT" ]; then
+    step_fail "响应里没有 sample_sufficient 字段"
+  elif [ -z "$SAMPLE_SIZE" ]; then
+    step_fail "响应里没有 sample_size 字段"
+  else
+    step_ok "by_version / sample_sufficient / sample_size 三个字段都在"
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # 汇总
