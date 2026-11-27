@@ -170,6 +170,23 @@ docker compose -f docker/docker-compose.dev.yaml up -d backend
 > `host.docker.internal` 在 Docker Desktop 上原生可用；Linux 上 compose 已给 backend 服务配了
 > `extra_hosts: ["host.docker.internal:host-gateway"]`（见 `docker/docker-compose.dev.yaml`）。
 
+### 本地开发栈（一键起停）
+
+四个进程凑成一个能干活的环境：假 LLM 网关（9099）· 假 ASR 网关（9098）· 后端（8001）· 前端 dev（9528）。
+
+```bash
+./scripts/dev_stack.sh start     # 缺哪个起哪个（已在跑的跳过）
+./scripts/dev_stack.sh status    # 四个服务的 pid / 端口 / 健康
+./scripts/dev_stack.sh stop      # 只停本脚本起过的进程（pid 文件 + 命令行双重校验）
+./scripts/dev_stack.sh restart   # 四个一起重起
+```
+
+- **端口可用环境变量改**：`HRP_DEV_BACKEND_PORT` / `HRP_DEV_FRONTEND_PORT` /
+  `HRP_DEV_MOCK_LLM_PORT` / `HRP_DEV_MOCK_ASR_PORT`；日志与 pid 落在 `${TMPDIR}/hrp-dev-stack/`（不进仓库）。
+- 前端端口**默认 9528**：9527 常被 Docker Desktop 占着，vite 会自动跳端口 → URL 会变。
+- **`restart` 能顺手消掉「代理僵死连接」**：后端重启后 vite 代理会返回 500（页面报「服务器繁忙」），
+  重起 vite 即可（详见下方排障段）。
+
 ### 验收入口
 
 ```bash
@@ -201,8 +218,8 @@ curl -s -o /dev/null -w "走前端代理 HTTP %{http_code}\n" http://localhost:9
 ```
 
 - **直连 200、代理 500，且后端日志里查不到请求** → vite dev server 的代理持有后端**重启前**的
-  keep-alive 连接（僵死）→ **重启前端 dev server**（`node node_modules/vite/bin/vite.js --mode development --port 9528`）即恢复。
-  这不是产品缺陷，但会让「页面打不开」看起来像功能坏了。
+  keep-alive 连接（僵死）→ **重启前端 dev server**（`node node_modules/vite/bin/vite.js --mode development --port 9528`）
+  或直接 `./scripts/dev_stack.sh restart` 即恢复。这不是产品缺陷，但会让「页面打不开」看起来像功能坏了。
 - **代理 500 且后端日志有请求** → 是后端自己的错，看后端日志里的异常。
 
 **怎么拿到 token**（脚本第 ② 步需要，二选一）：
