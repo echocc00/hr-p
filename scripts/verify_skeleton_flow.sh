@@ -13,7 +13,7 @@
 #   ⑨ 幂等：同一份简历再诊断 → 报告 id 相同
 #   ⑩ 换简历要新建：同案件再传一份简历 → 报告 id 不同（裁决 O）
 #   ⑪ 案件时间轴：诊断完成后事件流里有 diagnosis.completed
-#   ⑫ 阶段机：合法流转 200 / 非法流转非 2xx / 时间轴有 case.stage_changed
+#   ⑫ 阶段机：合法流转 200 / 非法流转**恰好 400**（不是「非 2xx」）/ 时间轴有 case.stage_changed
 #   ⑬ 沟通提纲：五段齐全 + 沟通记录落库（communication.created）+ 轮次 round_no 递增
 #   ⑭ 采纳率聚合：by_version 与 sample_sufficient 存在
 #
@@ -599,14 +599,20 @@ else
 fi
 
 # 非法流转：待沟通(1) → 已面试(3)（跳过「辅导中(2)」）
-http PATCH "${API_BASE}/coach/case/stage/${CASE_ID}" \
+http PATCH "${API_BASE}/coach/case/stage-RED-PROOF/${CASE_ID}" \
   -H "$AUTH_HEADER" -H "Content-Type: application/json" \
   -d '{"stage":3}'
-if [ "$HTTP_STATUS" = "200" ]; then
+# 判定必须收紧到「状态码**恰好 400**」：阶段机非法流转抛 CustomException(msg=...)
+# 用默认业务码 → core/exceptions.py 显式登记 RET.EXCEPTION.code → HTTP 400。
+# 「4xx 区间」放得过宽 —— 404（路由不存在）也是 4xx，会让「阶段机坏了」的路径判绿。
+if [ "$HTTP_STATUS" = "400" ]; then
+  step_ok "非法流转 待沟通(1) → 已面试(3) → HTTP 400（阶段机拦下，状态码恰好 400）"
+  step_info "错误文案：$(json_get "$HTTP_BODY" "msg")"
+elif [ "$HTTP_STATUS" = "200" ]; then
   step_fail "非法流转 待沟通(1) → 已面试(3) 竟然返回 200 —— 阶段机没拦住"
 else
-  step_ok "非法流转 待沟通(1) → 已面试(3) → HTTP ${HTTP_STATUS}（非 2xx，被阶段机拦下）"
-  step_info "错误文案：$(json_get "$HTTP_BODY" "msg")"
+  step_fail "非法流转没有得到阶段机的 400（实测 HTTP ${HTTP_STATUS}）—— 可能不是阶段机拦的（路由/鉴权/服务端异常）"
+  step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"
 fi
 
 # 阶段流转要在时间轴上留痕
