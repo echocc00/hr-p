@@ -48,7 +48,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -210,8 +210,12 @@ async def _make_consultant(tag: str, permissions: tuple[str, ...] | None = None)
         return username, CONSULTANT_PASSWORD
 
 
-async def _snapshot_candidates() -> list[tuple[int, int, int]]:
-    """读取候选表快照（id, status, evidence_count）。"""
+async def _snapshot_candidates() -> list[tuple[int, int, int, str]]:
+    """读取候选表快照（id, status, evidence_count, dimension_key）。
+
+    **带 dimension_key 是为了按维度断言**：候选表是**全局共享**的（不按用例隔离），
+    不按维度过滤就会把别的用例造的候选算进来 → 断言变成「依赖执行顺序」。
+    """
     async with _db() as db:
         rows = (
             await db.execute(
@@ -219,10 +223,33 @@ async def _snapshot_candidates() -> list[tuple[int, int, int]]:
                     CoachRubricCandidateModel.id,
                     CoachRubricCandidateModel.status,
                     CoachRubricCandidateModel.evidence_count,
+                    CoachRubricCandidateModel.dimension_key,
                 )
             )
         ).all()
-        return [(int(r.id), int(r.status), int(r.evidence_count or 0)) for r in rows]
+        return [
+            (int(r.id), int(r.status), int(r.evidence_count or 0), str(r.dimension_key)) for r in rows
+        ]
+
+
+async def _count_rejected_findings(dimension_key: str) -> int:
+    """该维度被否过的**不同漏洞**数（与生产口径一致：按 ``target_id`` 去重）。
+
+    **为什么要自己数**：证据计数是**全局**的（跨案件、跨用例），
+    直接断言绝对计数 = 依赖执行顺序（别的用例先跑就把数字冲高了）。
+    """
+    async with _db() as db:
+        count = (
+            await db.execute(
+                select(func.count(distinct(CoachFeedbackModel.target_id))).where(
+                    CoachFeedbackModel.target_type == 1,
+                    CoachFeedbackModel.decision == 2,
+                    CoachFeedbackModel.rubric_dim == dimension_key,
+                    CoachFeedbackModel.is_deleted.is_(False),
+                )
+            )
+        ).scalar_one()
+        return int(count or 0)
 
 
 async def _snapshot_reports() -> list[tuple[int, int, str]]:
@@ -691,6 +718,124 @@ def test_review_rejection_creates_pending_candidate(test_client, auth_headers, m
     assert candidate["scene"] == "resume"
 
 
+# ============================================================
+# 维度中文名（A16）：顾问看到的是「成果量化」，不是 impact_quantification
+# ============================================================
+
+
+def _insert_candidate_row(dimension_key: str) -> int:
+    """直接插一条候选行（模拟「当前方法论里已经没有这个维度」的历史候选）。
+
+    **用完必须删**：候选表是**全局共享**的（不按用例隔离），
+    留脏数据会让后面「同维度只有一条待审候选」的断言变成依赖执行顺序。
+
+    参数:
+    - dimension_key (str): 候选的维度标识。
+
+    返回:
+    - int: 新插入的候选 id（供清理用）。
+    """
+
+    async def _insert() -> int:
+        async with _db() as db:
+            row = CoachRubricCandidateModel(
+                scene="resume",
+                dimension_key=dimension_key,
+                source_ref="历史出处",
+                suggestion="历史候选",
+                evidence_count=1,
+                status=0,
+            )
+            db.add(row)
+            await db.commit()
+            await db.refresh(row)
+            return int(row.id)
+
+    return asyncio_run(_insert())
+
+
+def _delete_candidate_row(candidate_id: int) -> None:
+    """删掉用例自己造的候选行（不留脏数据给后面的用例）。"""
+
+    async def _delete() -> None:
+        async with _db() as db:
+            await db.execute(
+                delete(CoachRubricCandidateModel).where(CoachRubricCandidateModel.id == candidate_id)
+            )
+            await db.commit()
+
+    asyncio_run(_delete())
+
+
+def test_finding_and_candidate_expose_dimension_name(test_client, auth_headers, monkeypatch) -> None:
+    """漏洞与候选都要带**维度中文名** —— 只给英文 key 等于把方法论藏起来。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "维度中文名")
+
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    finding = report["findings"][0]
+    assert finding["dimension_name"] == "成果量化", f"维度名应取方法论里的中文名：{finding}"
+
+    # 判「不采纳」→ 归因生成候选 → 候选同样要带中文名
+    test_client.patch(
+        f"/coach/diagnosis/finding/{finding['id']}",
+        json={"adopt_state": 2, "adopt_note": "这条岗位不看重"},
+        headers=auth_headers,
+    )
+    cands = test_client.get("/coach/feedback/candidates", params={"scene": "resume"}, headers=auth_headers)
+    matched = [c for c in cands.json()["data"] if c["dimension_key"] == DEFAULT_DIMENSION_KEY]
+    assert matched, f"候选清单里应出现该维度：{cands.json()['data']}"
+    assert matched[0]["dimension_name"] == "成果量化", f"候选也要带中文名：{matched[0]}"
+
+
+def test_dimension_name_falls_back_to_key_when_dimension_unknown(test_client, auth_headers, monkeypatch) -> None:
+    """方法论里没有这个维度 → **回落成 key**（不报错、不空串，页面仍可读）。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)
+    unknown_key = "dimension_not_in_rubric"
+    candidate_id = _insert_candidate_row(unknown_key)
+    try:
+        cands = test_client.get("/coach/feedback/candidates", params={"scene": "resume"}, headers=auth_headers)
+        assert cands.status_code == 200, cands.text
+        matched = [c for c in cands.json()["data"] if c["dimension_key"] == unknown_key]
+        assert matched, "候选应当仍在清单里"
+        assert matched[0]["dimension_name"] == unknown_key, "解析不到维度名时必须回落成 key"
+    finally:
+        # 候选表全局共享 → 用完必须删干净，不给后面的用例留脏数据
+        _delete_candidate_row(candidate_id)
+
+
+def test_finding_dimension_name_follows_the_reports_own_rubric_version(
+    test_client, auth_headers, monkeypatch
+) -> None:
+    """维度名按**报告那一版**方法论解析：换了新版本，旧报告仍显示它当时的名字。"""
+    _install_fake_llm(monkeypatch)
+    _ensure_rubric_published(test_client, auth_headers)  # v1 生效
+    case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "按报告版本取名")
+    report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
+    try:
+        published = test_client.post(
+            "/coach/rubric/publish",
+            json={"scene": "resume", "file_path": "resume/v2.yaml"},
+            headers=auth_headers,
+        )
+        assert published.status_code == 200, published.text
+
+        detail = test_client.get(f"/coach/diagnosis/detail/{report['id']}", headers=auth_headers)
+        assert detail.status_code == 200, detail.text
+        finding = detail.json()["data"]["findings"][0]
+        assert finding["dimension_name"] == "成果量化", "旧报告必须显示它当时那一版的名字"
+        assert finding["dimension_name"] != "价值证据", "不能拿当前生效版的名字回填旧报告"
+    finally:
+        # 恢复 v1 为生效版：方法论版本是**会话内共享**的状态，不恢复会污染后续用例
+        test_client.post(
+            "/coach/rubric/publish",
+            json={"scene": "resume", "file_path": "resume/v1.yaml"},
+            headers=auth_headers,
+        )
+
+
 def test_candidate_status_is_always_pending(test_client, auth_headers, monkeypatch) -> None:
     """G9 硬边界：候选 status 恒为 0（待审），AI 不得自动把候选变成生效方法论。"""
     _install_fake_llm(monkeypatch)
@@ -756,9 +901,16 @@ def test_diagnosis_does_not_touch_rubric_versions(test_client, auth_headers, mon
 
 
 def test_feedback_endpoint_increments_candidate_evidence(test_client, auth_headers, monkeypatch) -> None:
-    """反馈通道独立可用：同维度的多条不采纳反馈累加到同一条候选上。"""
+    """反馈通道独立可用：同维度的多条不采纳反馈累加到同一条候选上。
+
+    **按维度过滤 + 相对计数**：候选表与证据计数都是**全局**的（跨案件、跨用例），
+    断言绝对条数/绝对计数 = 依赖执行顺序（别的用例先跑就把数字冲高）。
+    同一条漏洞的多次不采纳**只计 1 份证据**（裁决 Q）→ 相对基线恰好 +1。
+    """
     _install_fake_llm(monkeypatch)
     _ensure_rubric_published(test_client, auth_headers)
+    baseline = asyncio_run(_count_rejected_findings(DEFAULT_DIMENSION_KEY))
+
     case_id, resume_id = _make_case_with_resume(test_client, auth_headers, "反馈累加")
     report = _run_diagnosis(test_client, auth_headers, case_id, resume_id)
     finding_id = report["findings"][0]["id"]
@@ -779,10 +931,12 @@ def test_feedback_endpoint_increments_candidate_evidence(test_client, auth_heade
         assert resp.json()["data"]["decision"] == 2
 
     rows = asyncio_run(_snapshot_candidates())
-    matched = [r for r in rows if r[1] == 0]
+    matched = [r for r in rows if r[1] == 0 and r[3] == DEFAULT_DIMENSION_KEY]
     assert matched, "应有待审候选"
     assert len(matched) == 1, f"同一维度只应累加到同一条待审候选，实际 {len(matched)} 条"
-    assert matched[0][2] >= 2, "证据计数必须累加（它是这条候选的全部价值）"
+    assert matched[0][2] == baseline + 1, (
+        f"证据计数必须累加且按漏洞去重：期望 {baseline + 1}，实际 {matched[0][2]}"
+    )
 
     feedbacks = asyncio_run(_snapshot_feedbacks(finding_id))
     assert len(feedbacks) == 2, "每条反馈都要落库（反馈不丢失）"

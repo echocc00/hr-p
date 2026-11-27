@@ -48,7 +48,9 @@
         data-testid="finding-card"
       >
         <div class="flex gap-3 items-center flex-wrap">
-          <span class="text-sm font-medium">{{ finding.dimension_key }}</span>
+          <span class="text-sm font-medium" data-testid="finding-dimension">
+            {{ finding.dimension_name || finding.dimension_key }}
+          </span>
           <span class="text-xs text-g-600">严重度 {{ severityText(finding.severity) }}</span>
           <span class="text-xs text-g-600">审核状态 {{ adoptStateText(finding.adopt_state) }}</span>
         </div>
@@ -143,6 +145,8 @@ const SEVERITY_TEXT: string[] = ["", "轻微", "一般", "严重"];
 interface WorkbenchFinding {
   id: number;
   dimension_key: string;
+  /** 方法论维度中文名（后端按报告那一版解析，缺名时回落成 key） */
+  dimension_name: string;
   severity: number;
   evidence: string;
   suggestion: string;
@@ -212,6 +216,7 @@ function normalizeFinding(raw: FindingTable): WorkbenchFinding {
   return {
     id: raw.id ?? 0,
     dimension_key: raw.dimension_key ?? "",
+    dimension_name: raw.dimension_name ?? "",
     severity: raw.severity ?? 1,
     evidence: raw.evidence ?? "",
     suggestion: raw.suggestion ?? "",

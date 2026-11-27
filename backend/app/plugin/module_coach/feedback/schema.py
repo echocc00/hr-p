@@ -122,6 +122,7 @@ class RubricCandidateOutSchema(BaseSchema):
 
     scene: str = Field(description="场景(resume|call)")
     dimension_key: str = Field(description="方法论维度key")
+    dimension_name: str = Field(default="", description="方法论维度中文名(解析不到时回落为 key)")
     source_ref: str = Field(description="方法论出处")
     suggestion: str = Field(description="系统派生的修订建议（零用户输入）")
     evidence_count: int = Field(description="证据计数(该维度被否过的不同漏洞数)")

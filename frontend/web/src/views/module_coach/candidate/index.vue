@@ -48,7 +48,9 @@
             class="border-t border-(--default-border)"
             data-testid="candidate-row"
           >
-            <td class="py-1">{{ row.dimension_key }}</td>
+            <td class="py-1" data-testid="candidate-dimension">
+              {{ row.dimension_name || row.dimension_key }}
+            </td>
             <td class="py-1">{{ row.source_ref || "—" }}</td>
             <td class="py-1" data-testid="candidate-evidence-count">
               {{ row.evidence_count ?? 0 }}

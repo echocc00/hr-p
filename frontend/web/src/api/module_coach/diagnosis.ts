@@ -69,6 +69,8 @@ export interface FindingTable extends BaseType {
   case_id?: number;
   report_id?: number;
   dimension_key?: string;
+  /** 方法论维度中文名（后端按报告那一版方法论解析，缺名时回落成 dimension_key） */
+  dimension_name?: string;
   /** 严重度 1 轻微 2 一般 3 严重 */
   severity?: number;
   evidence?: string;

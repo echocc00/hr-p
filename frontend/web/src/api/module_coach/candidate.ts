@@ -75,6 +75,8 @@ export interface FeedbackTable extends BaseType {
 export interface CandidateTable extends BaseType {
   scene?: string;
   dimension_key?: string;
+  /** 方法论维度中文名（后端按当前生效方法论解析，缺名时回落成 dimension_key） */
+  dimension_name?: string;
   /** 方法论出处 */
   source_ref?: string;
   /** 系统派生的修订说明（零用户输入） */

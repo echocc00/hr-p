@@ -117,6 +117,7 @@ class FindingOutSchema(BaseSchema):
     case_id: int = Field(description="所属案件ID")
     report_id: int = Field(description="所属报告ID")
     dimension_key: str = Field(description="方法论维度key")
+    dimension_name: str = Field(default="", description="方法论维度中文名(解析不到时回落为 key)")
     severity: int = Field(description="严重度(1轻微 2一般 3严重)")
     evidence: str = Field(description="简历证据原文")
     suggestion: str = Field(description="修改建议")

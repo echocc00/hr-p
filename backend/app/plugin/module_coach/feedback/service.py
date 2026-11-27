@@ -320,7 +320,15 @@ class FeedbackService:
             search={"scene": scene},
             order_by=[{"id": "desc"}],
         )
-        return [RubricCandidateOutSchema.model_validate(row) for row in rows]
+        # 候选挂的是**当前生效**方法论的维度（它是「对现行标准的修订提议」）
+        # → 取当前生效版的维度名；解析不到就回落成 key。
+        names = await RubricService(self.auth, self.db).dimension_names(scene=scene)
+        return [
+            RubricCandidateOutSchema.model_validate(row).model_copy(
+                update={"dimension_name": names.get(row.dimension_key, row.dimension_key)}
+            )
+            for row in rows
+        ]
 
     # ============================================================
     # 候选审批（管理员专属，G9）

@@ -368,9 +368,35 @@ class DiagnosisService:
             order_by=[{"id": "asc"}],
         )
         base = DiagnosisReportOutSchema.model_validate(obj)
+        names = await self._dimension_names_for_report(report_id=obj.id)
         return DiagnosisOutSchema(
             **base.model_dump(),
-            findings=[FindingOutSchema.model_validate(finding) for finding in findings],
+            findings=[
+                FindingOutSchema.model_validate(finding).model_copy(
+                    update={"dimension_name": names.get(finding.dimension_key, finding.dimension_key)}
+                )
+                for finding in findings
+            ],
+        )
+
+    async def _dimension_names_for_report(self, report_id: int) -> dict[str, str]:
+        """取该报告所用**那一版**方法论的维度名映射。
+
+        **为什么按报告的版本取，而不是当前生效版**：报告是按 v1 判的，
+        拿 v2 的维度名回填它就是**篡改历史**（维度 key 在 v2 里可能根本不存在）。
+
+        参数:
+        - report_id (int): 报告 ID。
+
+        返回:
+        - dict[str, str]: 维度 key → 维度名；取不到时为空字典（调用方回落到 key）。
+        """
+        report = await (await self.scoped_report_crud()).get(id=report_id)
+        if not report:
+            return {}
+        return await RubricService(self.auth, self.db).dimension_names(
+            scene=DIAGNOSIS_SCENE,
+            version=report.rubric_version,
         )
 
     async def set_finding_state(
@@ -419,4 +445,10 @@ class DiagnosisService:
                     rubric_dim=finding.dimension_key,
                 )
 
-        return FindingOutSchema.model_validate(finding)
+        return FindingOutSchema.model_validate(finding).model_copy(
+            update={
+                "dimension_name": (
+                    await self._dimension_names_for_report(report_id=finding.report_id)
+                ).get(finding.dimension_key, finding.dimension_key)
+            }
+        )

@@ -145,6 +145,42 @@ describe("coach 诊断工作台", () => {
   });
 });
 
+describe("coach 诊断页的维度中文名（A16）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listFeedback.mockResolvedValue({ data: { data: [] } });
+  });
+
+  /** 只保留一条 finding，方便断言文案 */
+  function reportWith(finding: Record<string, unknown>) {
+    return {
+      ...REPORT,
+      findings: [{ ...REPORT.findings[0], ...finding }],
+    };
+  }
+
+  it("优先显示方法论里的中文维度名，而不是内部 key", async () => {
+    mocks.detailDiagnosis.mockResolvedValue({
+      data: { data: reportWith({ dimension_name: "成果量化" }) },
+    });
+
+    const wrapper = await mountWorkbench();
+
+    // 精确断言维度标签本身（不能用整卡文本：source_ref 里也含「成果量化」，会假绿）
+    expect(wrapper.find('[data-testid="finding-dimension"]').text()).toBe("成果量化");
+  });
+
+  it("后端没给中文名时回落成 key，页面照样可读", async () => {
+    mocks.detailDiagnosis.mockResolvedValue({
+      data: { data: reportWith({ dimension_name: "" }) },
+    });
+
+    const wrapper = await mountWorkbench();
+
+    expect(wrapper.find('[data-testid="finding-dimension"]').text()).toBe("impact_quantification");
+  });
+});
+
 describe("coach 页面文件与后端菜单 component_path 对应", () => {
   // 前端 route-loader 用 /src/views/{component_path}.vue 匹配组件，
   // 文件名对不上 = 页面在侧边栏点开是「找不到组件」。

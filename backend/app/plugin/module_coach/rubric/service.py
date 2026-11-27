@@ -485,6 +485,38 @@ class RubricService:
             out_schema=RubricVersionOutSchema,
         )
 
+    async def dimension_names(self, scene: str, version: int | None = None) -> dict[str, str]:
+        """取该场景某一版方法论的「维度 key → 维度名」映射。
+
+        **用途**：顾问要看的是方法论里的**中文维度名**（「价值证据」），
+        而不是内部标识（``value_evidence``）—— 后端补名、前端展示。
+
+        **解析不到就返回空映射（不抛错）**：维度名是**展示字段** ——
+        方法论文件缺失 / 内容漂移 / 版本未发布时，不该让整个页面 500；
+        调用方拿 key 回落即可（页面照样可读）。
+
+        **版本口径**：``version=None`` 取**当前生效版**；
+        给定版本号则取**那一版**（历史报告要显示它当时的维度名，
+        不能拿当前版的名字回填 —— 那是篡改历史）。
+
+        参数:
+        - scene (str): 场景（resume / call）。
+        - version (int | None): 方法论版本号；None 表示当前生效版。
+
+        返回:
+        - dict[str, str]: 维度 key → 维度名；解析不到时为空字典。
+        """
+        try:
+            snapshot = (
+                await self.current(scene=scene)
+                if version is None
+                else await self.load_published(scene=scene, version=version)
+            )
+        except CustomException as exc:
+            logger.warning(f"取方法论维度名失败（scene={scene} version={version}）：{exc.msg}")
+            return {}
+        return {dimension.key: dimension.name for dimension in snapshot.dimensions}
+
     async def load_published(self, scene: str, version: int) -> RubricSnapshot:
         """加载「**已发布**」版本的快照，并校验磁盘文件未被发布后偷改。
 

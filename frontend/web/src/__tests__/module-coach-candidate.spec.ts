@@ -85,3 +85,31 @@ describe("coach 方法论候选页", () => {
     expect(wrapper.text()).not.toContain("不采纳理由");
   });
 });
+
+describe("coach 候选页的维度中文名（A16）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listFeedback.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("优先显示方法论里的中文维度名，而不是内部 key", async () => {
+    mocks.listCandidates.mockResolvedValue({
+      data: { data: [{ ...CANDIDATES[0], dimension_name: "成果量化" }] },
+    });
+
+    const wrapper = await mountPage();
+
+    // 精确断言维度标签本身（不能用整行文本：source_ref 里也含「成果量化」，会假绿）
+    expect(wrapper.find('[data-testid="candidate-dimension"]').text()).toBe("成果量化");
+  });
+
+  it("后端没给中文名时回落成 key，页面照样可读", async () => {
+    mocks.listCandidates.mockResolvedValue({
+      data: { data: [{ ...CANDIDATES[0], dimension_name: "" }] },
+    });
+
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="candidate-dimension"]').text()).toBe("impact_quantification");
+  });
+});
