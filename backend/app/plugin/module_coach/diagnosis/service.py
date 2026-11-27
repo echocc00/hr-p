@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.enums import RET
@@ -36,6 +37,7 @@ from ..case.event_service import EVENT_DIAGNOSIS_COMPLETED, CaseEventService
 from ..feedback.schema import FEEDBACK_TARGET_DIAGNOSIS
 from ..feedback.service import FeedbackService
 from ..llm.client import LLMClient
+from ..resume.schema import ResumeStructure
 from ..resume.service import ResumeService
 from ..resume.structure import extract_resume_structure
 from ..rubric.manifest import build_manifest, load_dimension_payload
@@ -139,7 +141,7 @@ class DiagnosisService:
         if existing:
             return await self.report_detail(existing.id)
 
-        structure = await extract_resume_structure(resume.raw_text)
+        structure = await self._resume_structure(resume)
         criteria_text = await self._criteria_text(rubric, resume.raw_text)
         prompt = build_diagnosis_prompt(rubric, structure, resume.raw_text, criteria_text=criteria_text)
         result = await LLMClient().chat_json(
@@ -186,6 +188,42 @@ class DiagnosisService:
             payload={"report_id": report.id, "rubric_version": rubric.version},
         )
         return await self.report_detail(report.id)
+
+    async def _resume_structure(self, resume) -> ResumeStructure:
+        """取简历的结构化信息 —— **优先复用上传时已经抽好的那份**。
+
+        **为什么要复用**：简历上传时已经抽过一次（用户决策②「上传即抽取」，
+        结果存在 ``coach_resume.structure_json``）。诊断若再抽一次，
+        同一份简历就要付两次 LLM 成本，且两次结果可能不一致
+        （模型非确定性）→ 诊断结论会飘。故：
+
+        - 已有结构化结果 → 直接复用（零调用、零成本、可复现）；
+        - 没有（旧简历 / 当时抽取失败）→ 现场抽一次。
+
+        **本方法只读，不写回**：诊断路径不直接改简历行
+        （「可见性由 scoped CRUD 承担」是本仓的硬约束）——
+        需要把抽取结果落库，走简历侧的 ``extract_structure``（重抽端点）。
+
+        参数:
+        - resume (CoachResumeModel): 简历行。
+
+        返回:
+        - ResumeStructure: 结构化简历。
+
+        异常:
+        - CustomException: 简历没有可抽取的文本时抛出。
+        """
+        if resume.structure_status == 1 and resume.structure_json:
+            try:
+                return ResumeStructure.model_validate_json(resume.structure_json)
+            except ValidationError:
+                # 存档里的 JSON 坏了 → 当作没有，现场重抽
+                logger.warning(f"简历结构化结果损坏，重新抽取（resume_id={resume.id}）")
+
+        if not resume.raw_text:
+            raise CustomException(msg="诊断失败，简历尚未解析出文本")
+
+        return await extract_resume_structure(resume.raw_text)
 
     async def _criteria_text(self, rubric: RubricSnapshot, raw_text: str) -> str | None:
         """按需装载评判标准（两段式）。

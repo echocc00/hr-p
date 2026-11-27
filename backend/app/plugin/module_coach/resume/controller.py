@@ -26,6 +26,33 @@ async def upload_resume_controller(
     return SuccessResponse(data=result_dict, msg="上传简历成功")
 
 
+@CoachResumeRouter.post(
+    "/{id}/extract",
+    summary="抽取（或重抽）简历结构化信息",
+    response_model=ResponseSchema[ResumeOutSchema],
+)
+async def extract_resume_structure_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:resume:create"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    id: Annotated[int, Path(description="简历ID", ge=1)],
+) -> JSONResponse:
+    """重抽结构化信息。
+
+    **权限串沿用** ``module_coach:resume:create``（N1：不新增权限串，
+    避免改动底座种子数据）—— 它是「写」动作，与上传同一档。
+
+    参数:
+    - auth (AuthSchema): 认证信息。
+    - db (AsyncSession): 数据库会话。
+    - id (int): 简历 ID。
+
+    返回:
+    - JSONResponse: 简历响应（含结构化结果与状态）。
+    """
+    result_dict: ResumeOutSchema = await ResumeService(auth, db).extract_structure(id=id)
+    return SuccessResponse(data=result_dict, msg="抽取简历结构化信息成功")
+
+
 @CoachResumeRouter.get("/detail/{id}", summary="获取简历详情", response_model=ResponseSchema[ResumeOutSchema])
 async def get_resume_detail_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:resume:detail"]))],

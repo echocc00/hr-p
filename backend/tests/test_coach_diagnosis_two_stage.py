@@ -123,12 +123,20 @@ class _Run:
 
 
 class _FakeResume:
-    """被诊断的简历（最小替身）。"""
+    """被诊断的简历（最小替身）。
+
+    ``structure_status`` / ``structure_json`` 是「上传即抽取」后简历行上多出来的两列 ——
+    诊断侧会先看有没有现成的抽取结果可复用，替身必须带上这两个字段
+    （否则诊断连「有没有现成结果」都问不出来）。
+    """
 
     def __init__(self) -> None:
         self.id = 3
         self.case_id = 7
         self.raw_text = RESUME_TEXT
+        # 没有现成的抽取结果 → 诊断会现场抽一次（与本文件其余用例的预期一致）
+        self.structure_status = 0
+        self.structure_json = None
 
 
 class _FakeDb:

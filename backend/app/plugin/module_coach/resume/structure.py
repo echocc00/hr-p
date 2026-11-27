@@ -30,10 +30,12 @@ def build_extraction_prompt(raw_text: str) -> str:
         "你是简历结构化助手。请从以下简历原文中抽取结构化信息，"
         "只输出 JSON，不要输出任何解释文字。\n"
         "JSON 结构：\n"
-        '{"name": str|null, "summary": str|null, '
+        '{"name": str|null, "phone": str|null, "email": str|null, "summary": str|null, '
         '"experiences": [{"company": str|null, "title": str|null, '
         '"period": str|null, "bullets": [str]}], '
         '"education": [str], "skills": [str], "projects": [str]}\n'
+        "**experiences 按时间倒序排列（最近的一段经历排在最前面）**；"
+        "原文里没有的信息一律填 null，不要编造。\n"
         f"\n简历原文：\n{raw_text}"
     )
 

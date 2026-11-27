@@ -7,6 +7,13 @@ from app.core.base_schema import AuthSchema, PageResultSchema
 from app.core.exceptions import CustomException
 from app.utils.common_util import search_to_dict
 
+# 简历侧的依赖只取「数据层 + 可见性条件 + 领域模型」——
+# **不 import resume.service**（它 import 本模块，会成环）。
+# 简历可见性仍然随所属案件（``resume/scope.py``），与这里同一口径。
+from ..resume.crud import CoachResumeCRUD
+from ..resume.model import CoachResumeModel
+from ..resume.schema import ResumeStructure
+from ..resume.scope import build_resume_scope_condition
 from .crud import CoachCaseCRUD
 from .event_service import EVENT_CASE_STAGE_CHANGED, CaseEventService
 from .model import CoachCaseModel
@@ -19,7 +26,6 @@ from .schema import (
 )
 from .scope import build_case_scope_condition
 from .stage import assert_stage_transition
-
 
 class CaseService:
     """辅导案件服务层。
@@ -120,6 +126,68 @@ class CaseService:
         if not obj:
             raise CustomException(msg="更新失败，该案件不存在或无权操作")
         obj = await crud.update(id=id, data=data)
+        return CaseOutSchema.model_validate(obj)
+
+    async def apply_extracted_profile(self, case_id: int, resume_id: int) -> CaseOutSchema:
+        """把简历的 AI 抽取结果应用到档案（**只填空位**）。
+
+        **只填空位，不覆盖已有值**（用户决策② / N2：AI 不直接改档案）：
+        顾问手填过的字段优先 —— AI 抽错了也不会污染主数据。
+
+        **映射表（口径明确才映射，不猜）**：
+
+        | 档案字段 | 来源 |
+        |---|---|
+        | ``phone`` | 抽取结果的 ``phone`` |
+        | ``email`` | 抽取结果的 ``email`` |
+        | ``current_company`` | ``experiences[0].company``（最近一段，抽取时按时间倒序） |
+        | ``current_title`` | ``experiences[0].title`` |
+
+        **不映射的字段**：``name``（建档必填、非空，天然不会被覆盖）、
+        ``expected_salary`` / ``source`` / ``intention`` / ``tags`` / ``notes``
+        —— 抽取结果里没有可靠来源，**宁可留空也不猜**。
+
+        参数:
+        - case_id (int): 档案（案件）ID。
+        - resume_id (int): 简历 ID。
+
+        返回:
+        - CaseOutSchema: 案件响应模型。
+
+        异常:
+        - CustomException: 档案/简历不存在或无权操作、简历不属于该档案、
+          简历尚无抽取结果时抛出。
+        """
+        crud = await self.scoped_crud()
+        case = await crud.get(id=case_id)
+        if not case:
+            raise CustomException(msg="应用失败，该档案不存在或无权操作")
+
+        # 简历可见性随所属案件（同一套口径）
+        resume_condition = await build_resume_scope_condition(CoachResumeModel, self.auth, self.db)
+        resume = await CoachResumeCRUD(self.auth, self.db, scope_condition=resume_condition).get(id=resume_id)
+        if not resume:
+            raise CustomException(msg="应用失败，该简历不存在或无权查看")
+        if resume.case_id != case_id:
+            raise CustomException(msg="应用失败，该简历不属于这个档案")
+        if resume.structure_status != 1 or not resume.structure_json:
+            reason = resume.structure_error or "该简历还没有抽取结果"
+            raise CustomException(msg=f"应用失败：{reason}")
+
+        structure = ResumeStructure.model_validate_json(resume.structure_json)
+        latest = structure.experiences[0] if structure.experiences else None
+        mapping: dict[str, str] = {
+            "phone": structure.phone or "",
+            "email": structure.email or "",
+            "current_company": (latest.company if latest else "") or "",
+            "current_title": (latest.title if latest else "") or "",
+        }
+        # 只填空位：档案里已经有值的字段一律不动
+        updates = {key: value for key, value in mapping.items() if value and not getattr(case, key, None)}
+        if not updates:
+            return CaseOutSchema.model_validate(case)
+
+        obj = await crud.update(id=case_id, data=CaseUpdateSchema(**updates))
         return CaseOutSchema.model_validate(obj)
 
     async def update_stage(self, id: int, stage: int) -> CaseOutSchema:

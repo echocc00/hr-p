@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema, PageResultSchema
 from app.core.exceptions import CustomException
+from app.core.logger import logger
 from app.utils.common_util import search_to_dict
 
 from ..case.crud import CoachCaseCRUD
@@ -11,9 +12,18 @@ from ..setting import coach_settings
 from .crud import CoachResumeCRUD
 from .model import CoachResumeModel
 from .parser import ALLOWED_MIME, MIME_DOC, MIME_DOCX, MIME_PDF, extract_text
-from .schema import ResumeCreateSchema, ResumeOutSchema, ResumeQueryParam
+from .schema import (
+    STRUCTURE_STATUS_EXTRACTED,
+    STRUCTURE_STATUS_FAILED,
+    STRUCTURE_STATUS_NOT_EXTRACTED,
+    ResumeCreateSchema,
+    ResumeOutSchema,
+    ResumeQueryParam,
+    ResumeUpdateSchema,
+)
 from .scope import build_resume_scope_condition
 from .storage import build_remote_path, remove_temp_file, suffix_of, upload_local_file, write_temp_file
+from .structure import extract_resume_structure
 
 # 各格式的文件头（magic bytes）：客户端上报的 content_type 可以伪造，
 # 文件头不会 —— 用来挡住「改名成 .pdf 的任意文件」被存进存储适配器。
@@ -189,8 +199,72 @@ class ResumeService:
             raise CustomException(msg=f"简历文本尚不可用：{reason}")
         return resume.raw_text
 
+    async def extract_structure(self, id: int) -> ResumeOutSchema:
+        """抽取（或重抽）简历的结构化信息并落库。
+
+        **抽取失败不抛错**：失败原因写进 ``structure_status=2`` + ``structure_error``，
+        简历本身仍在库里、顾问仍可查看原文 —— AI 挂了不该让简历「消失」。
+
+        参数:
+        - id (int): 简历 ID。
+
+        返回:
+        - ResumeOutSchema: 简历响应模型（含结构化结果与状态）。
+
+        异常:
+        - CustomException: 简历不存在或当前用户无权查看时抛出。
+        """
+        resume = await self.detail(id)
+
+        # ① 文本没解析出来 → 没有可抽取的原料，直接给出可读原因
+        if not resume.raw_text:
+            reason = resume.parse_error or "简历尚未解析出文本"
+            await self._save_structure(id, status=STRUCTURE_STATUS_FAILED, structure_json=None, error=f"没有可抽取的文本：{reason}")
+            return await self.detail(id)
+
+        # ② 调模型抽取；失败 → 记失败原因，**不抛错**（上传/重试都不该被 AI 的故障打断）
+        try:
+            structure = await extract_resume_structure(resume.raw_text)
+        except Exception as exc:  # noqa: BLE001 - 抽取失败要落成可读原因，而不是 500
+            logger.warning(f"简历结构化抽取失败（resume_id={id}）：{exc!s}")
+            await self._save_structure(id, status=STRUCTURE_STATUS_FAILED, structure_json=None, error=str(exc)[:500])
+            return await self.detail(id)
+
+        await self._save_structure(
+            id,
+            status=STRUCTURE_STATUS_EXTRACTED,
+            structure_json=structure.model_dump_json(),
+            error=None,
+        )
+        return await self.detail(id)
+
+    async def _save_structure(self, id: int, status: int, structure_json: str | None, error: str | None) -> None:
+        """把抽取结果与状态写回简历行。
+
+        参数:
+        - id (int): 简历 ID。
+        - status (int): 抽取状态。
+        - structure_json (str | None): 结构化结果 JSON。
+        - error (str | None): 失败原因。
+
+        返回:
+        - None。
+        """
+        await CoachResumeCRUD(self.auth, self.db).update(
+            id=id,
+            data=ResumeUpdateSchema(
+                structure_json=structure_json,
+                structure_status=status,
+                structure_error=error,
+            ),
+        )
+
     async def upload(self, case_id: int, file: UploadFile) -> ResumeOutSchema:
         """上传简历文件：落存储适配器 + 抽取纯文本 + 落库。
+
+        **上传成功后顺带做一次结构化抽取**（用户决策②：上传即 AI 抽取）：
+        顾问上传完就能看到「这份简历里读到了什么」，不用再点一次。
+        抽取失败**不阻塞上传** —— 失败原因写进 ``structure_error``，可手动重试。
 
         参数:
         - case_id (int): 所属案件 ID。
@@ -248,5 +322,10 @@ class ResumeService:
                 parse_error=parse_error,
             )
         )
-        return ResumeOutSchema.model_validate(obj)
+
+        # ⑧ 上传即抽取（用户决策②）：顾问传完就能看到「这份简历里读到了什么」。
+        #     抽取失败**不阻塞上传** —— 失败原因写进 structure_error，可手动重试。
+        if raw_text:
+            obj = await self.extract_structure(obj.id)
+        return obj
 

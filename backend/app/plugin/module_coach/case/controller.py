@@ -17,7 +17,14 @@ from .communication_service import CommunicationService
 from .event_controller import CoachCaseEventRouter  # noqa: F401
 from .round_schema import CaseRoundCreateSchema, CaseRoundOutSchema, CaseRoundStatusUpdateSchema
 from .round_service import CaseRoundService
-from .schema import CaseCreateSchema, CaseOutSchema, CaseQueryParam, CaseStageUpdateSchema, CaseUpdateSchema
+from .schema import (
+    CaseCreateSchema,
+    CaseOutSchema,
+    CaseProfileApplySchema,
+    CaseQueryParam,
+    CaseStageUpdateSchema,
+    CaseUpdateSchema,
+)
 from .service import CaseService
 from .workbench_controller import CoachWorkbenchRouter  # noqa: F401
 
@@ -69,6 +76,35 @@ async def update_case_controller(
 ) -> JSONResponse:
     result_dict: CaseOutSchema = await CaseService(auth, db).update(id=id, data=data)
     return SuccessResponse(data=result_dict, msg="更新案件成功")
+
+
+@CoachCaseRouter.post(
+    "/apply-profile",
+    summary="把简历的AI抽取结果应用到档案",
+    response_model=ResponseSchema[CaseOutSchema],
+)
+async def apply_case_profile_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:case:update"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    data: Annotated[CaseProfileApplySchema, Body(description="应用参数")],
+) -> JSONResponse:
+    """把简历抽取结果应用到档案（**只填空位**，不覆盖顾问手填的值）。
+
+    权限串沿用 ``module_coach:case:update``（N1：不新增权限串）。
+
+    参数:
+    - auth (AuthSchema): 认证信息。
+    - db (AsyncSession): 数据库会话。
+    - data (CaseProfileApplySchema): 应用参数。
+
+    返回:
+    - JSONResponse: 案件响应。
+    """
+    result_dict: CaseOutSchema = await CaseService(auth, db).apply_extracted_profile(
+        case_id=data.case_id,
+        resume_id=data.resume_id,
+    )
+    return SuccessResponse(data=result_dict, msg="应用简历抽取结果成功")
 
 
 @CoachCaseRouter.patch("/stage/{id}", summary="流转案件阶段", response_model=ResponseSchema[CaseOutSchema])

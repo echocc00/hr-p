@@ -68,6 +68,17 @@ class CaseStageUpdateSchema(BaseModel):
     stage: int = Field(..., ge=0, le=5, description="阶段(0待筛 1待沟通 2辅导中 3已面试 4已成交 5已流失)")
 
 
+class CaseProfileApplySchema(BaseModel):
+    """把简历的 AI 抽取结果应用到档案的入参。
+
+    **必须同时给档案与简历**：简历 ID 决定「取哪份抽取结果」，
+    案件 ID 决定「写到哪个档案」—— 后端会校验两者确实相关。
+    """
+
+    case_id: int = Field(..., ge=1, description="档案(案件)ID")
+    resume_id: int = Field(..., ge=1, description="简历ID")
+
+
 class CaseOutSchema(CaseCreateSchema, BaseSchema, UserBySchema):
     """响应模型"""
 
