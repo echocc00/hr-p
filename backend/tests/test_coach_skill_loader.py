@@ -207,6 +207,13 @@ def test_count_tokens_fails_loudly_when_vendored_table_is_missing(tmp_path: Path
     这条是「离线」那条的**反面**：缓存目录指到空目录 + 断网 → 必须抛可读错误。
     没有它，缺表时 tiktoken 会**默默联网下载**（容器首次启动就要出网，
     无出网环境里则表现为运行期 500，而不是一条红测试）。
+
+    ⚠️ **这条必须能区分「离线预检拦下」与「断网后异常被兜住」**（修复轮 3 补）：
+    断网后 tiktoken 的下载失败会被 ``manifest.py`` 里宽泛的 ``except Exception``
+    转成 ``CustomException``，而那条**通用**消息里**也含缓存目录** ——
+    所以只断言「消息里有缓存目录」，**把预检整段删掉这条测试照样绿**（守护无牙）。
+    预检自己的消息含特征片段「不允许运行时联网下载」，通用兜底的那条**没有**这半句 →
+    下面的特征断言才是**有牙**的那条。
     """
     monkeypatch.setattr(coach_settings, "LLM_TOKENIZER_CACHE_DIR", tmp_path / "empty-cache")
     _reset_encoding_cache()
@@ -222,6 +229,13 @@ def test_count_tokens_fails_loudly_when_vendored_table_is_missing(tmp_path: Path
 
     assert "no-such" not in str(exc.value)
     assert str(coach_settings.LLM_TOKENIZER_CACHE_DIR) in str(exc.value), "错误消息必须指明缓存目录"
+
+    # **区分力断言（修复轮 3 补）**：必须是「离线预检」主动拦下的，
+    # 而不是「断网后 tiktoken 抛错、被宽泛 except 兜住」顺带带出缓存目录。
+    # 特征片段取自生产代码里预检那条消息（manifest.py 的 _get_encoding），
+    # 宽泛兜底转出来的那条通用消息里**没有**这半句 —— 撤掉预检，这条必红。
+    assert "不允许运行时联网下载" in str(exc.value), "必须由离线预检拦下（而不是靠断网后异常被兜住）"
+    assert not list(coach_settings.LLM_TOKENIZER_CACHE_DIR.glob("*")), "失败后不得把编码表下载下来"
 
 
 def test_count_tokens_raises_readable_error_when_encoding_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:

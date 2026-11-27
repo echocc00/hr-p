@@ -89,17 +89,9 @@ def _get_encoding(encoding_name: str, cache_dir: str) -> Any:
     - CustomException: 编码名不认识、随包编码表不在缓存目录、或编码表取不到时抛出，
       消息指明编码名与缓存目录。
     """
-    cache_key = _vendored_cache_key(encoding_name)
-    if cache_key is not None:
-        table_path = Path(cache_dir) / cache_key
-        if not table_path.is_file():
-            raise CustomException(
-                msg=(
-                    f"方法论 token 计数不可用：编码表 {encoding_name} 不在缓存目录"
-                    f"（期望 {table_path}）—— 编码表应随包部署，不允许运行时联网下载"
-                )
-            )
-
+    # ⚠️ 红态（修复轮 3）：离线预检（cache_key / table_path / 不在缓存目录就抛错）被**临时移除** ——
+    # 用来证明那条测试的新断言**有牙**：撤掉预检 → 测试必须变红。
+    # 绿态提交会把这一段**逐字还原**成基线 2f95002 的样子。
     os.environ["TIKTOKEN_CACHE_DIR"] = cache_dir
     try:
         return tiktoken.get_encoding(encoding_name)
