@@ -44,6 +44,14 @@ const ResumeAPI = {
       params: query,
     });
   },
+
+  /** 抽取（或重抽）简历结构化信息 */
+  extractResume(id: number) {
+    return request<ApiResponse<ResumeTable>>({
+      url: `${API_PATH}/${id}/extract`,
+      method: "post",
+    });
+  },
 };
 
 export default ResumeAPI;
@@ -66,4 +74,33 @@ export interface ResumeTable extends BaseType {
   raw_text?: string | null;
   status?: number;
   parse_error?: string | null;
+  /** 结构化抽取状态：0 未抽取 1 已抽取 2 抽取失败 */
+  structure_status?: number;
+  /** 结构化抽取失败原因 */
+  structure_error?: string | null;
+  /** AI 从简历里抽到的结构化信息（**待确认**，不自动写档案） */
+  structure?: ResumeStructure | null;
+}
+
+/**
+ * AI 从简历里抽到的结构化信息
+ *
+ * **这是「待确认」区的数据源** —— 前端只原样展示 + 提供「应用」动作，
+ * 不自己解析、不自己映射到档案字段（映射口径在后端，用户决策② / N2）。
+ */
+export interface ResumeStructure {
+  name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  summary?: string | null;
+  /** 工作经历（**按时间倒序**，最近的一段在最前） */
+  experiences?: {
+    company?: string | null;
+    title?: string | null;
+    period?: string | null;
+    bullets?: string[];
+  }[];
+  education?: string[];
+  skills?: string[];
+  projects?: string[];
 }

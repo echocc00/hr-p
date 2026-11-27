@@ -1,22 +1,25 @@
 <!--
-  案件详情 —— 案件基本信息 + **事件时间轴** + **沟通轮次** + **沟通提纲**
+  档案页（案件详情）—— 一个候选人的**全部材料与作业面**
 
   语义要点：
-  - 时间轴是「这个案件上发生过什么」的唯一落点（后端事件表只追加）；
+  - **档案 = 案件**（用户决策①）：本页顶部是档案信息（客户信息），下面挂材料与作业；
+  - 事件时间轴是「这个案件上发生过什么」的唯一落点（后端事件表只追加）；
   - 事件类型给中文名，阶段变更给**人话**摘要（「待筛 → 待沟通」），
-    其余事件给键值摘要 —— 猎头看的是事实，不是 JSON；
+    其余事件给键值摘要 —— 顾问看的是事实，不是 JSON；
   - 载荷只展示后端给的事实字段，页面不做二次加工（不推测、不补写）；
   - 沟通轮次是「多轮迭代」的**容器**：每轮显示序号、状态、目标、小结，
     以及**挂在该轮上的沟通记录**；没归轮的沟通单独列一栏（不藏起来）；
   - **沟通提纲**是「这次电话怎么聊」的产物：五段（本次目标 / 必问清单 /
     建议话术 / 风险预警 / 收尾确认项）**原样展示** —— 后端给什么就显示什么，
-    前端不解析、不改写、不补写（提纲正文是自由文本）。
+    前端不解析、不改写、不补写（提纲正文是自由文本）；
+  - **AI 提取待确认区**：简历上传后 AI 抽到的信息放在这里，顾问点「应用到档案」
+    才写档案 —— 前端**不自己拼字段去改档案**（口径在后端，用户决策② / N2）。
 -->
 <template>
   <div class="p-4 flex flex-col gap-4">
     <header class="flex items-start justify-between gap-2 flex-wrap">
       <div>
-        <h1 class="text-sm font-medium">案件详情</h1>
+        <h1 class="text-sm font-medium">候选人档案</h1>
         <p v-if="caseInfo" class="text-xs text-g-600 mt-1" data-testid="case-summary">
           {{ caseInfo.name || "—" }}
           <span v-if="caseInfo.job_title"> · {{ caseInfo.job_title }}</span>
@@ -52,6 +55,226 @@
       {{ prepError }}
     </p>
 
+    <!-- ① 档案信息（客户信息） -->
+    <section
+      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+      data-testid="case-profile-section"
+    >
+      <h2 class="text-sm font-medium mb-2">档案信息</h2>
+      <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        <label class="flex flex-col gap-1 text-xs">
+          <span>姓名</span>
+          <input
+            v-model="profileForm.name"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-name"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>手机号</span>
+          <input
+            v-model="profileForm.phone"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-phone"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>微信</span>
+          <input
+            v-model="profileForm.wechat"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-wechat"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>邮箱</span>
+          <input
+            v-model="profileForm.email"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-email"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>来源渠道</span>
+          <input
+            v-model="profileForm.source"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-source"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>当前公司</span>
+          <input
+            v-model="profileForm.current_company"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-current-company"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>当前职位</span>
+          <input
+            v-model="profileForm.current_title"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-current-title"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>期望薪资</span>
+          <input
+            v-model="profileForm.expected_salary"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-expected-salary"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>意向强度</span>
+          <select
+            v-model="profileForm.intention"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-intention"
+          >
+            <option value="">未填</option>
+            <option v-for="item in INTENTION_OPTIONS" :key="item.value" :value="item.value">
+              {{ item.label }}
+            </option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>标签</span>
+          <input
+            v-model="profileForm.tags"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-tags"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs grow col-span-2 lg:col-span-3">
+          <span>备注</span>
+          <textarea
+            v-model="profileForm.notes"
+            rows="2"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="profile-notes"
+          />
+        </label>
+      </div>
+      <div class="flex gap-2 mt-3">
+        <button
+          type="button"
+          class="px-3 py-1 rounded text-xs bg-primary text-white disabled:opacity-50"
+          :disabled="savingProfile"
+          data-testid="profile-save"
+          @click="saveProfile"
+        >
+          {{ savingProfile ? "保存中…" : "保存档案" }}
+        </button>
+      </div>
+    </section>
+
+    <!-- ② 材料区：简历 + AI 提取待确认 -->
+    <section
+      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+      data-testid="case-material-section"
+    >
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h2 class="text-sm font-medium">材料</h2>
+        <form class="flex gap-2 items-center" @submit.prevent="submitUpload">
+          <input ref="fileInput" type="file" accept=".pdf,.doc,.docx" data-testid="resume-file" />
+          <button
+            type="submit"
+            class="px-3 py-1 rounded text-xs bg-primary text-white disabled:opacity-50"
+            :disabled="uploading"
+            data-testid="resume-upload"
+          >
+            {{ uploading ? "上传中…" : "上传简历" }}
+          </button>
+        </form>
+      </div>
+
+      <table class="w-full text-xs mt-2">
+        <thead>
+          <tr class="text-left text-g-600">
+            <th class="py-1">文件名</th>
+            <th class="py-1">解析状态</th>
+            <th class="py-1">AI 抽取</th>
+            <th class="py-1">上传时间</th>
+            <th class="py-1">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in resumes" :key="item.id" class="border-t border-(--default-border)">
+            <td class="py-1">{{ item.file_name }}</td>
+            <td class="py-1">{{ resumeStatusText(item.status) }}</td>
+            <td class="py-1">{{ structureStatusText(item.structure_status) }}</td>
+            <td class="py-1">{{ item.created_time || "—" }}</td>
+            <td class="py-1">
+              <div class="flex gap-2 items-center flex-wrap">
+                <button
+                  type="button"
+                  class="px-2 py-1 rounded border border-(--default-border)"
+                  :disabled="runningResumeId === item.id"
+                  data-testid="run-diagnosis"
+                  @click="runDiagnosis(item)"
+                >
+                  开始诊断
+                </button>
+                <button
+                  type="button"
+                  class="px-2 py-1 rounded border border-(--default-border)"
+                  :disabled="reextractingResumeId === item.id"
+                  data-testid="resume-reextract"
+                  @click="reextract(item)"
+                >
+                  重抽
+                </button>
+                <button
+                  type="button"
+                  class="px-2 py-1 rounded border border-(--default-border)"
+                  :disabled="!item.structure"
+                  data-testid="profile-apply"
+                  @click="applyProfile(item)"
+                >
+                  应用到档案
+                </button>
+              </div>
+            </td>
+          </tr>
+          <tr v-if="!resumes.length">
+            <td colspan="5" class="py-3 text-g-600">还没有上传简历</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- AI 提取待确认：原样展示后端给的内容，不解析、不改写 -->
+      <div v-if="pendingStructure" class="mt-3 pt-3 border-t border-(--default-border)">
+        <h3 class="text-xs font-medium">AI 提取到（待确认，尚未写入档案）</h3>
+        <ul class="mt-1 flex flex-col gap-1 text-xs" data-testid="structure-preview">
+          <li v-if="pendingStructure.name">姓名：{{ pendingStructure.name }}</li>
+          <li v-if="pendingStructure.phone">手机号：{{ pendingStructure.phone }}</li>
+          <li v-if="pendingStructure.email">邮箱：{{ pendingStructure.email }}</li>
+          <li v-if="pendingStructure.summary">概述：{{ pendingStructure.summary }}</li>
+          <li v-for="(exp, index) in pendingStructure.experiences ?? []" :key="index">
+            经历{{ index + 1 }}：{{ exp.company || "—" }} · {{ exp.title || "—" }}
+            <span v-if="exp.period">（{{ exp.period }}）</span>
+            <span v-for="bullet in exp.bullets ?? []" :key="bullet"> · {{ bullet }}</span>
+          </li>
+          <li v-if="pendingStructure.skills?.length">技能：{{ pendingStructure.skills.join("、") }}</li>
+        </ul>
+      </div>
+
+      <p v-if="structureError" class="text-xs text-danger mt-2" data-testid="structure-error">
+        {{ structureError }}
+      </p>
+    </section>
+
     <section
       v-if="callPrep"
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
@@ -74,41 +297,24 @@
       </div>
     </section>
 
-    <section class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)">
-      <h2 class="text-sm font-medium mb-2">事件时间轴</h2>
-      <table class="w-full text-xs" data-testid="case-timeline">
-        <thead>
-          <tr class="text-left text-g-600">
-            <th class="py-1">发生时间</th>
-            <th class="py-1">事件类型</th>
-            <th class="py-1">摘要</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="event in events"
-            :key="event.id"
-            class="border-t border-(--default-border)"
-            data-testid="case-event-row"
-          >
-            <td class="py-1">{{ event.occurred_at || "—" }}</td>
-            <td class="py-1">
-              {{ eventTypeLabel(event.event_type) }}
-              <span class="text-g-600">{{ eventTypeRaw(event.event_type) }}</span>
-            </td>
-            <td class="py-1" data-testid="case-event-summary">{{ payloadSummary(event) }}</td>
-          </tr>
-          <tr v-if="!events.length">
-            <td colspan="3" class="py-3 text-g-600" data-testid="case-timeline-empty">
-              暂无事件
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    <!-- ③ 沟通区：轮次 + 录入沟通记录 -->
+    <section
+      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+      data-testid="case-communication-section"
+    >
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h2 class="text-sm font-medium">沟通</h2>
+        <button
+          type="button"
+          class="px-3 py-1 rounded border border-(--default-border) text-xs"
+          :disabled="creatingRound"
+          data-testid="round-create"
+          @click="createRound"
+        >
+          {{ creatingRound ? "创建中…" : "新建一轮沟通" }}
+        </button>
+      </div>
 
-    <section class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)">
-      <h2 class="text-sm font-medium mb-2">沟通轮次</h2>
       <div
         v-for="round in rounds"
         :key="round.id"
@@ -119,6 +325,17 @@
           <span class="font-medium">第 {{ round.round_no }} 轮</span>
           <span class="text-g-600">{{ roundStatusText(round.status) }}</span>
           <span v-if="round.started_at" class="text-g-600">{{ round.started_at }}</span>
+          <!-- 轮次状态流转：只给后端认的四个状态 -->
+          <select
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            :value="round.status ?? 0"
+            data-testid="round-status-select"
+            @change="changeRoundStatus(round, $event)"
+          >
+            <option v-for="item in ROUND_STATUS_OPTIONS" :key="item.value" :value="item.value">
+              {{ item.label }}
+            </option>
+          </select>
         </div>
         <p v-if="round.goal" class="text-xs mt-1">目标：{{ round.goal }}</p>
         <p v-if="round.summary" class="text-xs mt-1">小结：{{ round.summary }}</p>
@@ -155,11 +372,136 @@
           </li>
         </ul>
       </div>
+
+      <!-- 录入沟通记录 -->
+      <form
+        class="mt-3 pt-3 border-t border-(--default-border) flex flex-col gap-2"
+        data-testid="communication-form"
+        @submit.prevent="submitCommunication"
+      >
+        <h3 class="text-xs font-medium">录入沟通记录</h3>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>本次目标</span>
+          <input
+            v-model="communicationForm.goal"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="communication-goal"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>聊到</span>
+          <textarea
+            v-model="communicationForm.discussed"
+            rows="2"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="communication-discussed"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>候选人的顾虑</span>
+          <input
+            v-model="communicationForm.concerns"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="communication-concerns"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>结论</span>
+          <input
+            v-model="communicationForm.outcome"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="communication-outcome"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span>下一步</span>
+          <input
+            v-model="communicationForm.next_action"
+            type="text"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="communication-next-action"
+          />
+        </label>
+        <button
+          type="submit"
+          class="px-3 py-1 rounded text-xs bg-primary text-white self-start disabled:opacity-50"
+          :disabled="submittingCommunication"
+          data-testid="communication-submit"
+        >
+          {{ submittingCommunication ? "录入中…" : "录入沟通记录" }}
+        </button>
+      </form>
+    </section>
+
+    <!-- ④ 推进区：阶段流转 -->
+    <section
+      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+      data-testid="case-stage-section"
+    >
+      <h2 class="text-sm font-medium mb-2">推进</h2>
+      <div class="flex items-center gap-2 text-xs flex-wrap">
+        <span>当前阶段：{{ stageText(caseInfo?.stage) }}</span>
+        <!--
+          阶段流转：**只展示后端给的合法去向**（allowed_next_stages），
+          前端不再用 `(stage + 1) % 6` 猜下一步 —— 猜法在「已流失」这种终态上
+          会发出必然被拒的请求（5→0）。无合法去向时整个控件不渲染。
+        -->
+        <select
+          v-if="caseInfo?.allowed_next_stages?.length"
+          class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+          data-testid="case-stage-select"
+          @change="advanceStage($event)"
+        >
+          <option value="">流转阶段…</option>
+          <option v-for="target in caseInfo.allowed_next_stages" :key="target" :value="target">
+            {{ stageText(target) }}
+          </option>
+        </select>
+      </div>
+    </section>
+
+    <!-- ⑤ 事件时间轴 -->
+    <section class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)">
+      <h2 class="text-sm font-medium mb-2">事件时间轴</h2>
+      <table class="w-full text-xs" data-testid="case-timeline">
+        <thead>
+          <tr class="text-left text-g-600">
+            <th class="py-1">发生时间</th>
+            <th class="py-1">事件类型</th>
+            <th class="py-1">摘要</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="event in events"
+            :key="event.id"
+            class="border-t border-(--default-border)"
+            data-testid="case-event-row"
+          >
+            <td class="py-1">{{ event.occurred_at || "—" }}</td>
+            <td class="py-1">
+              {{ eventTypeLabel(event.event_type) }}
+              <span class="text-g-600">{{ eventTypeRaw(event.event_type) }}</span>
+            </td>
+            <td class="py-1" data-testid="case-event-summary">{{ payloadSummary(event) }}</td>
+          </tr>
+          <tr v-if="!events.length">
+            <td colspan="3" class="py-3 text-g-600" data-testid="case-timeline-empty">
+              暂无事件
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
+import { ElMessage } from "element-plus";
+
 import CaseAPI, {
   type CallPrep,
   type CaseCommunication,
@@ -167,12 +509,38 @@ import CaseAPI, {
   type CaseRound,
   type CaseTable,
 } from "@/api/module_coach/case";
+import DiagnosisAPI from "@/api/module_coach/diagnosis";
+import ResumeAPI, { type ResumeTable } from "@/api/module_coach/resume";
 
 /** 案件阶段（与后端 coach_case.stage 注释一致） */
 const STAGE_TEXT: string[] = ["待筛", "待沟通", "辅导中", "已面试", "已成交", "已流失"];
 
-/** 轮次状态（与后端 coach_case_round.status 注释一致） */
+/** 沟通轮次状态（与后端 coach_case_round.status 注释一致） */
 const ROUND_STATUS_TEXT: string[] = ["准备中", "沟通中", "已复盘", "已放弃"];
+
+/** 轮次状态下拉项（值 = 后端 status 口径） */
+const ROUND_STATUS_OPTIONS: { value: number; label: string }[] = [
+  { value: 0, label: "准备中" },
+  { value: 1, label: "沟通中" },
+  { value: 2, label: "已复盘" },
+  { value: 3, label: "已放弃" },
+];
+
+/** 意向强度选项（值 = 后端 intention 口径） */
+const INTENTION_OPTIONS: { value: number; label: string }[] = [
+  { value: 0, label: "未知" },
+  { value: 1, label: "很低" },
+  { value: 2, label: "较低" },
+  { value: 3, label: "一般" },
+  { value: 4, label: "较高" },
+  { value: 5, label: "很高" },
+];
+
+/** 简历解析状态（与后端 coach_resume.status 注释一致） */
+const RESUME_STATUS_TEXT: string[] = ["待解析", "已解析", "解析失败"];
+
+/** 结构化抽取状态（与后端 coach_resume.structure_status 注释一致） */
+const STRUCTURE_STATUS_TEXT: string[] = ["未抽取", "已抽取", "抽取失败"];
 
 /**
  * 提纲五段（与后端 coach_call_prep 的列一一对应）
@@ -196,16 +564,70 @@ const EVENT_TYPE_TEXT: Record<string, string> = {
 };
 
 const route = useRoute();
+const router = useRouter();
 
 const caseInfo = ref<CaseTable | null>(null);
 const events = ref<CaseEvent[]>([]);
 const rounds = ref<CaseRound[]>([]);
 const communications = ref<CaseCommunication[]>([]);
+const resumes = ref<ResumeTable[]>([]);
 const loading = ref(false);
 const errorMsg = ref("");
 const callPrep = ref<CallPrep | null>(null);
 const prepLoading = ref(false);
 const prepError = ref("");
+
+const savingProfile = ref(false);
+const uploading = ref(false);
+const runningResumeId = ref<number | null>(null);
+const reextractingResumeId = ref<number | null>(null);
+const creatingRound = ref(false);
+const submittingCommunication = ref(false);
+
+/** 简历上传控件（上传后要清空，否则同一文件不能重复选） */
+const fileInput = ref<HTMLInputElement | null>(null);
+
+/** 档案信息表单（客户信息） */
+const profileForm = reactive<{
+  name: string;
+  phone: string;
+  wechat: string;
+  email: string;
+  source: string;
+  current_company: string;
+  current_title: string;
+  expected_salary: string;
+  intention: string;
+  tags: string;
+  notes: string;
+}>({
+  name: "",
+  phone: "",
+  wechat: "",
+  email: "",
+  source: "",
+  current_company: "",
+  current_title: "",
+  expected_salary: "",
+  intention: "",
+  tags: "",
+  notes: "",
+});
+
+/** 沟通记录录入表单 */
+const communicationForm = reactive<{
+  goal: string;
+  discussed: string;
+  concerns: string;
+  outcome: string;
+  next_action: string;
+}>({
+  goal: "",
+  discussed: "",
+  concerns: "",
+  outcome: "",
+  next_action: "",
+});
 
 const caseId = computed(() => {
   const raw = route.query.id;
@@ -223,6 +645,14 @@ function roundStatusText(status?: number): string {
   return ROUND_STATUS_TEXT[status ?? 0] ?? "未知";
 }
 
+function resumeStatusText(status?: number): string {
+  return RESUME_STATUS_TEXT[status ?? 0] ?? "未知";
+}
+
+function structureStatusText(status?: number): string {
+  return STRUCTURE_STATUS_TEXT[status ?? 0] ?? "未知";
+}
+
 /** 挂在某一轮上的沟通记录 */
 function communicationsOf(roundId?: number): CaseCommunication[] {
   if (roundId === undefined || roundId === null) return [];
@@ -231,6 +661,26 @@ function communicationsOf(roundId?: number): CaseCommunication[] {
 
 /** 没归到任何一轮的沟通（不藏起来 —— 单列一栏） */
 const looseCommunications = computed(() => communications.value.filter((item) => !item.round_id));
+
+/**
+ * 待确认的 AI 抽取结果（取第一份有结构的简历）
+ *
+ * **只展示，不自动写档案** —— 顾问点「应用到档案」才落（N2）。
+ */
+const pendingStructure = computed(() => {
+  for (const item of resumes.value) {
+    if (item.structure) return item.structure;
+  }
+  return null;
+});
+
+/** 抽取失败的原因（取第一份失败的简历） */
+const structureError = computed(() => {
+  for (const item of resumes.value) {
+    if (item.structure_status === 2) return item.structure_error || "抽取失败";
+  }
+  return "";
+});
 
 /**
  * 提纲归属的**轮次序号**
@@ -278,6 +728,21 @@ function readableError(err: unknown, fallback: string): string {
   return raw || fallback;
 }
 
+/** 把案件行灌进档案表单（空值统一成空串，避免表单显示 undefined） */
+function fillProfileForm(info: CaseTable | null): void {
+  profileForm.name = info?.name ?? "";
+  profileForm.phone = info?.phone ?? "";
+  profileForm.wechat = info?.wechat ?? "";
+  profileForm.email = info?.email ?? "";
+  profileForm.source = info?.source ?? "";
+  profileForm.current_company = info?.current_company ?? "";
+  profileForm.current_title = info?.current_title ?? "";
+  profileForm.expected_salary = info?.expected_salary ?? "";
+  profileForm.intention = info?.intention === undefined || info?.intention === null ? "" : String(info.intention);
+  profileForm.tags = info?.tags ?? "";
+  profileForm.notes = info?.notes ?? "";
+}
+
 async function loadDetail(): Promise<void> {
   const id = caseId.value;
   if (id === null) {
@@ -287,20 +752,239 @@ async function loadDetail(): Promise<void> {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const [detail, timeline, roundList, communicationList] = await Promise.all([
+    const [detail, timeline, roundList, communicationList, resumePage] = await Promise.all([
       CaseAPI.detailCase(id),
       CaseAPI.timeline(id),
       CaseAPI.listRounds(id),
       CaseAPI.listCommunications(id),
+      ResumeAPI.listResume({ page_no: 1, page_size: 50, case_id: id }),
     ]);
     caseInfo.value = detail.data.data;
     events.value = timeline.data.data ?? [];
     rounds.value = roundList.data.data ?? [];
     communications.value = communicationList.data.data ?? [];
+    resumes.value = resumePage?.data?.data?.items ?? [];
+    fillProfileForm(caseInfo.value);
   } catch (err) {
-    errorMsg.value = readableError(err, "案件详情加载失败");
+    errorMsg.value = readableError(err, "档案加载失败");
   } finally {
     loading.value = false;
+  }
+}
+
+/**
+ * 保存档案信息
+ *
+ * **只提交档案字段**（不含阶段 —— 阶段要走阶段机，见「推进」区）。
+ * 空串按「清空该字段」提交（后端是局部更新：未传的字段不动）。
+ */
+async function saveProfile(): Promise<void> {
+  const id = caseId.value;
+  if (id === null) {
+    errorMsg.value = "缺少案件 ID";
+    return;
+  }
+  savingProfile.value = true;
+  errorMsg.value = "";
+  try {
+    const res = await CaseAPI.updateCase(id, {
+      name: profileForm.name.trim(),
+      phone: profileForm.phone.trim(),
+      wechat: profileForm.wechat.trim(),
+      email: profileForm.email.trim(),
+      source: profileForm.source.trim(),
+      current_company: profileForm.current_company.trim(),
+      current_title: profileForm.current_title.trim(),
+      expected_salary: profileForm.expected_salary.trim(),
+      intention: profileForm.intention === "" ? null : Number(profileForm.intention),
+      tags: profileForm.tags.trim(),
+      notes: profileForm.notes.trim(),
+    });
+    caseInfo.value = res.data.data;
+    ElMessage.success("档案已保存");
+  } catch (err) {
+    errorMsg.value = readableError(err, "档案保存失败");
+  } finally {
+    savingProfile.value = false;
+  }
+}
+
+/** 上传简历（上传后 AI 自动抽取，结果落在「待确认」区） */
+async function submitUpload(): Promise<void> {
+  const id = caseId.value;
+  const file = fileInput.value?.files?.[0];
+  if (id === null) {
+    errorMsg.value = "缺少案件 ID";
+    return;
+  }
+  if (!file) {
+    errorMsg.value = "请选择要上传的简历文件";
+    return;
+  }
+  uploading.value = true;
+  errorMsg.value = "";
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("case_id", String(id));
+    await ResumeAPI.uploadResume(form);
+    ElMessage.success("简历已上传");
+    if (fileInput.value) fileInput.value.value = "";
+    await loadResumes();
+  } catch (err) {
+    errorMsg.value = readableError(err, "简历上传失败");
+  } finally {
+    uploading.value = false;
+  }
+}
+
+async function loadResumes(): Promise<void> {
+  const id = caseId.value;
+  if (id === null) return;
+  try {
+    const res = await ResumeAPI.listResume({ page_no: 1, page_size: 50, case_id: id });
+    resumes.value = res?.data?.data?.items ?? [];
+  } catch (err) {
+    errorMsg.value = readableError(err, "简历列表加载失败");
+  }
+}
+
+/** 抽取失败时手动重抽 */
+async function reextract(item: ResumeTable): Promise<void> {
+  if (item.id === undefined) return;
+  reextractingResumeId.value = item.id;
+  errorMsg.value = "";
+  try {
+    await ResumeAPI.extractResume(item.id);
+    ElMessage.success("已重新抽取");
+    await loadResumes();
+  } catch (err) {
+    errorMsg.value = readableError(err, "重新抽取失败");
+  } finally {
+    reextractingResumeId.value = null;
+  }
+}
+
+/**
+ * 把 AI 抽取结果应用到档案
+ *
+ * **走后端专门端点**：映射口径（哪些字段、从哪儿取）在后端，
+ * 前端不自己拼字段去改档案（N2：不猜、不越权）。
+ */
+async function applyProfile(item: ResumeTable): Promise<void> {
+  const id = caseId.value;
+  if (id === null || item.id === undefined) return;
+  errorMsg.value = "";
+  try {
+    const res = await CaseAPI.applyProfile({ case_id: id, resume_id: item.id });
+    caseInfo.value = res.data.data;
+    fillProfileForm(caseInfo.value);
+    ElMessage.success("已应用到档案（只填空位）");
+  } catch (err) {
+    errorMsg.value = readableError(err, "应用到档案失败");
+  }
+}
+
+/** 开始诊断（针对某一份简历） */
+async function runDiagnosis(item: ResumeTable): Promise<void> {
+  const id = caseId.value;
+  if (id === null || item.id === undefined) return;
+  runningResumeId.value = item.id;
+  errorMsg.value = "";
+  try {
+    const res = await DiagnosisAPI.runDiagnosis({ case_id: id, resume_id: item.id });
+    const report = res.data.data;
+    ElMessage.success("诊断完成");
+    await router.push({ path: "/coach/diagnosis", query: { id: String(report.id) } });
+  } catch (err) {
+    errorMsg.value = readableError(err, "诊断启动失败");
+  } finally {
+    runningResumeId.value = null;
+  }
+}
+
+/** 新建一轮沟通 */
+async function createRound(): Promise<void> {
+  const id = caseId.value;
+  if (id === null) return;
+  creatingRound.value = true;
+  errorMsg.value = "";
+  try {
+    await CaseAPI.createRound({ case_id: id, goal: communicationForm.goal.trim() || undefined });
+    ElMessage.success("已新建一轮沟通");
+    await loadDetail();
+  } catch (err) {
+    errorMsg.value = readableError(err, "新建轮次失败");
+  } finally {
+    creatingRound.value = false;
+  }
+}
+
+/** 流转轮次状态 */
+async function changeRoundStatus(round: CaseRound, event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  const target = Number(select.value);
+  if (round.id === undefined || !Number.isFinite(target)) return;
+  errorMsg.value = "";
+  try {
+    await CaseAPI.updateRoundStatus(round.id, { status: target });
+    ElMessage.success("轮次状态已更新");
+    await loadDetail();
+  } catch (err) {
+    errorMsg.value = readableError(err, "轮次状态流转失败");
+  }
+}
+
+/** 录入沟通记录 */
+async function submitCommunication(): Promise<void> {
+  const id = caseId.value;
+  if (id === null) return;
+  submittingCommunication.value = true;
+  errorMsg.value = "";
+  try {
+    await CaseAPI.createCommunication({
+      case_id: id,
+      kind: 0,
+      goal: communicationForm.goal.trim(),
+      discussed: communicationForm.discussed.trim(),
+      concerns: communicationForm.concerns.trim(),
+      outcome: communicationForm.outcome.trim(),
+      next_action: communicationForm.next_action.trim(),
+    });
+    ElMessage.success("沟通记录已录入");
+    communicationForm.goal = "";
+    communicationForm.discussed = "";
+    communicationForm.concerns = "";
+    communicationForm.outcome = "";
+    communicationForm.next_action = "";
+    await loadDetail();
+  } catch (err) {
+    errorMsg.value = readableError(err, "沟通记录录入失败");
+  } finally {
+    submittingCommunication.value = false;
+  }
+}
+
+/**
+ * 推进阶段
+ *
+ * 只提交后端给的合法去向（下拉框里就没有别的选项）。
+ */
+async function advanceStage(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  const raw = select.value;
+  const target = Number(raw);
+  const id = caseId.value;
+  if (id === null || !raw || !Number.isFinite(target)) return;
+  // 复位：同一个目标不重复提交（浏览器不刷新，select 保持原值）
+  select.value = "";
+  errorMsg.value = "";
+  try {
+    const res = await CaseAPI.updateCaseStage(id, { stage: target });
+    caseInfo.value = res.data.data;
+    ElMessage.success(`阶段已流转到「${stageText(caseInfo.value?.stage)}」`);
+  } catch (err) {
+    errorMsg.value = readableError(err, "阶段流转失败");
   }
 }
 

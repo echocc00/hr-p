@@ -50,6 +50,20 @@ const CaseAPI = {
     });
   },
 
+  /**
+   * 把简历的 AI 抽取结果应用到档案（**只填空位**，不覆盖顾问手填的值）
+   *
+   * 契约来源：backend/app/plugin/module_coach/case/controller.py
+   * 权限串：module_coach:case:update
+   */
+  applyProfile(body: CaseProfileApplyForm) {
+    return request<ApiResponse<CaseTable>>({
+      url: `${API_PATH}/apply-profile`,
+      method: "post",
+      data: body,
+    });
+  },
+
   deleteCase(body: number[]) {
     return request<ApiResponse>({
       url: `${API_PATH}/delete`,
@@ -168,6 +182,27 @@ export interface CaseTable extends BaseType {
    * 发出必然被拒的请求）→ 只展示后端给的合法去向；空数组 = 无处可去。
    */
   allowed_next_stages?: number[];
+  // ── 档案（客户信息）字段：档案 = 案件（用户决策①）────────────────
+  /** 手机号 */
+  phone?: string | null;
+  /** 微信 */
+  wechat?: string | null;
+  /** 邮箱 */
+  email?: string | null;
+  /** 来源渠道 */
+  source?: string | null;
+  /** 当前公司 */
+  current_company?: string | null;
+  /** 当前职位 */
+  current_title?: string | null;
+  /** 期望薪资（自由文本） */
+  expected_salary?: string | null;
+  /** 意向强度：0 未知 1 很低 2 较低 3 一般 4 较高 5 很高 */
+  intention?: number | null;
+  /** 标签（逗号分隔） */
+  tags?: string | null;
+  /** 备注 */
+  notes?: string | null;
 }
 
 /** 新增 / 编辑案件表单 */
@@ -176,6 +211,24 @@ export interface CaseForm extends BaseFormType {
   job_title?: string;
   job_company?: string;
   jd_text?: string;
+  // ── 档案（客户信息）字段 ────────────────────────────────
+  phone?: string;
+  wechat?: string;
+  email?: string;
+  source?: string;
+  current_company?: string;
+  current_title?: string;
+  expected_salary?: string;
+  /** 意向强度（null = 清空；0-5） */
+  intention?: number | null;
+  tags?: string;
+  notes?: string;
+}
+
+/** 把简历的 AI 抽取结果应用到档案的入参 */
+export interface CaseProfileApplyForm {
+  case_id: number;
+  resume_id: number;
 }
 
 /** 阶段流转表单 */
