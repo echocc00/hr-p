@@ -71,6 +71,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # 方法论文件（容器内是 /app/rubric/resume/v1.yaml，宿主机是 <repo>/rubric/resume/v1.yaml）
 DEFAULT_RUBRIC_FILE = REPO_ROOT / "rubric" / "resume" / "v1.yaml"
 
+# 方法论场景目录（默认取「版本号最大」的那一份）
+DEFAULT_RUBRIC_SCENE_DIR = REPO_ROOT / "rubric" / "resume"
+
+# 方法论文件名的版本号正则：v12.yaml → 12
+_VERSION_FILE_RE = re.compile(r"^v(\d+)\.yaml$")
+
 # 维度 key 的正则：rubric YAML 里形如 "  - key: impact_quantification"
 _DIMENSION_KEY_RE = re.compile(r"^\s*-\s*key:\s*([A-Za-z0-9_\-]+)\s*$", re.MULTILINE)
 
@@ -91,6 +97,31 @@ _DRAFT_MARKERS = ("沟通纪要",)
 _CALLPREP_MARKERS = ("沟通提纲", "must_ask", "talking_points")
 
 
+def latest_rubric_file(scene_dir: Path = DEFAULT_RUBRIC_SCENE_DIR) -> Path:
+    """取方法论目录里**版本号最大**的那份文件。
+
+    **为什么不能写死 v1**：后端的诊断会**把模型返回的维度 key 对齐到当前生效的方法论**
+    （``diagnosis/service.py::_align_to_rubric``）—— 对不上直接 502「模型返回了不在当前生效
+    方法论维度中的判断」。所以只要仓库里发布了新一版方法论，假网关就**必须**跟着换，
+    否则「模型返回的维度不在方法论里」→ 诊断整体失败。
+
+    参数:
+    - scene_dir (Path): 方法论场景目录。
+
+    返回:
+    - Path: 版本号最大的文件；目录不存在或没有 v<n>.yaml 时返回兜底的 v1 路径。
+    """
+    best: tuple[int, Path] | None = None
+    if scene_dir.is_dir():
+        for path in scene_dir.glob("v*.yaml"):
+            matched = _VERSION_FILE_RE.match(path.name)
+            if matched and (best is None or int(matched.group(1)) > best[0]):
+                best = (int(matched.group(1)), path)
+    if best is None:
+        return DEFAULT_RUBRIC_FILE
+    return best[1]
+
+
 def resolve_rubric_file(explicit: str | None = None) -> Path:
     """定位方法论 YAML 文件。
 
@@ -103,7 +134,7 @@ def resolve_rubric_file(explicit: str | None = None) -> Path:
     candidate = explicit or os.environ.get("MOCK_LLM_RUBRIC_FILE")
     if candidate:
         return Path(candidate).expanduser()
-    return DEFAULT_RUBRIC_FILE
+    return latest_rubric_file()
 
 
 def load_dimension_keys(rubric_file: Path) -> list[str]:
@@ -464,7 +495,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--rubric-file",
         default=None,
-        help="方法论 YAML 路径（默认 <仓库根>/rubric/resume/v1.yaml，可用 MOCK_LLM_RUBRIC_FILE 覆盖）",
+        help="方法论 YAML 路径（默认取 rubric/resume/ 下**版本号最大**的一份，可用 MOCK_LLM_RUBRIC_FILE 覆盖）",
     )
     return parser.parse_args(argv)
 

@@ -293,15 +293,42 @@ AUTH_HEADER="Authorization: Bearer ${TOKEN}"
 
 # ---------------------------------------------------------------------------
 # 第 ③ 步：发布方法论
+#
+# **发布「版本号最大」的那一份**，不写死 v1 ——
+# 后端诊断会把模型返回的维度 key 对齐到**当前生效**的方法论
+# （diagnosis/service.py::_align_to_rubric：对不上直接 502）。
+# 仓库里出了 v2 之后还发布 v1，产品就会退回旧方法论 → 假网关与真方法论对不上 → 诊断 502。
 # ---------------------------------------------------------------------------
 step_head "发布方法论"
+
+RUBRIC_FILE_PATH="$(python3 - "$ROOT" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+best = None
+for path in (root / "rubric" / "resume").glob("v*.yaml"):
+    matched = re.fullmatch(r"v(\d+)\.yaml", path.name)
+    if matched and (best is None or int(matched.group(1)) > best[0]):
+        best = (int(matched.group(1)), path)
+print(f"resume/v{best[0]}.yaml" if best else "")
+PY
+)"
+RUBRIC_FILE_VERSION="$(printf '%s' "$RUBRIC_FILE_PATH" | sed -E 's#^resume/v([0-9]+)\.yaml$#\1#')"
+
 http POST "${API_BASE}/coach/rubric/publish" \
   -H "$AUTH_HEADER" -H "Content-Type: application/json" \
-  -d '{"scene":"resume","file_path":"resume/v1.yaml"}'
+  -d "{\"scene\":\"resume\",\"file_path\":\"${RUBRIC_FILE_PATH}\"}"
 if [ "$HTTP_STATUS" = "200" ]; then
   RUBRIC_VERSION="$(json_get "$HTTP_BODY" "data.version")"
   step_ok "POST /coach/rubric/publish → HTTP 200"
-  step_info "生效版本：v${RUBRIC_VERSION}（scene=resume，file_path=resume/v1.yaml）"
+  step_info "生效版本：v${RUBRIC_VERSION}（scene=resume，file_path=${RUBRIC_FILE_PATH}）"
+  if [ "$RUBRIC_VERSION" != "$RUBRIC_FILE_VERSION" ]; then
+    step_fail "生效版本号 v${RUBRIC_VERSION} 与文件版本号 v${RUBRIC_FILE_VERSION} 不一致（发布记录与资产错位）"
+  else
+    step_ok "发布记录版本号与文件名版本号一致（v${RUBRIC_VERSION}）"
+  fi
 else
   step_fail "POST /coach/rubric/publish → HTTP ${HTTP_STATUS}（期望 200）"
   step_info "响应：$(printf '%s' "$HTTP_BODY" | head -c 300)"

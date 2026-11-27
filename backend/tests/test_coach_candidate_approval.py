@@ -29,6 +29,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -43,6 +44,7 @@ from app.plugin.module_coach.feedback.model import CoachRubricCandidateModel
 from app.plugin.module_coach.feedback.schema import CANDIDATE_STATUS_PENDING
 from app.plugin.module_coach.rubric.loader import parse_rubric_yaml
 from app.plugin.module_coach.rubric.model import CoachRubricVersionModel
+from app.plugin.module_coach.setting import coach_settings
 
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_INTEGRATION") != "1",
@@ -267,6 +269,27 @@ async def _published_versions(scene: str) -> list[int]:
         return [int(row) for row in rows]
 
 
+def _disk_rubric_versions(scene: str) -> list[int]:
+    """读**磁盘上**该场景的方法论资产版本号（写了文件，但未必已发布）。
+
+    与 ``_published_versions`` 的区别：这里看的是资产目录 —— 管理员手写了 ``v<n>.yaml``
+    但还没发布时，它同样占着版本号（``service.next_version`` 的口径）。
+
+    参数:
+    - scene (str): 场景。
+
+    返回:
+    - list[int]: 版本号列表（升序）。
+    """
+    scene_dir = Path(coach_settings.RUBRIC_DIR) / scene
+    versions: list[int] = []
+    for path in scene_dir.glob("v*.yaml"):
+        stem = path.stem
+        if stem.startswith("v") and stem[1:].isdigit():
+            versions.append(int(stem[1:]))
+    return sorted(versions)
+
+
 def _ensure_rubric_published(test_client, auth_headers) -> tuple[int, str]:
     """确保 resume 场景有生效方法论（真实仓库资产），返回 ``(version, checksum)``。
 
@@ -402,7 +425,16 @@ def test_approved_draft_is_persisted_and_reloadable(test_client, auth_headers, m
 
     # 版本号在场景内唯一：草案的版本号必须大于该场景已发布过的所有版本号
     published_versions = asyncio_run(_published_versions("resume"))
-    assert next_version == max(published_versions) + 1
+    assert next_version > max(published_versions), (
+        "草案版本号必须大于该场景已发布过的所有版本号"
+    )
+    # 且必须避开**磁盘上尚未发布**的资产版本号 ——
+    # service.next_version 的口径是 max(已发布版本, 磁盘资产版本) + 1：
+    # 只看已发布版本，会与管理员手写但还没发布的 v<n>.yaml 撞号（版本号在场景内必须唯一）。
+    disk_versions = _disk_rubric_versions("resume")
+    assert next_version == max([*published_versions, *disk_versions]) + 1, (
+        f"下一版本号必须避开已发布 {published_versions} 与磁盘资产 {disk_versions}"
+    )
 
 
 # ============================================================

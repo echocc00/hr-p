@@ -170,6 +170,35 @@ docker compose -f docker/docker-compose.dev.yaml up -d backend
 > `host.docker.internal` 在 Docker Desktop 上原生可用；Linux 上 compose 已给 backend 服务配了
 > `extra_hosts: ["host.docker.internal:host-gateway"]`（见 `docker/docker-compose.dev.yaml`）。
 
+### 改方法论（rubric）并让它生效
+
+方法论 = **一个版本 = 一个 YAML = 一套维度 + 档位标准 + 出处**（`rubric/<scene>/v<n>.yaml`）。
+场景（scene）目前只有 `resume` 与 `call` 两个标签；**内容真正影响产品的地方只有 `resume` 场景**：
+诊断读它的当前生效版，沟通提纲读「诊断报告那一版」，采纳反馈按它的维度归属。
+（`call` 场景写了**不生效** —— 只有方法论查看页/技能包编译会碰它，详见 `docs/遗留债清单.md` A15。）
+
+改方法论的三步：
+
+```bash
+# ① 写/改 rubric/resume/v<n+1>.yaml（维度权重之和必须 = 1.0；source_ref 必填）
+# ② 重启假 LLM 网关 —— 它默认取「版本号最大」的那份方法论，不重启会对不上维度
+./scripts/dev_stack.sh restart
+# ③ 发布并验证（金路径第 ③ 步会自动发布最大版本，并断言「发布记录版本号 == 文件名版本号」）
+HRP_BACKEND_ROOT_URL=http://127.0.0.1:8001 ./scripts/verify_skeleton_flow.sh
+```
+
+也可以只发布不跑金路径：
+
+```bash
+curl -X POST http://127.0.0.1:8001/api/v1/coach/rubric/publish \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"scene":"resume","file_path":"resume/v2.yaml"}'
+```
+
+> ⚠️ **维度 key 换了，历史采纳率不会跟着换**：采纳率按 `dimension_key` 聚合，换版后
+> `by_dimension` 会**同时出现新旧 key**，`by_version` 能区分是哪一版产生的行 —— 这是有意的
+> （证据不许丢），看数时**按 by_version 切**，别把新旧 key 加在一起算。
+
 ### 本地开发栈（一键起停）
 
 四个进程凑成一个能干活的环境：假 LLM 网关（9099）· 假 ASR 网关（9098）· 后端（8001）· 前端 dev（9528）。
