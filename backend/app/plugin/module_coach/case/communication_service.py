@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -28,6 +29,7 @@ from ..diagnosis.scope import build_case_scoped_condition
 from .communication_model import CoachCommunicationModel
 from .communication_schema import CommunicationCreateSchema
 from .event_service import EVENT_COMMUNICATION_CREATED, CaseEventService
+from .round_model import CoachCaseRoundModel
 from .round_service import CoachCaseRoundCRUD
 from .scope import ensure_case_visible
 from .scoped_crud import CaseDownstreamCRUD
@@ -175,6 +177,14 @@ class CommunicationService:
            错误信息指名「无法录入沟通记录」，用例据此断言「拦下它的是哪一道闸门」；
         ② 轮次可见**且**属于该案件（轮次与案件不匹配 = 数据串味，直接拒）。
 
+        **轮次兜底（没给 ``round_id`` → 归到该案件的最新一轮）**：
+        不归轮次的沟通，候选人档案页就**看不到「哪一轮聊了什么」** —— 每轮下面
+        都是空的，所有对话堆在页面最底部的「未归轮次的沟通」区，还分不清哪条属于
+        哪一轮（实测缺陷：UI 的录入/上传/确认三条链路都不传轮次）。
+        口径：**最新一轮 = ``round_no`` 最大的那一轮**；该案件**还没有轮次** →
+        保持 ``None``（没轮次可归，不硬造一个）。
+        显式传了 ``round_id`` → **照它的来**（兜底不得覆盖显式意图）。
+
         **顺序**：先校验、后写行 —— 闸门在任何 INSERT **之前**触发，
         越权请求**不会留下任何行**（用例按事务内计数断言这一点）。
         事件写入在行之后：事件语义是「沟通已录入」，必须晚于那一行存在。
@@ -186,7 +196,7 @@ class CommunicationService:
 
         参数:
         - case_id (int): 所属案件 ID。
-        - round_id (int | None): 所属轮次 ID（可空 —— 未归轮的沟通先记着）。
+        - round_id (int | None): 所属轮次 ID；None → **兜底到最新一轮**。
         - kind (int): 来源（0 人工录入 / 1 AI 产出）。
         - goal (str | None): 沟通目标。
         - discussed (str | None): 沟通内容原文。
@@ -206,6 +216,9 @@ class CommunicationService:
             db=self.db,
             action="无法录入沟通记录",
         )
+        if round_id is None:
+            # 兜底：没指定轮次 → 归到该案件的最新一轮（没有轮次则保持 None）
+            round_id = await self._latest_round_id(case_id=case_id)
         if round_id is not None:
             await self._ensure_round_in_case(round_id=round_id, case_id=case_id)
 
@@ -229,6 +242,28 @@ class CommunicationService:
             payload={"round_id": round_id},
         )
         return obj
+
+    async def _latest_round_id(self, case_id: int) -> int | None:
+        """取该案件的**最新一轮**（``round_no`` 最大那轮）的 ID；还没有轮次 → ``None``。
+
+        **口径**：与「最新一轮」在别处的用法一致 —— ``round_no`` 最大的那一轮。
+        只看**未软删**的轮次（软删的轮次不该再算「最新」）。
+
+        参数:
+        - case_id (int): 案件 ID。
+
+        返回:
+        - int | None: 最新一轮的 ID；该案件还没有轮次时返回 ``None``。
+        """
+        row = (
+            await self.db.execute(
+                select(CoachCaseRoundModel.id)
+                .where(CoachCaseRoundModel.case_id == case_id, CoachCaseRoundModel.is_deleted.is_(False))
+                .order_by(CoachCaseRoundModel.round_no.desc(), CoachCaseRoundModel.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        return int(row) if row is not None else None
 
     async def _ensure_round_in_case(self, round_id: int, case_id: int) -> None:
         """校验轮次存在、可见，且属于该案件。

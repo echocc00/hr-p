@@ -150,3 +150,52 @@ def test_case_list_defaults_to_newest_first(test_client, auth_headers) -> None:
         assert test_client.request(
             "DELETE", f"{base}/delete", json=[first_id, second_id], headers=auth_headers
         ).status_code == 200
+
+
+def test_communication_without_round_falls_back_to_latest_round(test_client, auth_headers) -> None:
+    """录入沟通记录**不带** ``round_id`` → 落到该案件的**最新一轮**。
+
+    这是**实测过的真实缺陷**：UI 的「录入沟通记录 / 上传材料 / 确认草稿」三条链路
+    都不传轮次 → 沟通记录全落成「未归轮次」→ 候选人档案页**每一轮下面都是空的**，
+    所有对话堆在页面最底部的「未归轮次的沟通」区，还分不清哪条属于第几轮。
+
+    修法：前端可选轮次（默认最新一轮）+ 后端兜底归最新轮（本用例守后半段）。
+    """
+    base = _base(test_client)
+    tag = uuid.uuid4().hex[:8]
+    created = test_client.post(f"{base}/create", json={"name": f"归轮次-{tag}"}, headers=auth_headers)
+    assert created.status_code in (200, 201), created.text
+    case_id = int(created.json()["data"]["id"])
+    try:
+        # 建两轮（第 2 轮 = 最新一轮）
+        round_ids: list[int] = []
+        for index in range(2):
+            round_resp = test_client.post(
+                f"{base}/rounds",
+                json={"case_id": case_id, "goal": f"第{index + 1}轮目标"},
+                headers=auth_headers,
+            )
+            assert round_resp.status_code in (200, 201), round_resp.text
+            round_ids.append(int(round_resp.json()["data"]["id"]))
+
+        # ① 不带 round_id → 落到最新一轮（第 2 轮）
+        comm = test_client.post(
+            f"{base}/communications",
+            json={"case_id": case_id, "kind": 0, "discussed": "归轮次守护内容"},
+            headers=auth_headers,
+        )
+        assert comm.status_code in (200, 201), comm.text
+        assert comm.json()["data"]["round_id"] == round_ids[1], (
+            "不带轮次时必须兜底到**最新一轮** —— 否则这条沟通在档案页按轮次看不到"
+        )
+
+        # ② 显式带 round_id（第 1 轮）→ 照它的来（兜底不得覆盖显式意图）
+        explicit = test_client.post(
+            f"{base}/communications",
+            json={"case_id": case_id, "round_id": round_ids[0], "kind": 0, "discussed": "第 1 轮补录"},
+            headers=auth_headers,
+        )
+        assert explicit.status_code in (200, 201), explicit.text
+        assert explicit.json()["data"]["round_id"] == round_ids[0], "显式指定第 1 轮必须被尊重"
+    finally:
+        assert test_client.request("DELETE", f"{base}/delete", json=[case_id], headers=auth_headers).status_code == 200

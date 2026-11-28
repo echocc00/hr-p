@@ -411,6 +411,22 @@
       >
         <h3 class="text-xs font-medium">聊天记录材料（录音 / 文字）</h3>
         <form class="flex flex-col gap-2" data-testid="recording-form" @submit.prevent="submitRecording">
+          <!--
+            **归属轮次**：默认最新一轮。材料带轮次 → 确认落沟通记录时沿用它
+            （不归属就落「未归轮次」，档案页按轮次看不到）。
+          -->
+          <label class="flex flex-col gap-1 text-xs">
+            <span>所属轮次</span>
+            <select
+              v-model.number="recordingRoundId"
+              class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+              data-testid="recording-round-select"
+            >
+              <option v-for="item in roundOptions" :key="item.id" :value="item.id">
+                {{ item.label }}
+              </option>
+            </select>
+          </label>
           <div class="flex gap-2 items-center flex-wrap">
             <input
               ref="recordingFileInput"
@@ -490,6 +506,26 @@
         @submit.prevent="submitCommunication"
       >
         <h3 class="text-xs font-medium">录入沟通记录</h3>
+        <!--
+          **归属轮次**：默认最新一轮，用户可改。
+          不归属就落「未归轮次」→ 档案页按轮次看**看不到这条**（实测缺陷：
+          每轮下面都是空的，所有对话堆在页面最底部的「未归轮次的沟通」区）。
+        -->
+        <label class="flex flex-col gap-1 text-xs">
+          <span>所属轮次</span>
+          <select
+            v-model.number="communicationRoundId"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="communication-round-select"
+          >
+            <option v-for="item in roundOptions" :key="item.id" :value="item.id">
+              {{ item.label }}
+            </option>
+          </select>
+        </label>
+        <p v-if="!rounds.length" class="text-xs text-g-600">
+          还没有沟通轮次 —— 先点「新建一轮沟通」，这条记录才会归到某一轮。
+        </p>
         <label class="flex flex-col gap-1 text-xs">
           <span>本次目标</span>
           <input
@@ -876,6 +912,44 @@ function communicationsOf(roundId?: number): CaseCommunication[] {
   return communications.value.filter((item) => item.round_id === roundId);
 }
 
+/* ── 沟通记录归属哪一轮（实测缺陷：不归属 → 档案页每轮下面都是空的）────────── */
+
+/**
+ * 轮次下拉选项（按轮次序号升序）。
+ *
+ * **为什么必须有这个选择**：沟通记录若不落轮次，候选人档案页就**看不到
+ * 「哪一轮聊了什么」** —— 每轮下面都是空的，所有对话堆在页面最底部的
+ * 「未归轮次的沟通」区，还分不清哪条属于哪几轮。
+ */
+const roundOptions = computed(() =>
+  rounds.value.map((round) => ({
+    id: round.id,
+    label: round.goal ? `第 ${round.round_no} 轮 · ${round.goal}` : `第 ${round.round_no} 轮`,
+  })),
+);
+
+/** 最新一轮（轮次序号最大的那轮）—— 默认归属 */
+const latestRound = computed(() => rounds.value[rounds.value.length - 1] ?? null);
+
+/** 录入沟通记录时归属哪一轮（默认最新一轮；null = 未归轮次） */
+const communicationRoundId = ref<number | null>(null);
+/** 上传聊天记录材料时归属哪一轮（默认最新一轮；null = 未归轮次） */
+const recordingRoundId = ref<number | null>(null);
+
+/**
+ * 轮次加载完后同步默认选中项。
+ *
+ * **保留用户已选的那一轮**（轮次状态流转等操作会重跑 loadDetail，
+ * 不能把用户选好的「第 1 轮」重置回最新一轮）；选的那一轮要是没了
+ * （被删/换案件）→ 回到最新一轮。
+ */
+function syncRoundSelection(): void {
+  const latestId = latestRound.value?.id ?? null;
+  const exists = (id: number | null): boolean => id !== null && rounds.value.some((round) => round.id === id);
+  if (!exists(communicationRoundId.value)) communicationRoundId.value = latestId;
+  if (!exists(recordingRoundId.value)) recordingRoundId.value = latestId;
+}
+
 /** 没归到任何一轮的沟通（不藏起来 —— 单列一栏） */
 const looseCommunications = computed(() => communications.value.filter((item) => !item.round_id));
 
@@ -1021,6 +1095,7 @@ async function loadDetail(): Promise<void> {
     resumes.value = resumePage?.data?.data?.items ?? [];
     recordings.value = recordingsData?.data?.data ?? [];
     fillProfileForm(caseInfo.value);
+    syncRoundSelection();
   } catch (err) {
     errorMsg.value = readableError(err, "档案加载失败");
   } finally {
@@ -1068,6 +1143,8 @@ async function submitRecording(): Promise<void> {
       form.append("text", text);
     }
     form.append("case_id", String(id));
+    // 材料也带轮次 → 顾问点「确认并落沟通记录」时**沿用**这一轮（后端 confirm 会回落到材料上的轮次）
+    if (recordingRoundId.value !== null) form.append("round_id", String(recordingRoundId.value));
     await RecordingAPI.uploadRecording(form);
     ElMessage.success("已上传，正在看抽取结果");
     if (recordingFileInput.value) recordingFileInput.value.value = "";
@@ -1362,6 +1439,9 @@ async function submitCommunication(): Promise<void> {
   try {
     await CaseAPI.createCommunication({
       case_id: id,
+      // 归属哪一轮：默认最新一轮，用户可改 —— 不传就落「未归轮次」，
+      // 档案页按轮次看会**看不到这条**（实测缺陷）。
+      round_id: communicationRoundId.value ?? undefined,
       kind: 0,
       goal: communicationForm.goal.trim(),
       discussed: communicationForm.discussed.trim(),

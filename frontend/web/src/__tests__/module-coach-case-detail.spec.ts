@@ -22,7 +22,10 @@ const mocks = vi.hoisted(() => ({
   updateCaseStage: vi.fn(),
   listRounds: vi.fn(),
   listCommunications: vi.fn(),
+  createCommunication: vi.fn(),
+  createRound: vi.fn(),
   listRecordings: vi.fn(),
+  uploadRecording: vi.fn(),
   diagnoseChat: vi.fn(),
   judgeVerdict: vi.fn(),
   confirmVerdict: vi.fn(),
@@ -36,6 +39,8 @@ vi.mock("@/api/module_coach/case", () => ({
     updateCaseStage: mocks.updateCaseStage,
     listRounds: mocks.listRounds,
     listCommunications: mocks.listCommunications,
+    createCommunication: mocks.createCommunication,
+    createRound: mocks.createRound,
   },
 }));
 
@@ -60,7 +65,7 @@ vi.mock("@/api/module_coach/resume", () => ({
 vi.mock("@/api/module_coach/recording", () => ({
   default: {
     listRecordings: mocks.listRecordings,
-    uploadRecording: vi.fn(),
+    uploadRecording: mocks.uploadRecording,
     confirmRecording: vi.fn(),
   },
 }));
@@ -593,5 +598,75 @@ describe("coach 案件详情 —— 聊天记录诊断与面试结果判定入�
       verdict: "uncertain",
       reason: "证据不足，先待定",
     });
+  });
+});
+
+describe("coach 案件详情 —— 沟通记录归属哪一轮（实测缺陷：每轮下面都是空的）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
+    mocks.createCommunication.mockResolvedValue({
+      data: { data: { id: 31, case_id: 7, round_id: 12, kind: 0, discussed: "候选人关心团队规模" } },
+    });
+    mocks.uploadRecording.mockResolvedValue({ data: { data: { id: 41, case_id: 7 } } });
+  });
+
+  it("录入沟通记录默认归属**最新一轮**，提交时带上 round_id", async () => {
+    const wrapper = await mountPage();
+
+    const select = wrapper.find('[data-testid="communication-round-select"]');
+    expect(select.exists()).toBe(true);
+    // 默认选中第 2 轮（轮次序号最大的那轮）
+    expect((select.element as HTMLSelectElement).value).toBe("12");
+
+    await wrapper.find('[data-testid="communication-discussed"]').setValue("候选人关心团队规模");
+    await wrapper.find('[data-testid="communication-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(mocks.createCommunication).toHaveBeenCalledTimes(1);
+    expect(mocks.createCommunication).toHaveBeenCalledWith(
+      expect.objectContaining({ case_id: 7, round_id: 12 }),
+    );
+  });
+
+  it("用户可以改选第 1 轮 → 提交时带第 1 轮（默认不得覆盖显式选择）", async () => {
+    const wrapper = await mountPage();
+
+    await wrapper.find('[data-testid="communication-round-select"]').setValue("11");
+    await wrapper.find('[data-testid="communication-discussed"]').setValue("第 1 轮补录");
+    await wrapper.find('[data-testid="communication-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(mocks.createCommunication).toHaveBeenCalledWith(
+      expect.objectContaining({ round_id: 11 }),
+    );
+  });
+
+  it("上传聊天记录材料也带上轮次（确认落沟通记录时沿用它）", async () => {
+    const wrapper = await mountPage();
+
+    const select = wrapper.find('[data-testid="recording-round-select"]');
+    expect((select.element as HTMLSelectElement).value).toBe("12");
+
+    await wrapper.find('[data-testid="recording-text"]').setValue("候选人：我想了解业务线的技术栈");
+    await wrapper.find('[data-testid="recording-form"]').trigger("submit");
+    await flushPromises();
+
+    expect(mocks.uploadRecording).toHaveBeenCalledTimes(1);
+    const form = mocks.uploadRecording.mock.calls[0]?.[0] as FormData;
+    expect(form.get("round_id")).toBe("12");
+    expect(form.get("case_id")).toBe("7");
+  });
+
+  it("还没有轮次时给出明确提示（别让人以为记录丢了）", async () => {
+    mocks.listRounds.mockResolvedValue({ data: { data: [] } });
+
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("还没有沟通轮次");
   });
 });
