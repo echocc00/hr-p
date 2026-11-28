@@ -224,6 +224,61 @@ describe("coach 案件详情（时间轴）", () => {
   });
 });
 
+describe("coach 案件详情 —— 案件流程图（两行流程链）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("页面顶部有流程图：阶段链 + 轮次链，一句话说清当前阶段与当前轮次", async () => {
+    const wrapper = await mountPage();
+
+    const flow = wrapper.find('[data-testid="case-progress-flow"]');
+    expect(flow.exists()).toBe(true);
+
+    // 阶段链：全部阶段名都在（后端口径 0–5）
+    const stages = flow.findAll('[data-testid="case-flow-stage"]').map((node) => node.text());
+    expect(stages).toEqual(["待筛", "待沟通", "辅导中", "已面试", "已成交", "已流失"]);
+
+    // 当前阶段高亮（CASE.stage = 1 → 待沟通）
+    const currentStage = flow.find('[data-testid="case-flow-stage"][data-state="current"]');
+    expect(currentStage.text()).toBe("待沟通");
+
+    // 轮次链：两轮都在，当前轮 = 轮次序号最大的那一轮（第 2 轮）
+    const rounds = flow.findAll('[data-testid="case-flow-round"]');
+    expect(rounds).toHaveLength(2);
+    expect(rounds[0]?.text()).toContain("第 1 轮");
+    expect(rounds[1]?.text()).toContain("第 2 轮");
+    expect(flow.find('[data-testid="case-flow-round"][data-current="true"]').text()).toContain("第 2 轮");
+
+    // 一句话结论
+    expect(flow.find('[data-testid="case-flow-summary"]').text()).toBe("当前：待沟通 · 第 2 轮（已复盘）");
+  });
+
+  it("案件还没加载出来时不显示流程图（免得先闪一个假的「待筛」）", async () => {
+    // 详情请求挂住 → 案件信息还没到
+    mocks.detailCase.mockReturnValue(new Promise(() => {}));
+
+    const wrapper = await mountPage();
+    expect(wrapper.find('[data-testid="case-progress-flow"]').exists()).toBe(false);
+  });
+
+  it("案件还没开始沟通时，流程图明确写「尚未开始沟通」，不留白屏", async () => {
+    mocks.listRounds.mockResolvedValue({ data: { data: [] } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: [] } });
+
+    const wrapper = await mountPage();
+    const flow = wrapper.find('[data-testid="case-progress-flow"]');
+
+    expect(flow.find('[data-testid="case-flow-rounds-empty"]').exists()).toBe(true);
+    expect(flow.find('[data-testid="case-flow-summary"]').text()).toBe("当前：待沟通 · 尚未开始沟通");
+  });
+});
+
 describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
   beforeEach(() => {
     vi.clearAllMocks();

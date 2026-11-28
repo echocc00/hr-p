@@ -55,6 +55,13 @@
       {{ prepError }}
     </p>
 
+    <!--
+      ⓿ 案件流程图（两行流程链）：上行阶段链、下行轮次链。
+      放在最上面 —— 「现在在哪个阶段 / 聊到第几轮 / 这一轮什么状态」是进页面第一眼
+      就要知道的事；细节仍以下方各区块为准（流程图只做**定位**，不替代内容）。
+    -->
+    <CaseProgressFlow v-if="caseInfo" :stage="caseInfo.stage" :rounds="rounds" />
+
     <!-- ① 档案信息（客户信息） -->
     <section
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
@@ -698,6 +705,7 @@ import VerdictAPI, {
   type VerdictTable,
   type VerdictValue,
 } from "@/api/module_coach/verdict";
+import CaseProgressFlow from "./components/CaseProgressFlow.vue";
 
 /** 案件阶段（与后端 coach_case.stage 注释一致） */
 const STAGE_TEXT: string[] = ["待筛", "待沟通", "辅导中", "已面试", "已成交", "已流失"];
