@@ -19,7 +19,8 @@
 1. 不传 ``round_id`` + 案件有轮次 → 落到**最新一轮**（``round_no`` 最大那轮）；
 2. 不传 ``round_id`` + 案件**没有**轮次 → 保持 ``None``（没轮次可归，不硬造一个）；
 3. 显式传了 ``round_id`` → **照它的来**（兜底不得覆盖显式意图，包括显式传第 1 轮）；
-4. 传了**别的案件**的轮次 → 仍然拒（既有闸门不被兜底绕过，且不留下任何行）。
+4. 传了**别的案件**的轮次 → 仍然拒（既有闸门不被兜底绕过，且不留下任何行）；
+5. 兜底**只作用于新记录** —— 已有的「未归轮次」沟通**原样保留**（不删、不改、不补归）。
 
 不登录、不起 HTTP —— 门禁 A 是快速门禁，而**任何一次真实登录**都会触发 SQLite 上
 ``sys_operation_log`` 的写锁挂起（D8，单次约 30s）。
@@ -111,11 +112,17 @@ async def _cleanup(case_id: int) -> None:
 
 
 async def _create_communication(case_id: int, round_id: int | None) -> CoachCommunicationModel:
-    """走服务层录入一条沟通记录（**不提交** —— 事务边界在 HTTP 层）。"""
+    """走服务层录入一条沟通记录。
+
+    ⚠️ **自己提交**：服务层只 ``flush``（事务边界在 HTTP 层），这里不提交的话
+    会话一关就回滚 → 「被拒的请求不留行」那种断言就验不到真实落库情况。
+    """
     admin_id = await _admin_id()
     async with _db() as db:
         service = CommunicationService(_admin_auth(admin_id), db)
-        return await service.create(case_id=case_id, round_id=round_id, kind=0, discussed="归轮次守护内容")
+        obj = await service.create(case_id=case_id, round_id=round_id, kind=0, discussed="归轮次守护内容")
+        await db.commit()
+        return obj
 
 
 async def _count_communications(case_id: int) -> int:
@@ -125,6 +132,30 @@ async def _count_communications(case_id: int) -> int:
             await db.execute(select(CoachCommunicationModel.id).where(CoachCommunicationModel.case_id == case_id))
         ).all()
         return len(rows)
+
+
+async def _insert_loose_communication(case_id: int, discussed: str = "历史未归轮次的沟通") -> int:
+    """直接写库造一条「未归轮次」的历史沟通记录（模拟**修复前**留下的数据）。"""
+    async with _db() as db:
+        comm = CoachCommunicationModel(
+            case_id=case_id,
+            round_id=None,
+            kind=0,
+            discussed=discussed,
+            created_id=1,
+        )
+        db.add(comm)
+        await db.commit()
+        return int(comm.id)
+
+
+async def _read_communication(comm_id: int) -> tuple[int | None, bool, str | None]:
+    """读回一条沟通记录的（轮次 ID / 是否被删 / 内容）—— 用来看它**有没有被动过**。"""
+    async with _db() as db:
+        row = (
+            await db.execute(select(CoachCommunicationModel).where(CoachCommunicationModel.id == comm_id))
+        ).scalar_one()
+        return int(row.round_id) if row.round_id is not None else None, bool(row.is_deleted), row.discussed
 
 
 def test_communication_without_round_falls_back_to_latest_round() -> None:
@@ -174,3 +205,31 @@ def test_communication_rejects_round_from_other_case() -> None:
     finally:
         asyncio.run(_cleanup(case_id))
         asyncio.run(_cleanup(other_case_id))
+
+
+def test_fallback_does_not_touch_existing_loose_communications() -> None:
+    """兜底**只作用于新记录** —— 已有的「未归轮次」沟通**原样保留**（不删、不改、不补归）。
+
+    **为什么这条必须钉死**：兜底是**写入时**的行为，绝不能顺手做成
+    「批量把历史未归轮次的记录归到某一轮」或「把它们清理掉」——
+    那是**改历史数据**。用户 2026-11-29 明确：**上线后不要删数据**。
+
+    历史上那批「未归轮次」记录被清掉，是**一次性的数据清理动作**
+    （且是**软删**，内容仍可恢复），**不是机制**。
+    """
+    case_id, round_ids = asyncio.run(_insert_case_with_rounds(1))
+    try:
+        # 先造一条「未归轮次」的历史记录（模拟修复前留下的数据）
+        loose_id = asyncio.run(_insert_loose_communication(case_id))
+        # 再走服务层录入一条**新的**（走兜底）
+        new_comm = asyncio.run(_create_communication(case_id, None))
+        assert new_comm.round_id == round_ids[0], "新记录应兜底到最新一轮"
+
+        # 历史那条：还在、没被软删、round_id 仍是 None、内容一字未改
+        round_id, is_deleted, discussed = asyncio.run(_read_communication(loose_id))
+        assert not is_deleted, "兜底不得把历史记录删掉"
+        assert round_id is None, "兜底不得顺手把历史的「未归轮次」记录归轮 —— 那是改历史数据"
+        assert discussed == "历史未归轮次的沟通", "历史记录的内容一字未改"
+        assert asyncio.run(_count_communications(case_id)) == 2, "历史记录不得被删除（两条都得在）"
+    finally:
+        asyncio.run(_cleanup(case_id))
