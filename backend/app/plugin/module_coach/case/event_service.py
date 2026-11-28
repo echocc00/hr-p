@@ -50,6 +50,7 @@ EVENT_CASE_STAGE_CHANGED = "case.stage_changed"
 EVENT_DIAGNOSIS_COMPLETED = "diagnosis.completed"
 EVENT_COMMUNICATION_CREATED = "communication.created"
 EVENT_CALLPREP_GENERATED = "callprep.generated"
+EVENT_VERDICT_CONFIRMED = "case.verdict_confirmed"
 
 # ── 事件载荷的键白名单（按事件类型声明）──────────────────────
 # 未登记的事件类型**不允许携带任何载荷** —— 「登记」是载荷入场的唯一门票。
@@ -61,6 +62,9 @@ EVENT_PAYLOAD_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     EVENT_COMMUNICATION_CREATED: frozenset({"round_id"}),
     # 提纲正文**绝不进事件** —— 与「沟通原文不进事件」同一条纪律。
     EVENT_CALLPREP_GENERATED: frozenset({"round_id", "rubric_version"}),
+    # 判定结论**只进轮次小结**，事件里只留「哪一轮、判成了什么」——
+    # 顾问的理由与沟通原话都不进事件（理由进小结，原话进沟通记录）。
+    EVENT_VERDICT_CONFIRMED: frozenset({"round_id", "verdict"}),
 }
 
 

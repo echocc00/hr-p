@@ -60,6 +60,49 @@ def select_latest_round_communications(
     return latest, [item for item in communications if item.round_id == latest]
 
 
+async def resolve_round_communications(
+    case_id: int,
+    round_id: int | None,
+    *,
+    auth: AuthSchema,
+    db: AsyncSession,
+    action: str = "无法读取该轮沟通记录",
+) -> tuple[int | None, list[CoachCommunicationModel]]:
+    """解析「要处理的那一轮」及其沟通记录。
+
+    **口径唯一**：聊天诊断（判这一轮聊得怎么样）、面试判定（判这一轮过没过）
+    问的都是「哪一轮」—— 两处各算一次必然漂移
+    （诊断判的是第 1 轮、判定读的是第 2 轮，结论就对不上了）。
+
+    口径：给了 ``round_id`` → 那一轮（轮次必须存在、可见**且**属于该案件）；
+    不给 → 该案件**最新一轮**（``round_id`` 最大那轮；全是未归轮的沟通时取全部、
+    轮次 ID 返回 ``None``）。
+
+    参数:
+    - case_id (int): 案件 ID。
+    - round_id (int | None): 轮次 ID；None 表示取最新一轮。
+    - auth (AuthSchema): 认证上下文。
+    - db (AsyncSession): 数据库会话。
+    - action (str): 报错文案里的动作名。
+
+    返回:
+    - tuple[int | None, list[CoachCommunicationModel]]: (解析出的轮次 ID, 该轮沟通记录)。
+
+    异常:
+    - CustomException: 案件不存在或无权查看、轮次不存在或与案件不匹配时抛出（4xx）。
+    """
+    await ensure_case_visible(case_id=case_id, auth=auth, db=db, action=action)
+    communications = await CommunicationService(auth, db).list_by_case(case_id=case_id)
+    if round_id is not None:
+        round_row = await CoachCaseRoundCRUD(auth, db).get(id=round_id)
+        if not round_row:
+            raise CustomException(msg="该沟通轮次不存在或无权操作")
+        if round_row.case_id != case_id:
+            raise CustomException(msg="沟通轮次与案件不匹配")
+        return round_id, [item for item in communications if item.round_id == round_id]
+    return select_latest_round_communications(communications)
+
+
 class CoachCommunicationCRUD(CaseDownstreamCRUD[CoachCommunicationModel, CommunicationCreateSchema, dict]):
     """沟通记录数据层 —— 可见性随案件走（兜底口径见 ``case/scoped_crud.py``）。"""
 

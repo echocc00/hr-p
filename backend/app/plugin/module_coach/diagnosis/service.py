@@ -33,10 +33,8 @@ from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 
-from ..case.communication_service import CommunicationService, select_latest_round_communications
+from ..case.communication_service import resolve_round_communications
 from ..case.event_service import EVENT_DIAGNOSIS_COMPLETED, CaseEventService
-from ..case.round_service import CoachCaseRoundCRUD
-from ..case.scope import ensure_case_visible
 from ..feedback.schema import FEEDBACK_TARGET_DIAGNOSIS
 from ..feedback.service import FeedbackService
 from ..llm.client import LLMClient
@@ -194,19 +192,13 @@ class DiagnosisService:
           该轮尚无沟通记录（4xx）；方法论未发布或已漂移（5xx）；
           模型返回了 call 方法论之外的维度（502）。
         """
-        await ensure_case_visible(
-            case_id=case_id,
+        round_id, target = await resolve_round_communications(
+            case_id,
+            round_id,
             auth=self.auth,
             db=self.db,
             action="无法诊断沟通记录",
         )
-
-        communications = await CommunicationService(self.auth, self.db).list_by_case(case_id=case_id)
-        if round_id is not None:
-            await self._ensure_round_in_case(round_id=round_id, case_id=case_id)
-            target = [item for item in communications if item.round_id == round_id]
-        else:
-            round_id, target = select_latest_round_communications(communications)
         if not target:
             raise CustomException(msg="该轮尚无沟通记录，无法诊断")
 
@@ -241,22 +233,6 @@ class DiagnosisService:
             findings=findings,
         )
         return await self.report_detail(report.id)
-
-    async def _ensure_round_in_case(self, round_id: int, case_id: int) -> None:
-        """校验轮次存在、可见，且属于该案件。
-
-        参数:
-        - round_id (int): 轮次 ID。
-        - case_id (int): 案件 ID。
-
-        异常:
-        - CustomException: 轮次不存在 / 无权查看，或轮次与案件不匹配时抛出（4xx）。
-        """
-        round_row = await CoachCaseRoundCRUD(self.auth, self.db).get(id=round_id)
-        if not round_row:
-            raise CustomException(msg="该沟通轮次不存在或无权操作")
-        if round_row.case_id != case_id:
-            raise CustomException(msg="沟通轮次与案件不匹配")
 
     async def _persist_report(
         self,
