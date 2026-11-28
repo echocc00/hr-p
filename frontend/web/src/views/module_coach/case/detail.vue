@@ -372,7 +372,12 @@
             class="text-xs"
             data-testid="case-communication-item"
           >
-            <p v-if="item.goal">目标：{{ item.goal }}</p>
+            <!--
+              记录级「目标」：**轮次已经有目标时不再重复显示**（轮次目标是这一轮的目标，
+              记录目标多半是同一句话，重复两行很难看）；轮次没目标时才显示记录的目标
+              —— 那是唯一一份，不显示就是丢信息。
+            -->
+            <p v-if="item.goal && !round.goal">目标：{{ item.goal }}</p>
             <p v-if="item.discussed">聊到：{{ item.discussed }}</p>
             <p v-if="item.concerns">顾虑：{{ item.concerns }}</p>
             <p v-if="item.outcome">结论：{{ item.outcome }}</p>

@@ -279,6 +279,37 @@ describe("coach 案件详情 —— 案件流程图（两行流程链）", () =>
   });
 });
 
+describe("coach 案件详情 —— 轮次目标与记录目标重复", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("轮次目标与该轮记录目标重复时，只显示一次（保留轮次目标）", async () => {
+    // 夹具里第 1 轮的 goal 与它那条沟通记录的 goal 是同一句「对齐岗位画像」
+    const wrapper = await mountPage();
+    const round = wrapper.findAll('[data-testid="case-round-item"]')[0];
+    const text = round?.text() ?? "";
+
+    const occurrences = text.split("目标：").length - 1;
+    expect(occurrences).toBe(1);
+    expect(text).toContain("目标：对齐岗位画像");
+  });
+
+  it("轮次本身没有目标时，记录级目标照常显示（不吞信息）", async () => {
+    mocks.listRounds.mockResolvedValue({ data: { data: [{ ...ROUNDS[0], goal: null }] } });
+
+    const wrapper = await mountPage();
+    const round = wrapper.findAll('[data-testid="case-round-item"]')[0];
+
+    expect(round?.text()).toContain("目标：对齐岗位画像");
+  });
+});
+
 describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
