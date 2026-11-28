@@ -4,13 +4,17 @@
 #
 # 这是一个**假 LLM 网关**（OpenAI 兼容协议），只做三件事：
 #   ① 把「简历结构化抽取」的提示词变成合法的 ResumeStructure JSON；
-#   ② 把「简历诊断」的提示词变成合法的 FindingList JSON；
+#   ② 把「诊断」（简历 / 聊天记录）的提示词变成合法的 FindingList JSON；
 #   ③ 把「沟通提纲」的提示词变成合法的 CallPrepOut JSON（五段）；
 #   ④ 把「沟通草稿抽取」的提示词变成合法的 CommunicationDraft JSON（Stage 2 语音链路）。
 #
 # 它存在的唯一理由：本地没有真实模型网关，而骨架端到端验收
 # （scripts/verify_skeleton_flow.sh 第 5 步）**必须真的调一次模型**，
 # 否则「跑得通」只是断言，不是事实。
+#
+# **维度 key 从提示词解析**（不是读方法论文件）：提示词里的维度块才是后端
+# **实际发给模型的那一份** —— 聊天诊断（call 场景）与简历诊断（resume 场景）
+# 的维度集合不同，且两个场景的方法论版本号会重号，读固定文件必然对不上。
 #
 # 边界（不要越界）：
 #   - 不做鉴权、不限流、不落库、不记业务日志；
@@ -79,6 +83,19 @@ _VERSION_FILE_RE = re.compile(r"^v(\d+)\.yaml$")
 
 # 维度 key 的正则：rubric YAML 里形如 "  - key: impact_quantification"
 _DIMENSION_KEY_RE = re.compile(r"^\s*-\s*key:\s*([A-Za-z0-9_\-]+)\s*$", re.MULTILINE)
+
+# 提示词里「评判维度」块的起始标记（维度块在提示词里是**后端实际发给模型的那一份**）
+_DIMENSION_BLOCK_MARKER = "评判维度"
+
+# 被诊断材料的段落标记（按出现顺序取第一个命中的）
+# 「简历原文」= 简历诊断；「沟通记录（聊天记录）」= 聊天诊断；
+# 「上一轮沟通记录」= 沟通提纲（提纲载荷不用证据，留着兜底）。
+_MATERIAL_MARKERS = (
+    "简历原文：",
+    "简历原文:",
+    "沟通记录（聊天记录）：",
+    "上一轮沟通记录：",
+)
 
 # 提示词里的场景标记
 _DIAGNOSIS_MARKERS = ("dimension_key", "评判维度", "findings")
@@ -161,6 +178,61 @@ def load_dimension_keys(rubric_file: Path) -> list[str]:
     return keys
 
 
+def parse_dimension_keys_from_prompt(user_message: str) -> list[str]:
+    """从提示词的「评判维度」块里解析维度 key。
+
+    **为什么从提示词解析，而不是读方法论文件**：提示词里的维度块是
+    **后端实际发给模型的那一份** —— 场景、方法论版本、维度 key 全在里面。
+    读文件只是「猜」后端在用哪一版：两个场景的方法论版本号会**重号**
+    （resume v1 与 call v1 **都存在**是常态）→ 读固定的那份文件，
+    聊天诊断（call 场景）必然返回 resume 的维度 key → 服务层直接 502。
+
+    只解析「评判维度」到下一个空行之间的那一段：沟通原文里若恰好出现
+    ``- key: xxx`` 这样的行，全文正则会把它当成维度 → 假网关给出**方法论之外的维度**。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - list[str]: 维度 key 列表；提示词里没有维度块时返回空列表。
+    """
+    index = user_message.find(_DIMENSION_BLOCK_MARKER)
+    if index < 0:
+        return []
+    block = user_message[index:].split("\n\n", 1)[0]
+    return _DIMENSION_KEY_RE.findall(block)
+
+
+def resolve_dimension_keys(user_message: str, fallback_keys: list[str]) -> list[str]:
+    """取本次请求该用的维度 key 清单：提示词优先，文件兜底。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+    - fallback_keys (list[str]): 读方法论文件得到的兜底清单。
+
+    返回:
+    - list[str]: 维度 key 列表。
+    """
+    return parse_dimension_keys_from_prompt(user_message) or fallback_keys
+
+
+def extract_material_text(user_message: str) -> str:
+    """从提示词里取出「被诊断材料」的原文段落。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - str: 材料原文；取不到时返回空串。
+    """
+    for marker in _MATERIAL_MARKERS:
+        if marker in user_message:
+            tail = user_message.split(marker, 1)[1]
+            # 抽取段落到下一个空行之前
+            return tail.strip().split("\n\n", 1)[0].strip()
+    return ""
+
+
 def extract_resume_text(user_message: str) -> str:
     """从提示词里取出简历原文段落。
 
@@ -227,18 +299,22 @@ def build_extraction_payload(user_message: str) -> dict[str, Any]:
 
 
 def build_diagnosis_payload(user_message: str, dimension_keys: list[str]) -> dict[str, Any]:
-    """构造「简历诊断」场景的响应载荷（FindingList 形状）。
+    """构造「诊断」场景的响应载荷（FindingList 形状）。
+
+    **两个场景共用这一个构造器**：简历诊断与聊天诊断的产出形状一样，
+    变的只是「按哪一版方法论的维度判」—— 那个信息在**提示词**里，
+    所以维度 key 优先从提示词解析（见 ``resolve_dimension_keys``）。
 
     参数:
     - user_message (str): user 角色的提示词全文。
-    - dimension_keys (list[str]): 方法论里真实存在的维度 key。
+    - dimension_keys (list[str]): 兜底的维度 key 清单（读自方法论文件）。
 
     返回:
     - dict[str, Any]: 符合 FindingList 的 JSON 载荷。
     """
-    raw = extract_resume_text(user_message)
-    evidence = first_meaningful_line(raw) or "Mock resume evidence line"
-    keys = dimension_keys or list(FALLBACK_DIMENSION_KEYS)
+    raw = extract_material_text(user_message)
+    evidence = first_meaningful_line(raw) or "Mock evidence line"
+    keys = resolve_dimension_keys(user_message, dimension_keys) or list(FALLBACK_DIMENSION_KEYS)
     findings: list[dict[str, Any]] = []
     # 每条维度各给一条漏洞：验收要能断言「某一维度出现在候选清单里」
     for index, key in enumerate(keys[:3]):
@@ -265,17 +341,18 @@ def build_call_prep_payload(user_message: str, dimension_keys: list[str]) -> dic
 
     1. ``must_ask[].basis`` 是**必填**（``min_length=1``）—— 不能给空串；
     2. ``must_ask[].dimension_key`` 必须取方法论里**真实存在**的维度 key ——
-       服务层会再校验一次（自创维度 → 502）。故这里复用**同一份**维度 key 清单
-       （``self.dimension_keys``，读自 rubric/<scene>/<version>.yaml），不另写一套。
+       服务层会再校验一次（自创维度 → 502）。故这里从**提示词的维度块**取
+       （那正是后端实际发给模型的那一份 —— 提纲吃的是简历报告还是聊天报告，
+       维度集合是不一样的），读文件只作兜底。
 
     参数:
     - user_message (str): user 角色的提示词全文。
-    - dimension_keys (list[str]): 方法论里真实存在的维度 key。
+    - dimension_keys (list[str]): 兜底的维度 key 清单（读自方法论文件）。
 
     返回:
     - dict[str, Any]: 符合 CallPrepOut 的 JSON 载荷。
     """
-    keys = dimension_keys or list(FALLBACK_DIMENSION_KEYS)
+    keys = resolve_dimension_keys(user_message, dimension_keys) or list(FALLBACK_DIMENSION_KEYS)
     must_ask: list[dict[str, Any]] = []
     # 每个维度给一条必问项 —— 验收要能断言「必问项挂在真实维度上」
     for key in keys[:3]:
@@ -520,7 +597,8 @@ def main(argv: list[str]) -> int:
     print("=" * 70, file=sys.stderr)
     print("[mock-llm] ⚠️  假 LLM 网关已启动 —— 仅供本地验收，绝不进生产 ⚠️", file=sys.stderr)
     print(f"[mock-llm] 监听：http://{args.host}:{args.port}/v1/chat/completions", file=sys.stderr)
-    print(f"[mock-llm] 方法论维度 key（来自 {rubric_file}）：{', '.join(keys)}", file=sys.stderr)
+    print(f"[mock-llm] 方法论维度 key 兜底清单（来自 {rubric_file}）：{', '.join(keys)}", file=sys.stderr)
+    print("[mock-llm] 注：维度 key **优先从提示词解析**（那才是后端实际发给模型的那一份）", file=sys.stderr)
     print("[mock-llm] 容器访问：OPENAI_BASE_URL=http://host.docker.internal:%d/v1" % args.port, file=sys.stderr)
     print("=" * 70, file=sys.stderr)
 

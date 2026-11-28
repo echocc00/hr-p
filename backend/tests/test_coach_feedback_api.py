@@ -255,18 +255,29 @@ async def _count_rejected_findings(dimension_key: str) -> int:
         return int(count or 0)
 
 
-async def _snapshot_reports() -> list[tuple[int, int, str]]:
-    """读取诊断报告表快照（id, rubric_version, rubric_checksum）。"""
+async def _snapshot_reports(scene: str | None = None) -> list[tuple[int, int, str]]:
+    """读取诊断报告表快照（id, rubric_version, rubric_checksum）。
+
+    **按场景过滤**：报告表现在有两种场景（简历 / 聊天记录），
+    两个场景的方法论**版本号会重号**（resume v1 与 call v1 都是 v1）→
+    不按场景过滤就会拿 call 报告的指纹去比 resume 报告的指纹，
+    断言挂在**别的场景**的头上。
+
+    参数:
+    - scene (str | None): 只取该场景的报告；None 表示全部。
+
+    返回:
+    - list[tuple[int, int, str]]: 报告快照列表。
+    """
     async with _db() as db:
-        rows = (
-            await db.execute(
-                select(
-                    CoachDiagnosisReportModel.id,
-                    CoachDiagnosisReportModel.rubric_version,
-                    CoachDiagnosisReportModel.rubric_checksum,
-                )
-            )
-        ).all()
+        sql = select(
+            CoachDiagnosisReportModel.id,
+            CoachDiagnosisReportModel.rubric_version,
+            CoachDiagnosisReportModel.rubric_checksum,
+        )
+        if scene is not None:
+            sql = sql.where(CoachDiagnosisReportModel.scene == scene)
+        rows = (await db.execute(sql)).all()
         return [(int(r.id), int(r.rubric_version), str(r.rubric_checksum or "")) for r in rows]
 
 
@@ -896,7 +907,9 @@ def test_diagnosis_does_not_touch_rubric_versions(test_client, auth_headers, mon
     assert after == before, "诊断与审核不得改动方法论版本表（AI 不得自动改 rubric）"
 
     # 报告里存着方法论版本 + 指纹（可解释「当时按哪版判的」）
-    reports = asyncio_run(_snapshot_reports())
+    # **只取 resume 场景的报告**：另一个场景（聊天记录）的报告也在同一张表里，
+    # 且两个场景的版本号重号（都是 v1）→ 不按场景过滤就会比错对象
+    reports = asyncio_run(_snapshot_reports(scene="resume"))
     assert reports, "应有诊断报告"
     for row in reports:
         assert row[1] == version
@@ -2093,8 +2106,13 @@ def test_new_rubric_version_forces_a_new_diagnosis_report(test_client, auth_head
     snapshot = RubricLoader().load("resume", version)
     newer = snapshot.model_copy(update={"version": snapshot.version + 1})
 
-    async def _fake_current_rubric(self) -> RubricSnapshot:
-        """替换诊断读方法论的口子：返回**新版本**的快照。"""
+    async def _fake_current_rubric(self, scene: str) -> RubricSnapshot:
+        """替换诊断读方法论的口子：返回**新版本**的快照。
+
+        **带 scene 参数**：诊断按场景取方法论（简历 / 聊天记录两套），
+        这里只覆盖简历场景 —— 断言它拿到的正是 resume 那一套。
+        """
+        assert scene == "resume", f"简历诊断应当取 resume 场景的方法论，实际 {scene}"
         return newer
 
     monkeypatch.setattr(DiagnosisService, "_current_rubric", _fake_current_rubric)

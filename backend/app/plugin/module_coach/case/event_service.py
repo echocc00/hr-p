@@ -55,7 +55,9 @@ EVENT_CALLPREP_GENERATED = "callprep.generated"
 # 未登记的事件类型**不允许携带任何载荷** —— 「登记」是载荷入场的唯一门票。
 EVENT_PAYLOAD_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     EVENT_CASE_STAGE_CHANGED: frozenset({"from", "to"}),
-    EVENT_DIAGNOSIS_COMPLETED: frozenset({"report_id", "rubric_version"}),
+    # scene / round_id 是**系统派生事实**（这次诊断判的是哪个场景、哪一轮）——
+    # 载荷要让时间轴能还原「哪一轮出了什么诊断结论」，但仍**不含任何原文**。
+    EVENT_DIAGNOSIS_COMPLETED: frozenset({"report_id", "rubric_version", "scene", "round_id"}),
     EVENT_COMMUNICATION_CREATED: frozenset({"round_id"}),
     # 提纲正文**绝不进事件** —— 与「沟通原文不进事件」同一条纪律。
     EVENT_CALLPREP_GENERATED: frozenset({"round_id", "rubric_version"}),

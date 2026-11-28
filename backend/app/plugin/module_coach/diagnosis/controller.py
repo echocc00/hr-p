@@ -6,7 +6,7 @@
 所以本模块**只定义一个** router 变量（``CoachDiagnosisRouter``），不要另起无关的 router。
 
 权限串（与 ``module_coach:case:detail`` 同一格式）：
-- ``module_coach:diagnosis:run``   —— 生成诊断报告
+- ``module_coach:diagnosis:run``   —— 生成诊断报告（简历 / 聊天记录共用）
 - ``module_coach:diagnosis:detail`` —— 诊断报告详情
 - ``module_coach:diagnosis:patch`` —— 逐条审核（采纳/不采纳）
 """
@@ -22,7 +22,13 @@ from app.core.base_schema import AuthSchema
 from app.core.dependencies import AuthPermission, db_getter
 from app.core.router_class import OperationLogRoute
 
-from .schema import DiagnosisOutSchema, DiagnosisRunSchema, FindingOutSchema, FindingStateUpdateSchema
+from .schema import (
+    DiagnosisChatRunSchema,
+    DiagnosisOutSchema,
+    DiagnosisRunSchema,
+    FindingOutSchema,
+    FindingStateUpdateSchema,
+)
 from .service import DiagnosisService
 
 CoachDiagnosisRouter = APIRouter(route_class=OperationLogRoute, prefix="/diagnosis", tags=["简历诊断"])
@@ -39,6 +45,19 @@ async def run_diagnosis_controller(
         resume_id=data.resume_id,
     )
     return SuccessResponse(data=result_dict, msg="生成诊断报告成功")
+
+
+@CoachDiagnosisRouter.post("/chat", summary="生成沟通记录（聊天记录）诊断报告", response_model=ResponseSchema[DiagnosisOutSchema])
+async def run_chat_diagnosis_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:diagnosis:run"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    data: Annotated[DiagnosisChatRunSchema, Body(description="聊天记录诊断参数")],
+) -> JSONResponse:
+    result_dict: DiagnosisOutSchema = await DiagnosisService(auth, db).diagnose_chat(
+        case_id=data.case_id,
+        round_id=data.round_id,
+    )
+    return SuccessResponse(data=result_dict, msg="生成沟通记录诊断报告成功")
 
 
 @CoachDiagnosisRouter.get("/detail/{id}", summary="获取诊断报告详情", response_model=ResponseSchema[DiagnosisOutSchema])

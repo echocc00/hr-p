@@ -32,8 +32,8 @@ from app.core.exceptions import CustomException
 from app.core.logger import logger
 
 from ..case.service import CaseService
-from ..diagnosis.crud import CoachDiagnosisFindingCRUD
-from ..diagnosis.model import CoachDiagnosisFindingModel
+from ..diagnosis.crud import CoachDiagnosisFindingCRUD, CoachDiagnosisReportCRUD
+from ..diagnosis.model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
 from ..diagnosis.schema import DIAGNOSIS_SCENE
 from ..diagnosis.scope import build_case_scoped_condition
 from ..rubric.loader import ensure_supported_scene
@@ -163,23 +163,51 @@ class FeedbackService:
         )
 
         if decision == DECISION_REJECTED:
+            # 候选归到**该漏洞所属报告的场景**下：call 场景的漏洞「不采纳」，
+            # 提的是「call 方法论这一版该改」—— 落到 resume 场景去就成了
+            # 「拿简历方法论去改沟通方法论」（两个场景的维度 key 各不相干，串了就是错归因）
+            scene = await self._scene_for_finding(finding)
             await self._upsert_candidate(
-                scene=DIAGNOSIS_SCENE,
+                scene=scene,
                 dimension_key=dimension_key,
-                dimension_name=await self._dimension_name(dimension_key),
+                dimension_name=await self._dimension_name(dimension_key, scene=scene),
                 source_ref=finding.source_ref,
             )
 
         return FeedbackOutSchema.model_validate(obj)
 
-    async def _dimension_name(self, dimension_key: str) -> str:
+    async def _scene_for_finding(self, finding: CoachDiagnosisFindingModel) -> str:
+        """取该漏洞所属报告的诊断场景（resume / call）。
+
+        **取不到就回落到 resume** —— 报告行不该丢（漏洞已可见 → 它的报告也该可见），
+        真取不到时回落是**安全的一侧**：候选错归到 resume 场景，只是等人审时看得见，
+        而不是反馈直接丢失。
+
+        参数:
+        - finding (CoachDiagnosisFindingModel): 漏洞记录行。
+
+        返回:
+        - str: 诊断场景（resume / call）。
+        """
+        condition = await build_case_scoped_condition(CoachDiagnosisReportModel, self.auth, self.db)
+        report = await CoachDiagnosisReportCRUD(self.auth, self.db, scope_condition=condition).get(
+            id=finding.report_id
+        )
+        if report is None:
+            return DIAGNOSIS_SCENE
+        return report.scene
+
+    async def _dimension_name(self, dimension_key: str, scene: str = DIAGNOSIS_SCENE) -> str:
         """取方法论里的维度名（候选文案用）。
+
+        **按场景取**：维度名要跟候选所在的场景**同源** —— call 场景的维度
+        （coverage / concern_discovery / intent_signal）在 resume 方法论里根本不存在。
 
         取不到时**退回** ``dimension_key`` 本身：维度名只影响候选文案的**可读性**，
         拿不到它绝不能连累反馈写入（反馈不丢失优先于文案好看）。
         """
         try:
-            snapshot = await RubricService(self.auth, self.db).current(scene=DIAGNOSIS_SCENE)
+            snapshot = await RubricService(self.auth, self.db).current(scene=scene)
         except CustomException as exc:
             logger.warning(f"取方法论维度名失败（{dimension_key}），候选文案退回用维度 key：{exc.msg}")
             return dimension_key

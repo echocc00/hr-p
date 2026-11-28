@@ -33,6 +33,33 @@ from .scope import ensure_case_visible
 from .scoped_crud import CaseDownstreamCRUD
 
 
+def select_latest_round_communications(
+    communications: list[CoachCommunicationModel],
+) -> tuple[int | None, list[CoachCommunicationModel]]:
+    """挑出「最新一轮」的沟通记录，并给出它归属的轮次 ID。
+
+    **唯一实现**：沟通提纲取「上一轮」、聊天诊断取「最新一轮」—— 两处必须
+    **同一口径**，否则猎头会拿到「提纲讲的是这一轮、诊断判的是另一轮」的对不上的结论。
+
+    定版：「最新一轮」= ``round_id`` **最大**的那一轮。
+    一条沟通记录都没有 → ``(None, [])``（调用方自行处理空材料）。
+    全是「未归轮次」的沟通（``round_id`` 为空）→ 视为全部材料，轮次 ID 返回 ``None``。
+
+    参数:
+    - communications (list[CoachCommunicationModel]): 案件的**全部**沟通记录。
+
+    返回:
+    - tuple[int | None, list[CoachCommunicationModel]]: (轮次 ID, 该轮沟通记录)。
+    """
+    if not communications:
+        return None, []
+    round_ids = [item.round_id for item in communications if item.round_id is not None]
+    if not round_ids:
+        return None, list(communications)
+    latest = max(round_ids)
+    return latest, [item for item in communications if item.round_id == latest]
+
+
 class CoachCommunicationCRUD(CaseDownstreamCRUD[CoachCommunicationModel, CommunicationCreateSchema, dict]):
     """沟通记录数据层 —— 可见性随案件走（兜底口径见 ``case/scoped_crud.py``）。"""
 

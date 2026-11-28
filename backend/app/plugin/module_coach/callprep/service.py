@@ -42,7 +42,7 @@ from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 
 from ..case.communication_model import CoachCommunicationModel
-from ..case.communication_service import CommunicationService
+from ..case.communication_service import CommunicationService, select_latest_round_communications
 from ..case.event_service import EVENT_CALLPREP_GENERATED, CaseEventService
 from ..case.round_service import CaseRoundService
 from ..case.scope import ensure_case_visible
@@ -239,7 +239,8 @@ class CallPrepService:
     def _previous_round_communications(communications: list[CoachCommunicationModel]) -> list[CoachCommunicationModel]:
         """从案件的全部沟通记录里挑出「上一轮」的那一批。
 
-        **定版**：「上一轮」= ``round_id`` **最大**的那一轮
+        **口径与聊天诊断同源**（``select_latest_round_communications`` 是唯一实现）：
+        「上一轮」= ``round_id`` **最大**的那一轮
         （``CommunicationService.list_by_case`` 返回的是**全部轮次**的记录）。
         一条沟通记录都没有 → 输入为空（提示词里显式写「暂无上轮沟通」，**不许编造**）。
         全是「未归轮次」的沟通（``round_id`` 为空）→ 视为上一轮的全部材料。
@@ -250,13 +251,8 @@ class CallPrepService:
         返回:
         - list[CoachCommunicationModel]: 上一轮的沟通记录。
         """
-        if not communications:
-            return []
-        round_ids = [item.round_id for item in communications if item.round_id is not None]
-        if not round_ids:
-            return list(communications)
-        latest = max(round_ids)
-        return [item for item in communications if item.round_id == latest]
+        _, previous = select_latest_round_communications(communications)
+        return previous
 
     # ============================================================
     # 产出校验与渲染

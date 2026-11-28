@@ -33,7 +33,10 @@ from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 
+from ..case.communication_service import CommunicationService, select_latest_round_communications
 from ..case.event_service import EVENT_DIAGNOSIS_COMPLETED, CaseEventService
+from ..case.round_service import CoachCaseRoundCRUD
+from ..case.scope import ensure_case_visible
 from ..feedback.schema import FEEDBACK_TARGET_DIAGNOSIS
 from ..feedback.service import FeedbackService
 from ..llm.client import LLMClient
@@ -46,10 +49,11 @@ from ..rubric.service import RubricService
 from ..setting import coach_settings
 from .crud import CoachDiagnosisFindingCRUD, CoachDiagnosisReportCRUD
 from .model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
-from .prompt import build_diagnosis_prompt
+from .prompt import build_call_diagnosis_prompt, build_diagnosis_prompt, render_communications
 from .schema import (
     ADOPT_STATE_UNREVIEWED,
     DIAGNOSIS_SCENE,
+    DIAGNOSIS_SCENE_CALL,
     DiagnosisOutSchema,
     DiagnosisReportCreateSchema,
     DiagnosisReportOutSchema,
@@ -131,7 +135,7 @@ class DiagnosisService:
         if not resume.raw_text:
             raise CustomException(msg="诊断失败，简历尚未解析出文本")
 
-        rubric = await self._current_rubric()
+        rubric = await self._current_rubric(DIAGNOSIS_SCENE)
 
         existing = await (await self.scoped_report_crud()).get(
             case_id=case_id,
@@ -153,12 +157,140 @@ class DiagnosisService:
         )
         findings = self._align_to_rubric(result, rubric)
 
+        report = await self._persist_report(
+            case_id=case_id,
+            scene=DIAGNOSIS_SCENE,
+            resume_id=resume_id,
+            round_id=None,
+            rubric=rubric,
+            findings=findings,
+        )
+        return await self.report_detail(report.id)
+
+    async def diagnose_chat(self, case_id: int, round_id: int | None = None) -> DiagnosisOutSchema:
+        """生成**聊天记录**诊断报告（call 场景）。
+
+        **被诊断的对象是沟通记录，不是简历** → 走 **call 场景**的方法论，
+        报告的 ``scene='call'``、``resume_id`` 为空、``round_id`` 指向被诊断的那一轮。
+
+        **材料选择口径与沟通提纲同源**：给了 ``round_id`` → 那一轮；
+        不给 → 该案件**最新一轮**（与提纲的「上一轮」同一口径，
+        否则猎头会拿到「提纲讲的是这一轮、诊断判的是另一轮」的对不上的结论）。
+
+        **幂等键是「案件 + 场景 + 轮次 + 方法论版本」**：同一轮沟通按同一版方法论
+        只判一次（版本变了就该重判）。
+        **轮次不明时（沟通记录没有归轮）不做幂等** —— 那时没有稳定的身份，
+        宁可多出一份报告，也不返回一份**可能已经过期**的旧报告。
+
+        参数:
+        - case_id (int): 案件 ID。
+        - round_id (int | None): 被诊断的沟通轮次 ID；None 时取最新一轮。
+
+        返回:
+        - DiagnosisOutSchema: 诊断报告（含逐条漏洞）。
+
+        异常:
+        - CustomException: 案件不存在或不可见、轮次不存在或与案件不匹配、
+          该轮尚无沟通记录（4xx）；方法论未发布或已漂移（5xx）；
+          模型返回了 call 方法论之外的维度（502）。
+        """
+        await ensure_case_visible(
+            case_id=case_id,
+            auth=self.auth,
+            db=self.db,
+            action="无法诊断沟通记录",
+        )
+
+        communications = await CommunicationService(self.auth, self.db).list_by_case(case_id=case_id)
+        if round_id is not None:
+            await self._ensure_round_in_case(round_id=round_id, case_id=case_id)
+            target = [item for item in communications if item.round_id == round_id]
+        else:
+            round_id, target = select_latest_round_communications(communications)
+        if not target:
+            raise CustomException(msg="该轮尚无沟通记录，无法诊断")
+
+        rubric = await self._current_rubric(DIAGNOSIS_SCENE_CALL)
+
+        if round_id is not None:
+            existing = await (await self.scoped_report_crud()).get(
+                case_id=case_id,
+                scene=DIAGNOSIS_SCENE_CALL,
+                round_id=round_id,
+                rubric_version=rubric.version,
+            )
+            if existing:
+                return await self.report_detail(existing.id)
+
+        criteria_text = await self._criteria_text(rubric, render_communications(target, ""))
+        prompt = build_call_diagnosis_prompt(rubric, target, criteria_text=criteria_text)
+        result = await LLMClient().chat_json(
+            system="你是资深求职辅导顾问，只输出 JSON。",
+            user=prompt,
+            schema=FindingList,
+            model_tier="default",
+        )
+        findings = self._align_to_rubric(result, rubric)
+
+        report = await self._persist_report(
+            case_id=case_id,
+            scene=DIAGNOSIS_SCENE_CALL,
+            resume_id=None,
+            round_id=round_id,
+            rubric=rubric,
+            findings=findings,
+        )
+        return await self.report_detail(report.id)
+
+    async def _ensure_round_in_case(self, round_id: int, case_id: int) -> None:
+        """校验轮次存在、可见，且属于该案件。
+
+        参数:
+        - round_id (int): 轮次 ID。
+        - case_id (int): 案件 ID。
+
+        异常:
+        - CustomException: 轮次不存在 / 无权查看，或轮次与案件不匹配时抛出（4xx）。
+        """
+        round_row = await CoachCaseRoundCRUD(self.auth, self.db).get(id=round_id)
+        if not round_row:
+            raise CustomException(msg="该沟通轮次不存在或无权操作")
+        if round_row.case_id != case_id:
+            raise CustomException(msg="沟通轮次与案件不匹配")
+
+    async def _persist_report(
+        self,
+        *,
+        case_id: int,
+        scene: str,
+        resume_id: int | None,
+        round_id: int | None,
+        rubric: RubricSnapshot,
+        findings: list[Finding],
+    ) -> CoachDiagnosisReportModel:
+        """落一份诊断报告 + 逐条漏洞，并写一条 ``diagnosis.completed`` 事件。
+
+        **两个场景共用这一段落库逻辑**（简历诊断 / 聊天诊断）——
+        报告的归属信息（场景 / 简历 / 轮次）与事件载荷必须**同源**，
+        两处各写一份必然出现「报告说是 A 轮、事件说是 B 轮」。
+
+        参数:
+        - case_id (int): 案件 ID。
+        - scene (str): 诊断场景（resume / call）。
+        - resume_id (int | None): 被诊断的简历 ID（call 场景为 None）。
+        - round_id (int | None): 被诊断的沟通轮次 ID（resume 场景为 None）。
+        - rubric (RubricSnapshot): 诊断时生效的方法论快照。
+        - findings (list[Finding]): 已对齐到方法论的漏洞清单。
+
+        返回:
+        - CoachDiagnosisReportModel: 新建的报告行。
+        """
         report = await CoachDiagnosisReportCRUD(self.auth, self.db).create(
             data=DiagnosisReportCreateSchema(
                 case_id=case_id,
-                scene=DIAGNOSIS_SCENE,
+                scene=scene,
                 resume_id=resume_id,
-                round_id=None,
+                round_id=round_id,
                 rubric_version=rubric.version,
                 rubric_checksum=rubric.checksum,
                 # 与 chat_json 实际发出的模型必然一致（同一个取值函数，不另写兜底链）
@@ -184,13 +316,20 @@ class DiagnosisService:
 
         # 诊断闭环落库成功后写一条事件（裁决 M1）：
         # 「客户停在某个阶段，却没有任何记录说明发生过什么」—— 事件流让流水可见、可校验。
-        # 幂等路径（上面命中已有报告并直接返回）**不写事件**：重复诊断不是新事实。
+        # 幂等路径（命中已有报告并直接返回）**不写事件**：重复诊断不是新事实。
+        # 载荷只装**系统派生事实**（报告 id / 方法论版本 / 场景 / 轮次）——
+        # 简历原文与聊天原文**绝不进事件**（事件载荷键白名单强制）。
         await CaseEventService(self.auth, self.db).record(
             case_id=case_id,
             event_type=EVENT_DIAGNOSIS_COMPLETED,
-            payload={"report_id": report.id, "rubric_version": rubric.version},
+            payload={
+                "report_id": report.id,
+                "rubric_version": rubric.version,
+                "scene": scene,
+                "round_id": round_id,
+            },
         )
-        return await self.report_detail(report.id)
+        return report
 
     async def _resume_structure(self, resume) -> ResumeStructure:
         """取简历的结构化信息 —— **优先复用上传时已经抽好的那份**。
@@ -265,10 +404,17 @@ class DiagnosisService:
         manifest = build_manifest(rubric)
         return load_dimension_payload(manifest, keys, coach_settings.LLM_CONTEXT_BUDGET)
 
-    async def _current_rubric(self) -> RubricSnapshot:
-        """取当前生效的方法论快照。
+    async def _current_rubric(self, scene: str) -> RubricSnapshot:
+        """取指定场景**当前生效**的方法论快照。
+
+        **按场景取，不是一份通吃**：两个场景的方法论是**两套**（resume v1 与 call v1），
+        版本号还会重号 → 聊天诊断必须取 **call** 场景的那一套，
+        拿 resume 的维度去判聊天记录 = 「按另一套标准判」。
 
         「方法论未发布 / 文件漂移」是**服务端资产问题**（客户端无法修正）→ 5xx。
+
+        参数:
+        - scene (str): 方法论场景（resume / call）。
 
         返回:
         - RubricSnapshot: 方法论快照。
@@ -277,7 +423,7 @@ class DiagnosisService:
         - CustomException: 方法论不可用时抛出（5xx）。
         """
         try:
-            return await RubricService(self.auth, self.db).current(scene=DIAGNOSIS_SCENE)
+            return await RubricService(self.auth, self.db).current(scene=scene)
         except CustomException as exc:
             raise CustomException(msg=exc.msg, code=RET.SERVERERR.code) from exc
 
@@ -388,6 +534,10 @@ class DiagnosisService:
         **为什么按报告的版本取，而不是当前生效版**：报告是按 v1 判的，
         拿 v2 的维度名回填它就是**篡改历史**（维度 key 在 v2 里可能根本不存在）。
 
+        **为什么还要按报告的「场景」取**：两个场景的方法论版本号会重号
+        （resume v1 与 call v1 **都存在**是常态）→ 只按版本号取维度名，
+        call 场景的报告会回填成 resume 的维度名（或干脆解析不到 → 回落成 key）。
+
         参数:
         - report_id (int): 报告 ID。
 
@@ -398,7 +548,7 @@ class DiagnosisService:
         if not report:
             return {}
         return await RubricService(self.auth, self.db).dimension_names(
-            scene=DIAGNOSIS_SCENE,
+            scene=report.scene,
             version=report.rubric_version,
         )
 

@@ -54,6 +54,18 @@ class DiagnosisRunSchema(BaseModel):
     resume_id: int = Field(..., ge=1, description="简历ID")
 
 
+class DiagnosisChatRunSchema(BaseModel):
+    """聊天记录诊断请求模型。
+
+    ``round_id`` 可空：不给时取该案件**最新一轮**的沟通记录（与沟通提纲的
+    「上一轮」口径一致 —— 两处必须同口径，否则猎头会拿到「提纲讲的是这轮、
+    诊断判的是另一轮」的对不上的结论）。
+    """
+
+    case_id: int = Field(..., ge=1, description="案件ID")
+    round_id: int | None = Field(default=None, ge=1, description="被诊断的沟通轮次ID(不给则取最新一轮)")
+
+
 class DiagnosisReportCreateSchema(BaseModel):
     """诊断报告入库模型。"""
 

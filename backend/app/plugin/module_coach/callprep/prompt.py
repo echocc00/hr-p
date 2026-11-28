@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from ..case.communication_model import CoachCommunicationModel
 from ..diagnosis.model import CoachDiagnosisFindingModel
+from ..diagnosis.prompt import render_communications, render_dimensions
 from ..rubric.schema import RubricDimension
 
 # 材料缺失时的**固定文案**（服务层与提示词共用同一套说法，便于用例断言）
@@ -27,7 +28,12 @@ NO_COMMUNICATIONS_TEXT = "暂无上轮沟通"
 
 
 def _render_dimensions(dimensions: list[RubricDimension]) -> str:
-    """渲染方法论维度块（维度 key / 名称 / 权重 / 出处 / 各档标准）。
+    """渲染方法论维度块。
+
+    **委托给 ``diagnosis/prompt.render_dimensions``**：维度块是「模型只许用哪些维度」的
+    唯一契约载体 —— 提纲与诊断必须渲染出**逐字同一份**，
+    两处各写一份必然漂移（提纲里出现的维度 key 不在诊断的维度块里 →
+    猎头拿到的是两套对不上的依据）。
 
     参数:
     - dimensions (list[RubricDimension]): 方法论维度。
@@ -35,14 +41,7 @@ def _render_dimensions(dimensions: list[RubricDimension]) -> str:
     返回:
     - str: 维度块文本。
     """
-    lines: list[str] = []
-    for dim in dimensions:
-        criteria = "\n".join(f"      - level {c.level}: {c.desc}" for c in dim.criteria)
-        lines.append(
-            f"  - key: {dim.key}\n    名称: {dim.name}\n    权重: {dim.weight}\n"
-            f"    方法论出处: {dim.source_ref}\n    评判标准:\n{criteria}"
-        )
-    return "\n".join(lines)
+    return render_dimensions(dimensions)
 
 
 def _render_findings(findings: list[CoachDiagnosisFindingModel]) -> str:
@@ -71,29 +70,16 @@ def _render_findings(findings: list[CoachDiagnosisFindingModel]) -> str:
 def _render_communications(communications: list[CoachCommunicationModel]) -> str:
     """渲染上一轮沟通块（目标 / 聊到 / 顾虑 / 结论 / 下一步）。
 
+    **委托给 ``diagnosis/prompt.render_communications``**：同一轮沟通在
+    「提纲」与「聊天诊断」两处必须是**逐字同一份描述**。
+
     参数:
     - communications (list[CoachCommunicationModel]): 上一轮的沟通记录。
 
     返回:
     - str: 沟通块文本；一条都没有时返回「暂无上轮沟通」。
     """
-    if not communications:
-        return NO_COMMUNICATIONS_TEXT
-    lines: list[str] = []
-    for item in communications:
-        parts: list[str] = []
-        if item.goal:
-            parts.append(f"目标: {item.goal}")
-        if item.discussed:
-            parts.append(f"聊到: {item.discussed}")
-        if item.concerns:
-            parts.append(f"顾虑: {item.concerns}")
-        if item.outcome:
-            parts.append(f"结论: {item.outcome}")
-        if item.next_action:
-            parts.append(f"下一步: {item.next_action}")
-        lines.append("  - " + ("；".join(parts) if parts else "（无内容）"))
-    return "\n".join(lines)
+    return render_communications(communications, NO_COMMUNICATIONS_TEXT)
 
 
 def build_call_prep_prompt(
