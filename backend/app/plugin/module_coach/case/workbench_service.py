@@ -218,8 +218,14 @@ class WorkbenchService:
     async def _visible_cases(self) -> list[WorkbenchCaseBrief]:
         """取可见案件的摘要行。
 
+        **按「最近更新」倒序**（``updated_time`` DESC，``id`` DESC 兜底同刻）：
+        工作台只列 ``WORKBENCH_CASE_LIMIT`` 条，没有排序时数据库按插入序返回
+        → 顾问看到的永远是**最早的 20 个案件**，刚聊完 / 刚判定面试成功的案件
+        根本不在工作台表格里（阶段分布饼图却统计了全部可见案件），
+        「谁现在什么状态、聊了几轮」这件事在工作台上就断了。
+
         返回:
-        - list[WorkbenchCaseBrief]: 案件摘要列表。
+        - list[WorkbenchCaseBrief]: 案件摘要列表（**最近更新的在前**）。
         """
         rows = (
             await self.db.execute(
@@ -230,7 +236,9 @@ class WorkbenchService:
                     CoachCaseModel.job_title,
                     CoachCaseModel.job_company,
                     CoachCaseModel.owner_id,
-                ).where(CoachCaseModel.id.in_(self._scope_ids()))
+                )
+                .where(CoachCaseModel.id.in_(self._scope_ids()))
+                .order_by(CoachCaseModel.updated_time.desc(), CoachCaseModel.id.desc())
             )
         ).all()
         # 回填「已沟通轮次数」：顾问在工作台上要一眼看出谁聊了几轮

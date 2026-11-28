@@ -30,7 +30,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, select
@@ -187,13 +187,15 @@ async def _admin_id(db: AsyncSession) -> int:
     return int((await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one())
 
 
-def _make_case(owner_id: int, name: str, stage: int) -> int:
+def _make_case(owner_id: int, name: str, stage: int, *, updated_time: datetime | None = None) -> int:
     """建一个归属于某顾问的案件（created_id = 超管 → 可见性只可能来自 owner_id 维度）。
 
     参数:
     - owner_id (int): 归属顾问 ID。
     - name (str): 候选人姓名（唯一值，避免用例之间互相干扰）。
     - stage (int): 案件阶段。
+    - updated_time (datetime | None): 显式指定「更新时间」（不给则用模型默认值）。
+        工作台按「最近更新」排序，用例要造出确定的先后顺序 → 必须能显式指定。
 
     返回:
     - int: 案件 ID。
@@ -202,6 +204,8 @@ def _make_case(owner_id: int, name: str, stage: int) -> int:
     async def _scenario(db: AsyncSession) -> int:
         admin_id = await _admin_id(db)
         case = CoachCaseModel(name=name, stage=stage, created_id=admin_id, owner_id=owner_id)
+        if updated_time is not None:
+            case.updated_time = updated_time
         db.add(case)
         await db.flush()
         await db.commit()
@@ -472,3 +476,57 @@ def test_workbench_case_detail_respects_case_visibility(test_client) -> None:
     finally:
         _cleanup_cases(case_a, case_b)
         _cleanup_consultants(consultant_a, consultant_b)
+
+
+def test_workbench_case_list_shows_most_recently_touched_cases(test_client) -> None:
+    """工作台的「我的案件」必须**按最近更新倒序** —— 截断到 20 条时不能只留下最早的。
+
+    **要守住的真实后果**：工作台只列 20 条（``WORKBENCH_CASE_LIMIT``），
+    而查询原先没有 ``ORDER BY`` → 数据库按插入序返回 → 顾问看到的是**最早的 20 个案件**。
+    于是「刚聊完两轮、刚判定面试成功」的案件永远不在工作台表格里，
+    可阶段分布饼图统计的却是全部可见案件 —— 表格与饼图自相矛盾，
+    「谁现在什么状态、已经聊了几轮」这件事在工作台上直接断了。
+
+    参数:
+    - test_client: 应用 TestClient。
+    """
+    tag = uuid.uuid4().hex[:8]
+    consultant = _make_consultant(f"o{tag}")
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    case_ids: list[int] = []
+    try:
+        # 造 21 个案件（超过工作台 20 条上限），updated_time 依次递增
+        # → 最后造的那个是「最近动的」，它必须出现在工作台第一行。
+        for index in range(21):
+            case_ids.append(
+                _make_case(
+                    consultant["user_id"],
+                    f"工作台-排序-{index}-{tag}",
+                    STAGE_PENDING_CONTACT,
+                    updated_time=base + timedelta(minutes=index),
+                )
+            )
+        newest_id = case_ids[-1]
+        oldest_id = case_ids[0]
+        _make_downstream(newest_id, report=False, finding=False, rounds=(0, 1))
+
+        headers = _login(test_client, consultant["username"], CONSULTANT_PASSWORD)
+        resp = test_client.get("/coach/workbench/summary", headers=headers)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+
+        cases = data["cases"]
+        assert len(cases) == 20, f"工作台仍应只列 20 条，实际 {len(cases)}"
+        assert int(data["total_cases"]) == 21, f"可见案件总数应为 21，实际 {data['total_cases']}"
+
+        brief = next((item for item in cases if int(item["id"]) == newest_id), None)
+        assert brief is not None, "最近更新的案件不在工作台列表里 —— 表格只显示了最早的 20 个"
+        assert int(brief["round_count"]) == 2, f"最近更新的案件应有 2 轮沟通，实际 {brief['round_count']}"
+
+        # 排序口径钉死：**最近更新的排第一**，被截掉的是最久没动的那条
+        assert int(cases[0]["id"]) == newest_id, f"最近更新的案件应排第一，实际首行是 {cases[0]['id']}"
+        listed = {int(item["id"]) for item in cases}
+        assert oldest_id not in listed, "最久没动的案件应被截掉 —— 截断掉的必须是最旧的那批"
+    finally:
+        _cleanup_cases(*case_ids)
+        _cleanup_consultants(consultant)
