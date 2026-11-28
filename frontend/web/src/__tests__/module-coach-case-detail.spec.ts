@@ -320,3 +320,38 @@ describe("coach 案件列表 —— 详情入口与阶段流转（D-2 / D-3）",
     expect(counts[1]?.text()).toContain("0 轮");
   });
 });
+
+describe("coach 案件详情 —— 案件 ID 变化时必须重新加载（KeepAlive 复用实例）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("路由里的案件 ID 变了就重新拉数据，不显示上一个案件的内容", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/coach/detail", component: { template: "<div />" } }],
+    });
+    await router.push("/coach/detail?id=7");
+    await router.isReady();
+
+    const wrapper = mount(CaseDetail, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(mocks.detailCase).toHaveBeenCalledWith(7);
+    expect(wrapper.text()).toContain("张三");
+
+    // 切到另一个案件：KeepAlive 的缓存键是**叶子 path**（`detail`），
+    // query 变化**不新建实例** → 组件不会重新挂载 → `onMounted` 里的加载不会再跑。
+    mocks.detailCase.mockResolvedValue({ data: { data: { ...CASE, id: 8, name: "李四" } } });
+    await router.push("/coach/detail?id=8");
+    await flushPromises();
+
+    expect(mocks.detailCase).toHaveBeenCalledWith(8);
+    expect(wrapper.text()).toContain("李四");
+    expect(wrapper.text()).not.toContain("张三");
+  });
+});

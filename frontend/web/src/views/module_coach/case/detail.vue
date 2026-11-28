@@ -1198,4 +1198,21 @@ async function generateCallPrep(): Promise<void> {
 onMounted(() => {
   void loadDetail();
 });
+
+/**
+ * 案件 ID 变了就**重新加载**。
+ *
+ * **为什么不能只靠 `onMounted`**：KeepAlive 的缓存键是**叶子路由 path**（`detail`），
+ * query 变化**不新建实例**（见 `layouts/fa-page-content/index.vue::routeViewCacheKey`）→
+ * 从 A 案件的详情页切到 B 案件的详情页（列表 → 详情 → 回列表 → 详情，或浏览器前进/后退）时，
+ * 组件**不会重新挂载** → `onMounted` 里的加载不会再跑 →
+ * 页面停在 **A 案件**的阶段 / 轮次 / 每轮沟通内容 / 时间轴上，而 URL 写的是 B
+ * → **静默错看另一个候选人档案**（顾问会以为自己看的是 B）。
+ */
+watch(
+  () => caseId.value,
+  () => {
+    void loadDetail();
+  },
+);
 </script>
