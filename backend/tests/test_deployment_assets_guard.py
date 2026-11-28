@@ -1,32 +1,68 @@
-"""部署资产守护测试（A8）：容器必须能看见仓库根的 ``skills/``，且 ``SKILLS_DIR`` 指向同一处。
+"""部署资产守护测试（A8 + A9 同族）：容器必须挂到仓库根的 ``rubric/`` 与 ``skills/``，且环境变量指向同一处。
 
 事实依据（全部来自仓库现状，不是推测）:
 
 1. 后端镜像构建上下文 = ``backend/``（``docker/backend.Dockerfile`` 的 ``COPY . /app/``），
-   **不含仓库根的 ``skills/``** → 技能包编译产物不会进镜像；
+   **不含仓库根的 ``rubric/`` 与 ``skills/``** → 两套方法论资产都不会进镜像；
 2. 容器内 ``BASE_DIR=/app`` → ``REPO_ROOT = BASE_DIR.parent = "/"``，
-   未配置 ``SKILLS_DIR`` 时兜底解析到 ``/skills``（不存在）；
-3. 两段式装载器在技能包缺失时**直接抛错**（不降级），所以容器内必须读得到 ``/app/skills``。
+   ``RUBRIC_DIR`` / ``SKILLS_DIR`` 未配置时兜底解析成 ``/rubric`` 与 ``/skills``（都不存在）；
+3. 两段式装载器在技能包缺失时**直接抛错**（不降级），方法论加载器同样按目录定位资产。
 
 本守护把「挂载」与「环境变量」绑在一起断言 ——
-只挂载不配 ``SKILLS_DIR``（或两者指向不一致）→ 两段式一开就崩，
-所以「挂载目标 == ``SKILLS_DIR``」才是真正的不变量。
+只挂载不配环境变量（或两者指向不一致）→ 容器内读不到资产，
+所以「挂载目标 == 环境变量值」才是真正的不变量。
+
+⚠️ 为什么要落在 compose 的 ``environment:`` 而不是 env 文件：
+compose 里 ``environment:`` 的优先级高于 ``env_file:``，且 compose 文件**被 Git 跟踪**；
+而 ``docker/.env.development`` 是**真实文件（含密钥、不进 Git）** ——
+只写在那里的路径，换机器重建就会丢（曾经就丢了 ``RUBRIC_DIR``）。
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKER_DIR = REPO_ROOT / "docker"
 COMPOSE_FILE = DOCKER_DIR / "docker-compose.dev.yaml"
 
-# 仓库根的方法论技能包目录（与 rubric/ 同级）
-SKILLS_HOST_SUBDIR = "skills"
-# 容器内的挂载点：与 rubric 的挂载范式一致（/app/rubric → /app/skills）
-SKILLS_CONTAINER_PATH = "/app/skills"
+
+@dataclass(frozen=True)
+class Asset:
+    """一类「仓库根资产」：方法论源文件（rubric）或技能包编译产物（skills）。
+
+    属性:
+    - host_subdir: 仓库根下的目录名。
+    - container_path: 容器内挂载点（POSIX 绝对路径）。
+    - env_key: 指向该目录的环境变量名。
+    - has_content: 判据 —— 宿主目录里「确有内容」的谓词。
+    """
+
+    host_subdir: str
+    container_path: str
+    env_key: str
+    has_content: Callable[[Path], bool]
+
+
+def _has_rubric_files(root: Path) -> bool:
+    """方法论源文件：``<场景>/v<n>.yaml``。"""
+    return any(root.glob("*/v*.yaml"))
+
+
+def _has_skill_packages(root: Path) -> bool:
+    """技能包编译产物：``<场景>/v<n>/SKILL.md``。"""
+    return any(path.is_dir() and (path / "SKILL.md").is_file() for path in root.glob("*/v*"))
+
+
+ASSETS: tuple[Asset, ...] = (
+    Asset("rubric", "/app/rubric", "RUBRIC_DIR", _has_rubric_files),
+    Asset("skills", "/app/skills", "SKILLS_DIR", _has_skill_packages),
+)
 
 
 def _backend_service() -> dict:
@@ -65,77 +101,85 @@ def _split_volume(entry: str) -> tuple[str, str, str]:
     return parts[0], parts[1], mode
 
 
-def _find_skills_volume() -> tuple[str, str, str] | None:
-    """找挂到 ``/app/skills`` 的卷声明。
+def _find_volume(container_path: str) -> tuple[str, str, str] | None:
+    """找挂到指定容器路径的卷声明。
+
+    参数:
+    - container_path (str): 容器内目标路径。
 
     返回:
     - tuple[str, str, str] | None: (源, 目标, 模式)；没找到返回 None。
     """
     for entry in _volumes():
         source, target, mode = _split_volume(entry)
-        if target == SKILLS_CONTAINER_PATH:
+        if target == container_path:
             return source, target, mode
     return None
 
 
-def _skills_env_value() -> str | None:
-    """后端服务 ``environment`` 里的 ``SKILLS_DIR``（未设置返回 None）。
+def _env_value(env_key: str) -> str | None:
+    """后端服务 ``environment`` 里的指定变量（未设置返回 None）。
+
+    参数:
+    - env_key (str): 环境变量名。
 
     返回:
     - str | None: 配置值。
     """
     env = _backend_service().get("environment") or {}
     assert isinstance(env, dict), f"environment 应为字典: {env}"
-    value = env.get("SKILLS_DIR")
+    value = env.get(env_key)
     return None if value is None else str(value)
 
 
-def test_backend_service_mounts_repo_skills_into_container() -> None:
-    """后端服务必须把仓库根的 skills/ 挂进容器（镜像里没有它）。"""
-    found = _find_skills_volume()
+@pytest.mark.parametrize("asset", ASSETS, ids=lambda asset: asset.host_subdir)
+def test_backend_service_mounts_repo_asset_into_container(asset: Asset) -> None:
+    """后端服务必须把仓库根的资产目录挂进容器（镜像里没有它）。"""
+    found = _find_volume(asset.container_path)
     assert found is not None, (
-        "后端服务未挂载 skills/ → 容器内 /app/skills 不存在，"
-        "两段式装载器会直接抛「方法论技能包未编译」。"
-        f"当前 volumes: {_volumes()}"
+        f"后端服务未挂载 {asset.host_subdir}/ → 容器内 {asset.container_path} 不存在，"
+        f"方法论资产读取会直接失败。当前 volumes: {_volumes()}"
     )
     source = found[0]
     resolved = (DOCKER_DIR / source).resolve()
-    assert resolved == (REPO_ROOT / SKILLS_HOST_SUBDIR).resolve(), f"挂载源不是仓库根的 skills/: {source}"
+    assert resolved == (REPO_ROOT / asset.host_subdir).resolve(), f"挂载源不是仓库根的 {asset.host_subdir}/: {source}"
     assert resolved.is_dir(), f"挂载源目录不存在: {resolved}"
 
 
-def test_backend_service_skills_mount_is_read_only() -> None:
-    """技能包目录只读挂载 —— 容器不得写坏仓库里的方法论产物。"""
-    found = _find_skills_volume()
-    assert found is not None, f"后端服务未挂载 {SKILLS_CONTAINER_PATH}（见上一条断言的说明）"
+@pytest.mark.parametrize("asset", ASSETS, ids=lambda asset: asset.host_subdir)
+def test_backend_service_asset_mount_is_read_only(asset: Asset) -> None:
+    """资产目录只读挂载 —— 容器不得写坏仓库里的方法论资产。"""
+    found = _find_volume(asset.container_path)
+    assert found is not None, f"后端服务未挂载 {asset.container_path}（见上一条断言的说明）"
     mode = found[2]
-    assert mode == "ro", f"skills/ 必须只读挂载，当前模式: {mode or '（未声明）'}"
+    assert mode == "ro", f"{asset.host_subdir}/ 必须只读挂载，当前模式: {mode or '（未声明）'}"
 
 
-def test_backend_service_sets_skills_dir_to_mount_target() -> None:
-    """``SKILLS_DIR`` 必须存在，且与挂载目标一致（否则兜底解析到 /skills，仍会崩）。"""
-    value = _skills_env_value()
+@pytest.mark.parametrize("asset", ASSETS, ids=lambda asset: asset.host_subdir)
+def test_backend_service_sets_asset_dir_to_mount_target(asset: Asset) -> None:
+    """资产目录的环境变量必须存在，且与挂载目标一致（否则兜底解析到 /<目录>，仍会失败）。"""
+    value = _env_value(asset.env_key)
     assert value is not None, (
-        "后端服务未设置 SKILLS_DIR → 容器内按仓库根兜底解析成 /skills（不存在），"
-        "两段式装载器仍会抛「方法论技能包未编译」。"
+        f"后端服务未设置 {asset.env_key} → 容器内按仓库根兜底解析成 /{asset.host_subdir}（不存在）。"
+        f"⚠️ 只写在 docker/.env.development（真实文件、不进 Git）里**不算数** —— 换机器重建就会丢。"
     )
-    found = _find_skills_volume()
-    assert found is not None, "后端服务未挂载 skills/，SKILLS_DIR 无处可指"
-    assert value == found[1], f"SKILLS_DIR({value}) 与挂载目标({found[1]}) 不一致"
+    found = _find_volume(asset.container_path)
+    assert found is not None, f"后端服务未挂载 {asset.container_path}，{asset.env_key} 无处可指"
+    assert value == found[1], f"{asset.env_key}({value}) 与挂载目标({found[1]}) 不一致"
 
 
-def test_configured_skills_dir_is_posix_absolute_path() -> None:
+@pytest.mark.parametrize("asset", ASSETS, ids=lambda asset: asset.host_subdir)
+def test_configured_asset_dir_is_posix_absolute_path(asset: Asset) -> None:
     """容器内路径是 POSIX 绝对路径，且不写死宿主机路径（G1/G2）。"""
-    value = _skills_env_value()
-    assert value is not None, "后端服务未设置 SKILLS_DIR"
+    value = _env_value(asset.env_key)
+    assert value is not None, f"后端服务未设置 {asset.env_key}"
     assert value.startswith("/"), f"容器内路径应为 POSIX 绝对路径: {value}"
     assert "Users/" not in value, f"容器内路径不得写死宿主机路径（G1）: {value}"
 
 
-def test_repo_skills_dir_contains_compiled_packages() -> None:
-    """挂载源里必须真有编译产物，否则挂上去也是空目录。"""
-    skills_root = REPO_ROOT / SKILLS_HOST_SUBDIR
-    assert skills_root.is_dir(), f"仓库根缺少 skills/ 目录: {skills_root}"
-    packages = sorted(path for path in skills_root.glob("*/v*") if path.is_dir())
-    assert packages, f"skills/ 下没有任何 <场景>/v<n> 编译产物: {skills_root}"
-    assert any((package / "SKILL.md").is_file() for package in packages), f"编译产物缺少 SKILL.md: {packages}"
+@pytest.mark.parametrize("asset", ASSETS, ids=lambda asset: asset.host_subdir)
+def test_repo_asset_dir_contains_content(asset: Asset) -> None:
+    """挂载源里必须真有内容，否则挂上去也是空目录。"""
+    asset_root = REPO_ROOT / asset.host_subdir
+    assert asset_root.is_dir(), f"仓库根缺少 {asset.host_subdir}/ 目录: {asset_root}"
+    assert asset.has_content(asset_root), f"{asset.host_subdir}/ 下没有可用的资产内容: {asset_root}"

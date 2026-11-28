@@ -118,9 +118,14 @@ services:
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
       # G6：上传目录走卷挂载，容器内路径固定，不写死宿主机路径
       UPLOAD_FILE_PATH: /app/data/uploads
-      # 方法论技能包编译产物目录（skills/<场景>/v<n>）：容器内只读挂载点。
-      # 必须给**绝对路径**（与 RUBRIC_DIR 同规则）：容器内 BASE_DIR=/app → REPO_ROOT=/，
-      # 留空会兜底到 /skills（不存在），两段式装载器会直接抛「方法论技能包未编译」（不降级）。
+      # 方法论资产目录（rubric/）：容器内只读挂载点，**绝对路径**原样使用。
+      # 必须写在这里 —— compose 的 environment: 优先级高于 env_file:，且本文件**进 Git**；
+      # 只写在 docker/.env.development（真实文件、含密钥、不进 Git）里 → 换机器重建就会丢，
+      # 容器内会兜底到 /rubric（不存在）→ 方法论加载直接失败。
+      RUBRIC_DIR: /app/rubric
+      # 方法论技能包编译产物目录（skills/<场景>/v<n>）：同规则，容器内只读挂载点。
+      # 容器内 BASE_DIR=/app → REPO_ROOT=/ → 留空会兜底到 /skills（不存在），
+      # 两段式装载器会直接抛「方法论技能包未编译」（不降级）。
       SKILLS_DIR: /app/skills
     # 宿主机名别名：本地验收时后端要访问**宿主机**上跑的假 LLM 网关
     # （scripts/mock_llm_gateway.py）。Docker Desktop 自带该域名；
