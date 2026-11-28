@@ -3,11 +3,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, File, Path, Query, Security, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.response import ResponseSchema, StreamResponse, SuccessResponse
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema, PaginationQueryParam
-from app.core.dependencies import AuthPermission, db_getter, get_current_user
+from app.core.dependencies import AuthPermission, db_getter, get_current_user, redis_getter
 from app.core.logger import logger
 from app.core.router_class import OperationLogRoute
 from app.utils.common_util import bytes2file_response
@@ -63,11 +64,12 @@ async def change_current_user_password_controller(
 async def reset_password_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:update"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     id: Annotated[int, Path(description="用户ID", ge=1)],
     data: Annotated[ResetPasswordSchema, Body(description="重置用户密码参数")],
 ) -> JSONResponse:
     data.id = id
-    result_dict: UserOutSchema = await UserService(auth, db).reset_password(data=data)
+    result_dict: UserOutSchema = await UserService(auth, db).reset_password(data=data, redis=redis)
     return SuccessResponse(data=result_dict, msg="重置密码成功")
 
 
@@ -132,10 +134,11 @@ async def create_user_controller(
 async def update_user_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:update"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     id: Annotated[int, Path(description="用户ID", ge=1)],
     data: Annotated[UserUpdateSchema, Body(description="修改用户参数")],
 ) -> JSONResponse:
-    result_dict: UserOutSchema = await UserService(auth, db).update(id=id, data=data)
+    result_dict: UserOutSchema = await UserService(auth, db).update(id=id, data=data, redis=redis)
     return SuccessResponse(data=result_dict, msg="修改用户成功")
 
 
@@ -153,9 +156,10 @@ async def delete_user_controller(
 async def batch_set_available_user_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:user:patch"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     data: Annotated[BatchSetAvailable, Body(description="状态设置")],
 ) -> JSONResponse:
-    await UserService(auth, db).set_available(data=data)
+    await UserService(auth, db).set_available(data=data, redis=redis)
     return SuccessResponse(msg="批量修改用户状态成功")
 
 

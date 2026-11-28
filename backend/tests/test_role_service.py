@@ -10,6 +10,12 @@ from app.core.exceptions import CustomException
 from app.modules.system.role.schema import RoleCreateSchema, RoleUpdateSchema
 from app.modules.system.role.service import RoleService
 
+from redis.asyncio import Redis
+
+# A14：权限变更要失效在线会话 → service 方法收 redis 参数；
+# 这里用 conftest 的内存替身（Redis.from_url 已被打成 mock），失效动作在用例里是空转。
+_MOCK_REDIS = Redis.from_url("redis://localhost:6379/0")
+
 
 def _svc(monkeypatch, crud):
     import app.modules.system.role.service as mod
@@ -42,21 +48,21 @@ async def test_role_create_update_delete(monkeypatch: pytest.MonkeyPatch) -> Non
     with pytest.raises(CustomException, match="已存在"):
         await s.create(RoleCreateSchema(name="r", code="r1"))
     c.name = None; c.code = None
-    assert await s.update(1, RoleUpdateSchema(name="r", code="r1")) == "ok"
+    assert await s.update(1, RoleUpdateSchema(name="r", code="r1"), redis=_MOCK_REDIS) == "ok"
     with pytest.raises(CustomException, match="不能为空"):
-        await s.delete([])
+        await s.delete([], redis=_MOCK_REDIS)
     with pytest.raises(CustomException, match="部分ID"):
-        await s.delete([1, 2])
-    await s.delete([1])
+        await s.delete([1, 2], redis=_MOCK_REDIS)
+    await s.delete([1], redis=_MOCK_REDIS)
 
 
 async def test_role_set_available_and_export(monkeypatch: pytest.MonkeyPatch) -> None:
     c = C(); s = _svc(monkeypatch, c)
     async def get_list(**kw): return [SimpleNamespace(id=1)]
     c.get_list = get_list
-    await s.set_available(__import__("app.core.base_schema", fromlist=["BatchSetAvailable"]).BatchSetAvailable(ids=[1], status=0))
+    await s.set_available(__import__("app.core.base_schema", fromlist=["BatchSetAvailable"]).BatchSetAvailable(ids=[1], status=0), redis=_MOCK_REDIS)
     with pytest.raises(CustomException, match="不存在"):
-        await s.set_available(__import__("app.core.base_schema", fromlist=["BatchSetAvailable"]).BatchSetAvailable(ids=[1, 2], status=0))
+        await s.set_available(__import__("app.core.base_schema", fromlist=["BatchSetAvailable"]).BatchSetAvailable(ids=[1, 2], status=0), redis=_MOCK_REDIS)
     data = await RoleService.export_list([{"id": 1, "name": "r", "status": 0, "data_scope": 3}])
     assert len(data) > 100
 
@@ -80,7 +86,7 @@ async def test_role_load_set_permission(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(mod, "MenuCRUD", M)
     monkeypatch.setattr(mod, "DeptCRUD", D)
     s = RoleService.__new__(RoleService); s.auth = object(); s.db = object()
-    await s.set_permission(type("P", (), {"role_ids": [1], "menu_ids": [1], "data_scope": 2})())
+    await s.set_permission(type("P", (), {"role_ids": [1], "menu_ids": [1], "data_scope": 2})(), redis=_MOCK_REDIS)
     with pytest.raises(CustomException, match="不能为空"):
         await s._load_roles([], [])
     class R2(R):
@@ -209,18 +215,18 @@ async def test_role_set_permission_empty_roles(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(mod,"RoleCRUD",R)
     s=RoleService.__new__(RoleService); s.auth=object(); s.db=object()
     with pytest.raises(CustomException, match="不能为空"):
-        await s.set_permission(RolePermissionSettingSchema(role_ids=[], menu_ids=[], data_scope=1))
+        await s.set_permission(RolePermissionSettingSchema(role_ids=[], menu_ids=[], data_scope=1), redis=_MOCK_REDIS)
 
 
 async def test_role_update_duplicate_code(monkeypatch: pytest.MonkeyPatch) -> None:
     c=C(name=None, code=SimpleNamespace(id=2))
     s=_svc(monkeypatch,c)
     with pytest.raises(CustomException, match="编码已存在"):
-        await s.update(1, RoleUpdateSchema(name="r", code="r1"))
+        await s.update(1, RoleUpdateSchema(name="r", code="r1"), redis=_MOCK_REDIS)
 
 
 async def test_role_update_duplicate_name(monkeypatch: pytest.MonkeyPatch) -> None:
     c=C(name=SimpleNamespace(id=2), code=None)
     s=_svc(monkeypatch,c)
     with pytest.raises(CustomException, match="名称已存在"):
-        await s.update(1, RoleUpdateSchema(name="r", code="r1"))
+        await s.update(1, RoleUpdateSchema(name="r", code="r1"), redis=_MOCK_REDIS)

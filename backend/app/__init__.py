@@ -27,12 +27,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
     from app.modules.system.params.service import ParamsService
     from app.scripts.initialize import InitializeData
 
-    await InitializeData().init_db()
+    # A14：种子改了角色授权 → 持有这些角色的用户，在线会话里的权限快照已过期 → 主动失效
+    changed_role_ids = await InitializeData().init_db()
     logger.info(f"✅ {settings.DATABASE_TYPE} 连接初始化完成")
     await init_agno_tables()
     logger.info("✅ AI 会话表 初始化完成")
     await redis_connect(app, status=True)
     logger.info("✅ Redis 连接初始化完成")
+    if changed_role_ids:
+        invalidated = await InitializeData.invalidate_role_sessions(
+            app.state.redis,
+            changed_role_ids,
+            reason="种子调整了角色授权",
+        )
+        logger.warning(f"⚠️  种子调整了 {len(changed_role_ids)} 个角色的授权，已失效 {invalidated} 个在线会话")
     await ParamsService.init_cache(redis=app.state.redis)
     logger.info("✅ Redis系统参数 初始化完成")
     await DictDataService.init_cache(redis=app.state.redis)

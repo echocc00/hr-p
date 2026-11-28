@@ -10,6 +10,12 @@ from app.core.exceptions import CustomException
 from app.modules.system.user.schema import UserCreateSchema, UserUpdateSchema
 from app.modules.system.user.service import UserService
 
+from redis.asyncio import Redis
+
+# A14：权限变更要失效在线会话 → service 方法收 redis 参数；
+# 这里用 conftest 的内存替身（Redis.from_url 已被打成 mock），失效动作在用例里是空转。
+_MOCK_REDIS = Redis.from_url("redis://localhost:6379/0")
+
 
 def _svc(monkeypatch: pytest.MonkeyPatch, user_crud, dept_crud=None):
     import app.modules.system.user.service as mod
@@ -67,15 +73,15 @@ async def test_update_duplicate_and_success(monkeypatch: pytest.MonkeyPatch) -> 
     async def noop(*a, **k): return None
     s._set_user_roles = noop; s._set_user_positions = noop
     with pytest.raises(CustomException, match="账号已存在"):
-        await s.update(1, UserUpdateSchema(username="abc"))
+        await s.update(1, UserUpdateSchema(username="abc"), redis=_MOCK_REDIS)
     with pytest.raises(CustomException, match="已存在"):
-        await s.update(1, UserUpdateSchema(mobile="13800000000"))
+        await s.update(1, UserUpdateSchema(mobile="13800000000"), redis=_MOCK_REDIS)
     with pytest.raises(CustomException, match="已存在"):
-        await s.update(1, UserUpdateSchema(email="a@b.com"))
+        await s.update(1, UserUpdateSchema(email="a@b.com"), redis=_MOCK_REDIS)
     class U2(U):
         async def get(self, **kw): return None
     s2 = _svc(monkeypatch, U2); s2.detail = detail; s2._set_user_roles = noop; s2._set_user_positions = noop
-    assert await s2.update(1, UserUpdateSchema(name="B")) == "ok"
+    assert await s2.update(1, UserUpdateSchema(name="B"), redis=_MOCK_REDIS) == "ok"
 
 
 async def test_delete_validation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,11 +147,11 @@ async def test_set_available_protection(monkeypatch: pytest.MonkeyPatch) -> None
         async def set(self, **kw): self.set_data = kw
     s = _svc(monkeypatch, U)
     with pytest.raises(CustomException, match="超级管理员"):
-        await s.set_available(BatchSetAvailable(ids=[1], status=0))
+        await s.set_available(BatchSetAvailable(ids=[1], status=0), redis=_MOCK_REDIS)
     class U2(U):
         async def get_list(self, **kw): return [SimpleNamespace(id=1, is_superuser=False)]
     s2 = _svc(monkeypatch, U2)
-    await s2.set_available(BatchSetAvailable(ids=[1], status=1))
+    await s2.set_available(BatchSetAvailable(ids=[1], status=1), redis=_MOCK_REDIS)
 
 
 async def test_load_menus_super_and_empty(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -261,7 +267,7 @@ async def test_update_dept_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mod,"UserCRUD",U); monkeypatch.setattr(mod,"DeptCRUD",D)
     s=UserService.__new__(UserService); s.auth=object(); s.db=object()
     with pytest.raises(CustomException, match="部门已被禁用"):
-        await s.update(1, UserUpdateSchema(dept_id=2))
+        await s.update(1, UserUpdateSchema(dept_id=2), redis=_MOCK_REDIS)
 
 
 async def test_update_dept_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -279,7 +285,7 @@ async def test_update_dept_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     s.detail=detail
     async def noop(*a,**k): return None
     s._set_user_roles=noop; s._set_user_positions=noop
-    assert await s.update(1, UserUpdateSchema(dept_id=2)) == "ok"
+    assert await s.update(1, UserUpdateSchema(dept_id=2), redis=_MOCK_REDIS) == "ok"
 
 
 async def test_create_without_password(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -316,7 +322,7 @@ async def test_update_same_username(monkeypatch: pytest.MonkeyPatch) -> None:
     s.detail=detail
     async def noop(*a,**k): return None
     s._set_user_roles=noop; s._set_user_positions=noop
-    assert await s.update(1, UserUpdateSchema(username="abc")) == "ok"
+    assert await s.update(1, UserUpdateSchema(username="abc"), redis=_MOCK_REDIS) == "ok"
 
 
 async def test_update_same_mobile_email(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -329,7 +335,7 @@ async def test_update_same_mobile_email(monkeypatch: pytest.MonkeyPatch) -> None
     s.detail=detail
     async def noop(*a,**k): return None
     s._set_user_roles=noop; s._set_user_positions=noop
-    assert await s.update(1, UserUpdateSchema(mobile="13800000000", email="a@b.com")) == "ok"
+    assert await s.update(1, UserUpdateSchema(mobile="13800000000", email="a@b.com"), redis=_MOCK_REDIS) == "ok"
 
 
 async def test_current_info_success(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -419,6 +425,6 @@ async def test_set_available_empty_and_current_missing(monkeypatch: pytest.Monke
         async def set(self,**kw): self.set_called=True
         async def get(self,**kw): return None
     s=_svc(monkeypatch,U)
-    await s.set_available(BatchSetAvailable(ids=[],status=1))
+    await s.set_available(BatchSetAvailable(ids=[],status=1), redis=_MOCK_REDIS)
     with pytest.raises(CustomException, match="不存在"):
         await s.current_info()

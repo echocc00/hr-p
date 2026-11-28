@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
 from fastapi.testclient import TestClient
+from redis.asyncio import Redis
 
 # ============================================================
 # 测试环境变量
@@ -101,6 +102,27 @@ def _redis_exists(*names: bytes) -> int:
     return sum(1 for n in names if n in _mock_redis_store)
 
 
+async def _redis_scan_iter(match=None, count: int = 100):
+    """SCAN 游标：按 glob 前缀匹配逐个吐出键。
+
+    真 Redis 的 ``SCAN`` 接受 str / bytes 两种 pattern；这里两种都支持，
+    因为生产代码按 str 传 pattern（``RedisCURD.scan_keys``），而
+    ``_redis_keys`` 只认 bytes。
+    """
+    if match is None:
+        matched = list(_mock_redis_store)
+    else:
+        text = match.decode() if isinstance(match, bytes) else str(match)
+        prefix = text.replace("*", "")
+        matched = [
+            k
+            for k in _mock_redis_store
+            if (k.decode() if isinstance(k, bytes) else str(k)).startswith(prefix)
+        ]
+    for key in matched:
+        yield key
+
+
 def _redis_ttl(name: bytes) -> int:
     return 3600 if name in _mock_redis_store else -2
 
@@ -163,6 +185,7 @@ _mock_redis.get = AsyncMock(side_effect=_redis_get)
 _mock_redis.set = AsyncMock(side_effect=_redis_set)
 _mock_redis.delete = AsyncMock(side_effect=_redis_delete)
 _mock_redis.keys = AsyncMock(side_effect=_redis_keys)
+_mock_redis.scan_iter = _redis_scan_iter
 _mock_redis.exists = AsyncMock(side_effect=_redis_exists)
 _mock_redis.ttl = AsyncMock(side_effect=_redis_ttl)
 _mock_redis.expire = AsyncMock(side_effect=_redis_expire)
@@ -263,6 +286,18 @@ def auth_headers(_api_client: TestClient) -> dict[str, str]:
     assert resp.status_code == 200, f"admin 登录失败: {resp.text}"
     token = resp.json()["data"]["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def mock_redis() -> AsyncGenerator[Any, None]:
+    """内存版 Redis（``Redis.from_url`` 已被打成替身）—— 清空后的干净实例。
+
+    A14 用它验证「按 user_id 踢掉在线会话」：会话键真删了就是真删了，
+    不靠 mock 调用次数那种空断言。
+    """
+    redis = Redis.from_url("redis://localhost:6379/0")
+    await redis.flushall()
+    yield redis
 
 
 # ============================================================

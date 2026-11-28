@@ -1,10 +1,12 @@
 from collections.abc import Sequence
 from typing import Any
 
+from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema
 from app.core.exceptions import CustomException
+from app.core.session import SessionManager
 from app.modules.system.dept.crud import DeptCRUD
 from app.modules.system.menu.crud import MenuCRUD
 from app.utils.common_util import search_to_dict
@@ -114,17 +116,22 @@ class RoleService:
         new_role = await RoleCRUD(self.auth, self.db).create(data=data)
         return await self.detail(id=new_role.id)
 
-    async def update(self, id: int, data: RoleUpdateSchema) -> RoleOutSchema:
+    async def update(self, id: int, data: RoleUpdateSchema, *, redis: Redis) -> RoleOutSchema:
         """更新角色
 
         参数:
         - id (int): 角色ID
         - data (RoleUpdateSchema): 更新角色模型
+        - redis (Redis): Redis 客户端（角色状态变化时要失效该角色用户的在线会话）
 
         返回:
         - RoleOutSchema: 更新后的角色响应模型
         """
-        _ = await RoleCRUD(self.auth, self.db).get_or_404(id=id, msg="更新失败，该数据不存在")
+        current = await RoleCRUD(self.auth, self.db).get_or_404(id=id, msg="更新失败，该数据不存在")
+        # 旧状态必须**先取出来存住**：CRUD.update 改的是 identity map 里的同一个实例
+        # （current 就是被改的那一行），事后再比较「旧值 vs 新值」时旧值已经没了
+        # → 失效分支永远不触发（实测踩过）。
+        old_status = getattr(current, "status", None)
         exist_role = await RoleCRUD(self.auth, self.db).get(name=data.name)
         if exist_role and exist_role.id != id:
             raise CustomException(msg="更新失败，名称已存在")
@@ -132,13 +139,17 @@ class RoleService:
         if exist_code and exist_code.id != id:
             raise CustomException(msg="更新失败，角色编码已存在")
         await RoleCRUD(self.auth, self.db).update(id=id, data=data)
+        # 角色被停用 → 其权限不再生效，持有该角色的用户会话必须失效（A14）
+        if "status" in data.model_fields_set and old_status != data.status:
+            await self._invalidate_role_users(redis, role_ids=[id], reason="角色状态变更")
         return await self.detail(id=id)
 
-    async def delete(self, ids: list[int]) -> None:
+    async def delete(self, ids: list[int], *, redis: Redis) -> None:
         """删除角色
 
         参数:
         - ids (list[int]): 角色ID列表
+        - redis (Redis): Redis 客户端（角色没了，其用户的会话必须失效）
 
         返回:
         - None
@@ -151,18 +162,43 @@ class RoleService:
         if len(roles) != len(ids):
             raise CustomException(msg="删除失败，部分ID不存在")
 
+        # 先记下受影响用户：角色删掉后关联行会级联清除，那时再查就查不到了（A14）
+        await self._invalidate_role_users(redis, role_ids=ids, reason="角色被删除")
+
         await RoleCRUD(self.auth, self.db).delete(ids=ids)
 
-    async def set_permission(self, data: RolePermissionSettingSchema) -> None:
+    async def set_permission(self, data: RolePermissionSettingSchema, *, redis: Redis) -> None:
         """设置角色权限（菜单 + 数据权限范围）
 
         存在性校验与跨模块编排在 service 层完成，CRUD 仅做替换持久化。
+
+        参数:
+        - data (RolePermissionSettingSchema): 角色权限配置模型。
+        - redis (Redis): Redis 客户端（权限变了 → 该角色用户的在线会话必须失效）。
         """
         await self._set_role_menus(role_ids=data.role_ids, menu_ids=data.menu_ids)
 
         # 设置数据权限范围（自定义部门关联已废弃，直接清空）
         await RoleCRUD(self.auth, self.db).set(ids=data.role_ids, data_scope=data.data_scope)
         await self._set_role_depts(role_ids=data.role_ids, dept_ids=[])
+
+        await self._invalidate_role_users(redis, role_ids=data.role_ids, reason="角色权限变更")
+
+    async def _invalidate_role_users(self, redis: Redis, *, role_ids: Sequence[int], reason: str) -> None:
+        """角色权限变了 → 持有该角色的用户的在线会话失效（A14）。
+
+        超管不在失效范围内：超管的权限来自 ``is_superuser`` 标记而不是角色权限串，
+        踢掉他们没有意义，反而会把正在改权限的管理员自己踢下线。
+        """
+        if not role_ids:
+            return
+        roles = await RoleCRUD(self.auth, self.db).get_list(search={"id": ("in", list(role_ids))}, preload=["users"])
+        user_ids: list[int] = []
+        for role in roles:
+            for user in getattr(role, "users", None) or []:
+                if not getattr(user, "is_superuser", False):
+                    user_ids.append(int(user.id))
+        await SessionManager.invalidate_user_sessions(redis, user_ids, reason=reason)
 
     async def _load_roles(self, role_ids: list[int], preload: list[str]) -> Sequence[RoleModel]:
         """加载角色并校验存在性。"""
@@ -192,11 +228,12 @@ class RoleService:
             raise CustomException(msg=f"部门不存在: {missing}")
         await RoleCRUD(self.auth, self.db).set_role_depts_crud(role_objs=roles, dept_objs=depts)
 
-    async def set_available(self, data: BatchSetAvailable) -> None:
+    async def set_available(self, data: BatchSetAvailable, *, redis: Redis) -> None:
         """设置角色可用状态
 
         参数:
         - data (BatchSetAvailable): 批量设置可用状态模型
+        - redis (Redis): Redis 客户端（角色停用 → 其权限不再生效，用户会话必须失效）
 
         返回:
         - None
@@ -207,6 +244,7 @@ class RoleService:
             if rid not in role_map:
                 raise CustomException(msg="该数据不存在")
         await RoleCRUD(self.auth, self.db).set(ids=data.ids, status=data.status)
+        await self._invalidate_role_users(redis, role_ids=data.ids, reason="角色启用/停用")
 
     @staticmethod
     async def export_list(role_list: list[dict[str, Any]]) -> bytes:

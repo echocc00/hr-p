@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.common.enums import EnvironmentEnum
 from app.config.path_conf import ALEMBIC_VERSION_DIR, BASE_DIR, SCRIPT_DIR, STATIC_DIR
@@ -214,16 +215,22 @@ class InitializeData:
         }
     )
 
-    async def init_db(self) -> None:
-        """应用数据库迁移并导入种子数据（迁移成功即证明连接正常，失败时异常上抛）"""
+    async def init_db(self) -> list[int]:
+        """应用数据库迁移并导入种子数据（迁移成功即证明连接正常，失败时异常上抛）
+
+        返回:
+        - list[int]: 权限被改动的角色 ID 列表（种子改了授权 → 在线会话要失效，A14）。
+        """
         await self.__apply_migrations()
 
         async with async_db_session() as session, session.begin():
             await self.__init_data(session)
-            await self.__init_coach_menus(session)
+            changed_role_ids = await self.__init_coach_menus(session)
 
         # 内置本地存储源的根目录（种子节点 host 指向 static/upload），保证开箱可浏览
         (STATIC_DIR / "upload").mkdir(parents=True, exist_ok=True)
+
+        return changed_role_ids
 
     @staticmethod
     async def __apply_migrations() -> None:
@@ -385,8 +392,11 @@ class InitializeData:
         - db (AsyncSession): 数据库会话（调用方已开启事务）。
 
         返回:
-        - None
+        - list[int]: **权限被改动**的角色 ID 列表（没改动就是空列表）。
+          这些角色的在线会话需要失效（A14）—— 种子改了授权，在线会话里那份
+          旧快照就是过期事实。
         """
+        changed_role_ids: list[int] = []
         # ① 目录节点
         catalog = await db.scalar(select(MenuModel).where(MenuModel.route_name == self._COACH_MENU_CATALOG["route_name"]))
         if catalog is None:
@@ -503,6 +513,7 @@ class InitializeData:
         if granted:
             await db.flush()
             logger.info(f"✅️ 已向 {len(roles)} 个管理员角色授予 coach 模块权限 {granted} 条")
+            changed_role_ids.extend(role.id for role in roles)
 
         # ⑤ 授权给顾问角色（普通用户）：**页面菜单 + 非管理员按钮权限**
         #    只授按钮 → 侧边栏只有「我的工作台」，顾问进不去案件列表（能看不能干）；
@@ -530,6 +541,7 @@ class InitializeData:
         if consultant_granted:
             await db.flush()
             logger.info(f"✅️ 已向 {len(consultant_roles)} 个顾问角色授予 coach 工作权限 {consultant_granted} 条")
+            changed_role_ids.extend(role.id for role in consultant_roles)
 
         # ⑤-1 **收回**管理员专属权限（幂等）
         #     上面那步是「只补不删」—— 老库里若已授过管理员专属权限串（早期 seed 的口径），
@@ -555,6 +567,43 @@ class InitializeData:
             if revoked:
                 await db.flush()
                 logger.info(f"✅️ 已从顾问角色收回 {revoked} 条管理员专属权限（方法论读 / 删案件 / 候选查询）")
+                changed_role_ids.extend(role.id for role in consultant_roles)
+
+        return changed_role_ids
+
+    @staticmethod
+    async def invalidate_role_sessions(redis: Any, role_ids: list[int], *, reason: str = "种子调整了角色权限") -> int:
+        """种子改了角色权限 → 该角色下用户的在线会话失效（A14）。
+
+        种子每次启动都跑，但**只在真的改了授权时**才需要失效会话
+        （幂等：没改动就没人被踢）。
+
+        参数:
+        - redis: Redis 客户端。
+        - role_ids: 权限被改动的角色 ID 列表。
+        - reason: 失效原因（进日志）。
+
+        返回:
+        - int: 被失效的会话数。
+        """
+        from app.core.session import SessionManager
+
+        if not role_ids:
+            return 0
+        async with async_db_session() as session:
+            roles = (
+                (
+                    await session.execute(
+                        select(RoleModel)
+                        .where(RoleModel.id.in_(role_ids))
+                        .options(selectinload(RoleModel.users))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        user_ids = [user.id for role in roles for user in (role.users or []) if not user.is_superuser]
+        return await SessionManager.invalidate_user_sessions(redis, user_ids, reason=reason)
 
     @staticmethod
     async def __create_dict_data_objs(db: AsyncSession, data: list[dict]) -> list[DictDataModel]:

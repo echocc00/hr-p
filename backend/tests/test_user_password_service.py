@@ -10,6 +10,12 @@ from app.core.exceptions import CustomException
 from app.modules.system.user.schema import ResetPasswordSchema, UserChangePasswordSchema, UserForgetPasswordSchema, UserRegisterSchema
 from app.modules.system.user.service import UserService
 
+from redis.asyncio import Redis
+
+# A14：权限变更要失效在线会话 → service 方法收 redis 参数；
+# 这里用 conftest 的内存替身（Redis.from_url 已被打成 mock），失效动作在用例里是空转。
+_MOCK_REDIS = Redis.from_url("redis://localhost:6379/0")
+
 
 def _svc(monkeypatch, crud):
     import app.modules.system.user.service as mod
@@ -50,13 +56,13 @@ async def test_reset_and_forget_password(monkeypatch: pytest.MonkeyPatch) -> Non
     import app.modules.system.user.service as mod
     async def hash_pwd(password): return "Hashed123!x"
     monkeypatch.setattr(mod.PwdUtil, "ahash_password", staticmethod(hash_pwd))
-    assert await s.reset_password(ResetPasswordSchema(id=2, password="Abc123!x")) == "ok"
+    assert await s.reset_password(ResetPasswordSchema(id=2, password="Abc123!x"), redis=_MOCK_REDIS) == "ok"
     assert await s.forget_password(UserForgetPasswordSchema(username="abc")) is None
     class U2(U):
         async def get_or_404(self, **kw): return SimpleNamespace(id=2, is_superuser=True)
     s2 = _svc(monkeypatch, U2)
     with pytest.raises(CustomException, match="超级管理员"):
-        await s2.reset_password(ResetPasswordSchema(id=2, password="Abc123!x"))
+        await s2.reset_password(ResetPasswordSchema(id=2, password="Abc123!x"), redis=_MOCK_REDIS)
 
 
 async def test_register(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,7 +123,7 @@ async def test_change_reset_forget_branches(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(CustomException, match="原密码"):
         await s.change_password(UserChangePasswordSchema(old_password="Old123!",new_password="Abc123!x"))
     with pytest.raises(CustomException, match="超级管理员"):
-        await s.reset_password(ResetPasswordSchema(id=1,password="Abc123!x"))
+        await s.reset_password(ResetPasswordSchema(id=1,password="Abc123!x"), redis=_MOCK_REDIS)
     assert await s.forget_password(UserForgetPasswordSchema(username="none")) is None
 
 
@@ -139,4 +145,4 @@ async def test_change_reset_success(monkeypatch: pytest.MonkeyPatch) -> None:
     async def detail(id): return "ok"
     s.detail=detail
     assert await s.change_password(UserChangePasswordSchema(old_password="Old123!",new_password="Abc123!x"))=="ok"
-    assert await s.reset_password(ResetPasswordSchema(id=1,password="Abc123!x"))=="ok"
+    assert await s.reset_password(ResetPasswordSchema(id=1,password="Abc123!x"), redis=_MOCK_REDIS)=="ok"

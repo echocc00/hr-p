@@ -2,11 +2,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, Path, Query, Security, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.response import ResponseSchema, StreamResponse, SuccessResponse
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema, PaginationQueryParam
-from app.core.dependencies import AuthPermission, db_getter
+from app.core.dependencies import AuthPermission, db_getter, redis_getter
 from app.core.router_class import OperationLogRoute
 from app.utils.common_util import bytes2file_response
 
@@ -56,10 +57,11 @@ async def create_role_controller(
 async def update_role_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:role:update"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     id: Annotated[int, Path(description="角色ID", ge=1)],
     data: Annotated[RoleUpdateSchema, Body(description="角色修改参数")],
 ) -> JSONResponse:
-    result_dict: RoleOutSchema = await RoleService(auth, db).update(id=id, data=data)
+    result_dict: RoleOutSchema = await RoleService(auth, db).update(id=id, data=data, redis=redis)
     return SuccessResponse(data=result_dict, msg="修改角色成功")
 
 
@@ -67,9 +69,10 @@ async def update_role_controller(
 async def delete_role_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:role:delete"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     ids: Annotated[list[int], Body(description="ID列表")],
 ) -> JSONResponse:
-    await RoleService(auth, db).delete(ids=ids)
+    await RoleService(auth, db).delete(ids=ids, redis=redis)
     return SuccessResponse(msg="删除角色成功")
 
 
@@ -77,9 +80,10 @@ async def delete_role_controller(
 async def batch_set_available_role_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:role:patch"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     data: Annotated[BatchSetAvailable, Body(description="状态设置")],
 ) -> JSONResponse:
-    await RoleService(auth, db).set_available(data=data)
+    await RoleService(auth, db).set_available(data=data, redis=redis)
     return SuccessResponse(msg="批量修改角色状态成功")
 
 
@@ -87,9 +91,10 @@ async def batch_set_available_role_controller(
 async def set_role_permission_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_system:role:permission"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
+    redis: Annotated[Redis, Depends(redis_getter)],
     data: Annotated[RolePermissionSettingSchema, Body(description="角色授权参数")],
 ) -> JSONResponse:
-    await RoleService(auth, db).set_permission(data=data)
+    await RoleService(auth, db).set_permission(data=data, redis=redis)
     return SuccessResponse(msg="授权角色成功")
 
 

@@ -1,9 +1,11 @@
 from typing import Any
 
+from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema, BatchSetAvailable
 from app.core.exceptions import CustomException
+from app.core.session import SessionManager
 from app.utils.common_util import (
     get_child_id_map,
     get_child_recursion,
@@ -95,8 +97,22 @@ class MenuService:
         new_menu = await MenuCRUD(self.auth, self.db).create(data=data)
         return MenuOutSchema.model_validate(new_menu)
 
-    async def update(self, id: int, data: MenuUpdateSchema) -> MenuOutSchema:
-        _ = await MenuCRUD(self.auth, self.db).get_or_404(id=id, msg="更新失败，该菜单不存在")
+    async def update(self, id: int, data: MenuUpdateSchema, *, redis: Redis) -> MenuOutSchema:
+        """更新菜单
+
+        参数:
+        - id (int): 菜单ID
+        - data (MenuUpdateSchema): 更新菜单模型
+        - redis (Redis): Redis 客户端（权限串变了 → 持有该菜单的用户会话必须失效）
+
+        返回:
+        - MenuOutSchema: 更新后的菜单响应模型
+        """
+        current = await MenuCRUD(self.auth, self.db).get_or_404(id=id, msg="更新失败，该菜单不存在")
+        # 旧权限串必须**先取出来存住**：CRUD.update 在同一个 session 里改的是
+        # identity map 里的同一个实例（current 就是 new_menu），事后再比较
+        # 「旧值 vs 新值」时旧值已经没了 → 失效分支永远不触发（实测踩过）。
+        old_permission = getattr(current, "permission", None)
         await self._validate_parent_child_type(data.parent_id, data.type)
         await self._validate_parent_child_scope(data.parent_id, data.scope)
         if data.title is not None:
@@ -115,7 +131,11 @@ class MenuService:
         new_menu = await MenuCRUD(self.auth, self.db).update(id=id, data=data)
 
         if data.status is not None:
-            await self.set_available(data=BatchSetAvailable(ids=[id], status=data.status))
+            await self.set_available(data=BatchSetAvailable(ids=[id], status=data.status), redis=redis)
+
+        # 权限串改了 → 快照里还留着旧串，持有该菜单的用户会话必须失效（A14）
+        if data.permission is not None and old_permission != data.permission:
+            await self._invalidate_menu_users(redis, menu_ids=[id], reason="菜单权限串变更")
 
         menu_out = MenuOutSchema.model_validate(new_menu)
         if menu_out.parent_id:
@@ -124,7 +144,16 @@ class MenuService:
                 menu_out.parent_name = parent.name
         return menu_out
 
-    async def delete(self, ids: list[int]) -> None:
+    async def delete(self, ids: list[int], *, redis: Redis) -> None:
+        """删除菜单
+
+        参数:
+        - ids (list[int]): 菜单ID列表
+        - redis (Redis): Redis 客户端（菜单没了 → 持有它的用户会话必须失效）
+
+        返回:
+        - None
+        """
         if not ids:
             raise CustomException(msg="删除失败，删除对象不能为空")
 
@@ -137,9 +166,19 @@ class MenuService:
             delete_ids_set.update(all_descendants)
 
         delete_ids = list(delete_ids_set)
+        await self._invalidate_menu_users(redis, menu_ids=delete_ids, reason="菜单被删除")
         await MenuCRUD(self.auth, self.db).delete(ids=delete_ids)
 
-    async def set_available(self, data: BatchSetAvailable) -> None:
+    async def set_available(self, data: BatchSetAvailable, *, redis: Redis) -> None:
+        """批量启用/停用菜单
+
+        参数:
+        - data (BatchSetAvailable): 批量设置可用状态模型
+        - redis (Redis): Redis 客户端（菜单停用 → 权限串不再生效，用户会话必须失效）
+
+        返回:
+        - None
+        """
         menu_list = await MenuCRUD(self.auth, self.db).get_list()
         total_ids = []
 
@@ -155,3 +194,20 @@ class MenuService:
                 total_ids.extend(disable_ids)
 
         await MenuCRUD(self.auth, self.db).set(ids=total_ids, status=data.status)
+        await self._invalidate_menu_users(redis, menu_ids=total_ids, reason="菜单启用/停用")
+
+    async def _invalidate_menu_users(self, redis: Redis, *, menu_ids: list[int], reason: str) -> None:
+        """菜单变了 → 持有该菜单的角色下的用户会话失效（A14）。
+
+        超管不在失效范围内：超管的权限来自 ``is_superuser`` 标记而不是菜单权限串。
+        """
+        if not menu_ids:
+            return
+        menus = await MenuCRUD(self.auth, self.db).get_list(search={"id": ("in", list(menu_ids))}, preload=["roles.users"])
+        user_ids: list[int] = []
+        for menu in menus:
+            for role in getattr(menu, "roles", None) or []:
+                for user in getattr(role, "users", None) or []:
+                    if not getattr(user, "is_superuser", False):
+                        user_ids.append(int(user.id))
+        await SessionManager.invalidate_user_sessions(redis, user_ids, reason=reason)

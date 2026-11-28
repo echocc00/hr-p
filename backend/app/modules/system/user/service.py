@@ -2,12 +2,14 @@ from collections.abc import Sequence
 from typing import Any
 
 from fastapi import UploadFile
+from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.setting import settings
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.core.session import SessionManager
 from app.modules.system.dept.crud import DeptCRUD
 from app.modules.system.menu.crud import MenuCRUD
 from app.modules.system.menu.schema import MenuOutSchema, MenuTreeOutSchema
@@ -113,7 +115,17 @@ class UserService:
         await self._set_user_positions(user_ids=[new_user.id], position_ids=data.position_ids or [])
         return await self.detail(id=new_user.id)
 
-    async def update(self, id: int, data: UserUpdateSchema) -> UserOutSchema:
+    async def update(self, id: int, data: UserUpdateSchema, *, redis: Redis) -> UserOutSchema:
+        """更新用户
+
+        参数:
+        - id (int): 用户ID
+        - data (UserUpdateSchema): 更新模型
+        - redis (Redis): Redis 客户端（角色变了 → 该用户的在线会话必须失效）
+
+        返回:
+        - UserOutSchema: 更新后的用户响应模型
+        """
         if data.username:
             if exist_user := await UserCRUD(self.auth, self.db).get(username=data.username):
                 if exist_user.id != id:
@@ -137,10 +149,29 @@ class UserService:
 
         update_data = data.model_dump(exclude_unset=True, exclude_none=True, exclude={"role_ids", "position_ids"})
         await UserCRUD(self.auth, self.db).update(id=id, data=update_data)
-        await self._set_user_roles(user_ids=[id], role_ids=data.role_ids or [], clear_when_empty=True)
-        await self._set_user_positions(user_ids=[id], position_ids=data.position_ids or [], clear_when_empty=True)
+
+        # 角色 / 岗位：**只有客户端真的传了才动**
+        # （此前无条件 clear_when_empty=True —— 只改备注也会把用户的角色清空，
+        #   实测 role_ids 由 [3] 变 []；那会让「权限变了」被误判，把改资料的用户全踢下线）
+        roles_sent = "role_ids" in data.model_fields_set
+        positions_sent = "position_ids" in data.model_fields_set
+        roles_changed = False
+        if roles_sent:
+            old_role_ids = await self._current_role_ids([id])
+            roles_changed = old_role_ids != set(data.role_ids or [])
+        await self._set_user_roles(user_ids=[id], role_ids=data.role_ids or [], clear_when_empty=roles_sent)
+        await self._set_user_positions(user_ids=[id], position_ids=data.position_ids or [], clear_when_empty=positions_sent)
+
+        # 角色变了 → 该用户的在线会话失效（快照里的权限串已过期，A14）
+        if roles_changed:
+            await SessionManager.invalidate_user_sessions(redis, [id], reason="用户角色变更")
 
         return await self.detail(id=id)
+
+    async def _current_role_ids(self, user_ids: list[int]) -> set[int]:
+        """取用户当前的角色 ID 集合（判断角色是否真的变了）。"""
+        users = await self._load_users(user_ids, preload=["roles"])
+        return {role.id for user in users for role in (getattr(user, "roles", None) or [])}
 
     async def delete(self, ids: list[int]) -> None:
         if not ids:
@@ -271,12 +302,27 @@ class UserService:
         await UserCRUD(self.auth, self.db).update(id=user_id, data=user_update_data)
         return await self.detail(id=user_id)
 
-    async def set_available(self, data: BatchSetAvailable) -> None:
+    async def set_available(self, data: BatchSetAvailable, *, redis: Redis) -> None:
+        """批量启用/停用用户
+
+        参数:
+        - data (BatchSetAvailable): 批量设置可用状态模型
+        - redis (Redis): Redis 客户端（停用后旧会话必须失效 —— 否则停用状态只存在于
+            登录快照里，用户照样能用到会话过期，A14）
+
+        返回:
+        - None
+        """
         users = await UserCRUD(self.auth, self.db).get_list(search={"id": ("in", data.ids)})
         for user in users:
             if user.is_superuser:
                 raise CustomException(msg="超级管理员状态不能修改")
         await UserCRUD(self.auth, self.db).set(ids=data.ids, status=data.status)
+        await SessionManager.invalidate_user_sessions(
+            redis,
+            [user.id for user in users],
+            reason="用户启用/停用",
+        )
 
     async def change_password(self, data: UserChangePasswordSchema) -> UserOutSchema:
         user_id = self.auth.user.id
@@ -291,13 +337,23 @@ class UserService:
         await UserCRUD(self.auth, self.db).change_password(id=user_id, password_hash=new_password_hash)
         return await self.detail(id=user_id)
 
-    async def reset_password(self, data: ResetPasswordSchema) -> UserOutSchema:
+    async def reset_password(self, data: ResetPasswordSchema, *, redis: Redis) -> UserOutSchema:
+        """管理员重置口令
+
+        参数:
+        - data (ResetPasswordSchema): 重置口令模型。
+        - redis (Redis): Redis 客户端（口令变了 → 旧会话一律作废，A14）。
+
+        返回:
+        - UserOutSchema: 更新后的用户响应模型。
+        """
         user = await UserCRUD(self.auth, self.db).get_or_404(id=data.id)
         if user.is_superuser:
             raise CustomException(msg="超级管理员密码不能重置")
 
         new_password_hash = await PwdUtil.ahash_password(password=data.password)
         await UserCRUD(self.auth, self.db).change_password(id=data.id, password_hash=new_password_hash)
+        await SessionManager.invalidate_user_sessions(redis, [data.id], reason="管理员重置口令")
         return await self.detail(id=data.id)
 
     async def forget_password(self, data: UserForgetPasswordSchema) -> None:

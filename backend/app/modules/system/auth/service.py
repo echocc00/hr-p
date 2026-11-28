@@ -10,7 +10,7 @@ from fastapi import Request
 from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.enums import EnvironmentEnum, RedisInitKeyConfig
+from app.common.enums import RET, EnvironmentEnum, RedisInitKeyConfig
 from app.config.setting import settings
 from app.core.base_schema import AuthSchema, JWTOutSchema, JWTPayloadSchema
 from app.core.database import async_db_session
@@ -450,7 +450,10 @@ class LoginService:
         session_key = f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"
         session_info = await RedisCURD(redis).get(session_key)
         if not session_info:
-            raise CustomException(msg="会话已过期，请重新登录")
+            # 会话没了 = 认证已失效（可能是主动失效：权限变更 / 停用 / 重置口令）→
+            # 必须回 **401**：前端只在 401 时才走「静默续期失败 → 跳登录」，
+            # 回 400 会让用户卡在一个坏会话里（每次请求都报错却不跳登录页）。
+            raise CustomException(msg="会话已过期，请重新登录", code=RET.UNAUTHORIZED.code)
 
         # refresh token 轮换校验：必须与会话当前有效的 refresh token 一致，
         # 旧 token 被再次使用视为泄露/重放 → 撤销整个会话，强制重新登录

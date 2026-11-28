@@ -10,6 +10,12 @@ from app.core.exceptions import CustomException
 from app.modules.system.dict.service import DictDataService
 from app.modules.system.menu.service import MenuService
 
+from redis.asyncio import Redis
+
+# A14：权限变更要失效在线会话 → service 方法收 redis 参数；
+# 这里用 conftest 的内存替身（Redis.from_url 已被打成 mock），失效动作在用例里是空转。
+_MOCK_REDIS = Redis.from_url("redis://localhost:6379/0")
+
 
 class Redis:
     def __init__(self, value=None): self.value = value; self.set_calls = []
@@ -113,13 +119,13 @@ async def test_menu_crud_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (await s.detail(1)).name == "n"
     assert (await s.tree())[0]["name"] == "n"
     assert (await s.create(MenuCreateSchema(name="n", type=1, order=1, route_name="n", route_path="/n", component_path="n/index", redirect="/n"))).name == "n"
-    assert (await s.update(1, MenuUpdateSchema(name="n", type=1, order=1, route_name="n", route_path="/n", component_path="n/index", redirect="/n"))).name == "n"
+    assert (await s.update(1, MenuUpdateSchema(name="n", type=1, order=1, route_name="n", route_path="/n", component_path="n/index", redirect="/n"), redis=_MOCK_REDIS)).name == "n"
     with pytest.raises(CustomException, match="不能为空"):
-        await s.delete([])
-    await s.delete([1])
+        await s.delete([], redis=_MOCK_REDIS)
+    await s.delete([1], redis=_MOCK_REDIS)
     from app.core.base_schema import BatchSetAvailable
-    await s.set_available(BatchSetAvailable(ids=[1], status=0))
-    await s.set_available(BatchSetAvailable(ids=[1], status=1))
+    await s.set_available(BatchSetAvailable(ids=[1], status=0), redis=_MOCK_REDIS)
+    await s.set_available(BatchSetAvailable(ids=[1], status=1), redis=_MOCK_REDIS)
 
 
 async def test_menu_detail_missing_and_parent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -154,10 +160,10 @@ async def test_menu_delete_descendants_and_update_status(monkeypatch: pytest.Mon
     s = MenuService.__new__(MenuService); s.auth = object(); s.db = object()
     async def noop(*a, **k): return None
     s._validate_parent_child_type = noop; s._validate_parent_child_scope = noop
-    async def avail(data): return None
+    async def avail(data, *, redis=None): return None
     s.set_available = avail
-    await s.delete([1])
-    assert await s.update(1, MenuUpdateSchema(name="p", type=1, order=1, title="p", status=1, route_name="p", route_path="/p", component_path="p", redirect="/p")) is not None
+    await s.delete([1], redis=_MOCK_REDIS)
+    assert await s.update(1, MenuUpdateSchema(name="p", type=1, order=1, title="p", status=1, route_name="p", route_path="/p", component_path="p", redirect="/p"), redis=_MOCK_REDIS) is not None
 
 
 async def test_dict_init_cache_no_types(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,7 +207,7 @@ async def test_menu_update_missing_parent(monkeypatch: pytest.MonkeyPatch) -> No
     async def noop(*a, **k): return None
     s._validate_parent_child_type = noop; s._validate_parent_child_scope = noop
     with pytest.raises(CustomException, match="父级菜单不存在"):
-        await s.update(1, MenuUpdateSchema(name="n", type=2, order=1, parent_id=99, route_name="n", route_path="/n", component_path="n"))
+        await s.update(1, MenuUpdateSchema(name="n", type=2, order=1, parent_id=99, route_name="n", route_path="/n", component_path="n"), redis=_MOCK_REDIS)
 
 
 async def test_dict_init_cache_with_type(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,7 +263,7 @@ async def test_menu_update_duplicate_title(monkeypatch: pytest.MonkeyPatch) -> N
     async def noop(*a,**k): return None
     s._validate_parent_child_type=noop; s._validate_parent_child_scope=noop
     with pytest.raises(CustomException, match="标题重复"):
-        await s.update(1,MenuUpdateSchema(name="n",type=2,order=1,title="n",route_name="n",route_path="/n",component_path="n"))
+        await s.update(1,MenuUpdateSchema(name="n",type=2,order=1,title="n",route_name="n",route_path="/n",component_path="n"), redis=_MOCK_REDIS)
 
 
 async def test_menu_tree_empty(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -300,7 +306,7 @@ async def test_menu_batch_edges(monkeypatch: pytest.MonkeyPatch) -> None:
     # title 为空，跳过同名检查
     assert (await s.create(MenuCreateSchema(name="x",type=2,order=1,route_name="x",route_path="/x",component_path="x"))).id == 1
     # update 不传 title/status，跳过重复与状态联动
-    assert (await s.update(1,MenuUpdateSchema(name="x",type=2,order=1,route_name="x",route_path="/x",component_path="x"))).id == 1
+    assert (await s.update(1,MenuUpdateSchema(name="x",type=2,order=1,route_name="x",route_path="/x",component_path="x"), redis=_MOCK_REDIS)).id == 1
     # 空批量启停仍调用 set
-    await s.set_available(BatchSetAvailable(ids=[],status=0))
+    await s.set_available(BatchSetAvailable(ids=[],status=0), redis=_MOCK_REDIS)
     assert m.set_calls

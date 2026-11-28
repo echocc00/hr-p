@@ -10,6 +10,12 @@ from app.core.exceptions import CustomException
 from app.modules.system.user.service import UserService
 from app.modules.task.storage.workflow.service import WorkflowService
 
+from redis.asyncio import Redis
+
+# A14：权限变更要失效在线会话 → service 方法收 redis 参数；
+# 这里用 conftest 的内存替身（Redis.from_url 已被打成 mock），失效动作在用例里是空转。
+_MOCK_REDIS = Redis.from_url("redis://localhost:6379/0")
+
 
 def _auth(uid=1):
     return SimpleNamespace(user=SimpleNamespace(id=uid, is_superuser=False), menu_ids=[])
@@ -26,7 +32,7 @@ async def test_user_update_dept_missing(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(m, "UserCRUD", U); monkeypatch.setattr(m, "DeptCRUD", D)
     svc = UserService(_auth(), None)
     with pytest.raises(CustomException):
-        await svc.update(1, SimpleNamespace(username="u", name="n", mobile=None, email=None, dept_id=9, model_dump=lambda **k: {"dept_id": 9}, role_ids=[], position_ids=[]))
+        await svc.update(1, SimpleNamespace(username="u", name="n", mobile=None, email=None, dept_id=9, model_dump=lambda **k: {"dept_id": 9}, role_ids=[], position_ids=[]), redis=_MOCK_REDIS)
 
 
 async def test_user_current_update_duplicate_email(monkeypatch: pytest.MonkeyPatch) -> None:
