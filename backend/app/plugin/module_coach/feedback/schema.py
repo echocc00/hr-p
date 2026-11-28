@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.base_schema import BaseSchema
@@ -28,6 +30,16 @@ CANDIDATE_STATUS_REJECTED: int = 2  # 已驳回
 # 候选审批动作（管理员填）
 APPROVAL_ACTION_ACCEPT: str = "accept"  # 采纳 → 产出方法论草案
 APPROVAL_ACTION_REJECT: str = "reject"  # 驳回 → 必须填理由
+
+# 候选清单的状态过滤（query 参数 status=）
+CANDIDATE_FILTER_OPEN: str = "open"  # 默认：待审 + 已采纳（**不含已驳回**）
+CANDIDATE_FILTER_PENDING: str = "pending"  # 只看待审
+CANDIDATE_FILTER_ADOPTED: str = "adopted"  # 只看已采纳
+CANDIDATE_FILTER_REJECTED: str = "rejected"  # 只看已驳回
+CANDIDATE_FILTER_ALL: str = "all"  # 全部
+
+# 候选清单的合法过滤取值 —— 用它做入参校验，非法值直接 422（**不静默当成「全部」**）
+CandidateStatusFilter = Literal["open", "pending", "adopted", "rejected", "all"]
 
 
 class FeedbackCreateSchema(BaseModel):

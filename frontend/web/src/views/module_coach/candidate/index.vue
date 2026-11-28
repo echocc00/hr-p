@@ -13,16 +13,33 @@
         <h1 class="text-sm font-medium">方法论修订候选</h1>
         <p class="mt-1 text-xs text-g-600">
           候选由系统根据历史审核结果自动派生，仅作提示；是否修订方法论由管理员决定。
+          <br />
+          默认只列「待审与已采纳」；已驳回的不再占清单（可在筛选里查回）。
         </p>
       </div>
-      <button
-        type="button"
-        class="px-3 py-1 rounded border border-(--default-border) text-xs"
-        :disabled="loading"
-        @click="loadCandidates"
-      >
-        刷新
-      </button>
+      <div class="flex gap-2 items-center">
+        <label class="flex items-center gap-1 text-xs">
+          <span>状态</span>
+          <select
+            v-model="statusFilter"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="candidate-status-filter"
+            @change="loadCandidates"
+          >
+            <option v-for="option in STATUS_OPTIONS" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="px-3 py-1 rounded border border-(--default-border) text-xs"
+          :disabled="loading"
+          @click="loadCandidates"
+        >
+          刷新
+        </button>
+      </div>
     </header>
 
     <p v-if="errorMsg" class="text-xs text-danger" role="alert" data-testid="candidate-error">
@@ -68,14 +85,24 @@
 </template>
 
 <script setup lang="ts">
-import CandidateAPI, { type CandidateTable } from "@/api/module_coach/candidate";
+import CandidateAPI, { type CandidateStatusFilter, type CandidateTable } from "@/api/module_coach/candidate";
 
 /** 候选状态：0 待审 1 已采纳 2 已驳回 */
 const STATUS_TEXT: string[] = ["待审", "已采纳", "已驳回"];
 
+/** 清单状态过滤（与后端 CandidateStatusFilter 逐字一致） */
+const STATUS_OPTIONS: { value: CandidateStatusFilter; label: string }[] = [
+  { value: "open", label: "默认（待审 + 已采纳）" },
+  { value: "pending", label: "只看待审" },
+  { value: "adopted", label: "只看已采纳" },
+  { value: "rejected", label: "只看已驳回" },
+  { value: "all", label: "全部" },
+];
+
 const candidates = ref<CandidateTable[]>([]);
 const loading = ref(false);
 const errorMsg = ref("");
+const statusFilter = ref<CandidateStatusFilter>("open");
 
 function statusText(status?: number): string {
   return STATUS_TEXT[status ?? 0] ?? "未知";
@@ -90,7 +117,7 @@ async function loadCandidates(): Promise<void> {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const res = await CandidateAPI.listCandidates("resume");
+    const res = await CandidateAPI.listCandidates("resume", statusFilter.value);
     candidates.value = res.data.data ?? [];
   } catch (err) {
     errorMsg.value = readableError(err, "候选列表加载失败");

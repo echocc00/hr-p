@@ -19,6 +19,8 @@
     驳回未成立不落任何理由；采纳不写理由。
 11. **非管理员读不到草案**：草案是**未发布**的方法论资产，普通用户即便拿到
     ``module_coach:rubric:publish`` 权限串，仍被服务层管理员闸门拦下（403）。
+12. **候选清单的状态过滤**（A1 余项）：默认清单**不含已驳回**的候选（清单要能消解），
+    但已驳回**查得到**（``status=rejected``）—— 过滤不吞信息；非法过滤值被拒（422）。
 
 需要真实 PostgreSQL：``RUN_INTEGRATION=1 TEST_DB_TYPE=postgres``。
 """
@@ -650,3 +652,49 @@ def test_candidate_draft_read_requires_admin_permission(test_client, auth_header
         assert "方法论修订草案" not in resp.text, "被拒响应不得回吐草案内容"
     finally:
         asyncio_run(_revoke(granted))
+
+
+# ============================================================
+# ⑫ 候选清单的状态过滤（A1 余项：已驳回的不占默认清单）
+# ============================================================
+
+
+def test_candidate_list_excludes_rejected_by_default(test_client, auth_headers, make_candidate) -> None:
+    """HTTP 层的默认清单**不含已驳回**的候选；显式查又能查回来（过滤**不吞信息**）。
+
+    A1 关了一半的那一半：审批端点落地后候选会流转到「已采纳 / 已驳回」，
+    但清单仍把它们全列出来 → 待审候选被处理过的旧行淹没，**清单永远不消解**。
+
+    「不占清单」**不是「查不到」**：``status=rejected`` 仍能查回那条已驳回的候选 ——
+    驳回是**治理记录**（管理员写了理由、留了痕），不许被过滤成「查无此项」。
+    """
+    pending_id = make_candidate()
+    rejected_id = make_candidate()
+
+    rejected = _approve(test_client, auth_headers, rejected_id, {"action": "reject", "note": "样本不足，暂不修订"})
+    assert rejected.status_code == 200, rejected.text
+
+    listing = test_client.get("/coach/feedback/candidates", params={"scene": "resume"}, headers=auth_headers)
+    assert listing.status_code == 200, listing.text
+    ids = {item["id"] for item in listing.json()["data"]}
+    assert pending_id in ids, "待审候选必须在默认清单里（清单是管理员的待办）"
+    assert rejected_id not in ids, "已驳回的候选不得再占默认清单（A1：清单要能消解）"
+
+    listed = test_client.get(
+        "/coach/feedback/candidates",
+        params={"scene": "resume", "status": "rejected"},
+        headers=auth_headers,
+    )
+    assert listed.status_code == 200, listed.text
+    rejected_ids = {item["id"] for item in listed.json()["data"]}
+    assert rejected_id in rejected_ids, "已驳回的候选必须能显式查回来（过滤不吞信息）"
+
+
+def test_candidate_list_rejects_unknown_status_filter(test_client, auth_headers) -> None:
+    """非法过滤值必须被拒（**不静默当成「全部」**）。"""
+    resp = test_client.get(
+        "/coach/feedback/candidates",
+        params={"scene": "resume", "status": "bogus"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 422, resp.text

@@ -27,7 +27,13 @@ from app.core.base_schema import AuthSchema
 from app.core.dependencies import AuthPermission, db_getter
 from app.core.router_class import OperationLogRoute
 
-from .schema import FeedbackOutSchema, FeedbackRecordSchema, RubricCandidateOutSchema
+from .schema import (
+    CANDIDATE_FILTER_OPEN,
+    CandidateStatusFilter,
+    FeedbackOutSchema,
+    FeedbackRecordSchema,
+    RubricCandidateOutSchema,
+)
 from .service import FeedbackService
 
 CoachFeedbackRouter = APIRouter(route_class=OperationLogRoute, prefix="/feedback", tags=["诊断反馈"])
@@ -58,8 +64,15 @@ async def get_rubric_candidates_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:feedback:query"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
     scene: Annotated[str, Query(description="场景(resume|call)")],
+    status: Annotated[
+        CandidateStatusFilter,
+        Query(description="状态过滤(open=待审+已采纳(默认)|pending=待审|adopted=已采纳|rejected=已驳回|all=全部)"),
+    ] = CANDIDATE_FILTER_OPEN,
 ) -> JSONResponse:
-    result_dict: list[RubricCandidateOutSchema] = await FeedbackService(auth, db).rubric_candidates(scene=scene)
+    result_dict: list[RubricCandidateOutSchema] = await FeedbackService(auth, db).rubric_candidates(
+        scene=scene,
+        status_filter=status,
+    )
     return SuccessResponse(data=result_dict, msg="查询方法论修订候选成功")
 
 

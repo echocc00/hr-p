@@ -44,6 +44,10 @@ from .model import CoachFeedbackModel, CoachRubricCandidateModel
 from .schema import (
     APPROVAL_ACTION_ACCEPT,
     APPROVAL_ACTION_REJECT,
+    CANDIDATE_FILTER_ADOPTED,
+    CANDIDATE_FILTER_OPEN,
+    CANDIDATE_FILTER_PENDING,
+    CANDIDATE_FILTER_REJECTED,
     CANDIDATE_STATUS_ADOPTED,
     CANDIDATE_STATUS_PENDING,
     CANDIDATE_STATUS_REJECTED,
@@ -334,18 +338,40 @@ class FeedbackService:
     # 候选清单
     # ============================================================
 
-    async def rubric_candidates(self, scene: str) -> list[RubricCandidateOutSchema]:
+    async def rubric_candidates(
+        self,
+        scene: str,
+        status_filter: str = CANDIDATE_FILTER_OPEN,
+    ) -> list[RubricCandidateOutSchema]:
         """列出方法论修订候选（**只提候选，等人审**）。
+
+        **默认不含已驳回**（A1）：已驳回的候选不再占清单 —— 否则同一维度被否得越多，
+        待审的候选就被处理过的旧行淹没，**清单永远不消解**。
+
+        但「不占清单」**不是「查不到」**：``status_filter`` 可显式切换
+        （``pending`` / ``adopted`` / ``rejected`` / ``all``）→ 已驳回的候选查得到，
+        只是不占默认清单。**已采纳默认仍可见** —— 它是方法论治理的凭据，要可追溯。
 
         参数:
         - scene (str): 场景（resume / call）。
+        - status_filter (str): 状态过滤（默认 ``open`` = 待审 + 已采纳）。
 
         返回:
         - list[RubricCandidateOutSchema]: 候选清单（按 id 倒序，最新的在前）。
         """
         ensure_supported_scene(scene)
+        search: dict[str, Any] = {"scene": scene}
+        if status_filter == CANDIDATE_FILTER_PENDING:
+            search["status"] = CANDIDATE_STATUS_PENDING
+        elif status_filter == CANDIDATE_FILTER_ADOPTED:
+            search["status"] = CANDIDATE_STATUS_ADOPTED
+        elif status_filter == CANDIDATE_FILTER_REJECTED:
+            search["status"] = CANDIDATE_STATUS_REJECTED
+        elif status_filter == CANDIDATE_FILTER_OPEN:
+            search["status"] = ("in", [CANDIDATE_STATUS_PENDING, CANDIDATE_STATUS_ADOPTED])
+        # all → 不加状态条件（三种状态全列）
         rows = await self.candidate_crud().get_list(
-            search={"scene": scene},
+            search=search,
             order_by=[{"id": "desc"}],
         )
         # 候选挂的是**当前生效**方法论的维度（它是「对现行标准的修订提议」）

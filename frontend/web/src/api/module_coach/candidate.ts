@@ -15,12 +15,12 @@ import { request } from "@utils";
 const API_PATH = "/coach/feedback";
 
 const CandidateAPI = {
-  /** 方法论修订候选（scene=resume|call） */
-  listCandidates(scene: string) {
+  /** 方法论修订候选（scene=resume|call）；status 过滤见 CandidateStatusFilter */
+  listCandidates(scene: string, status: CandidateStatusFilter = "open") {
     return request<ApiResponse<CandidateTable[]>>({
       url: `${API_PATH}/candidates`,
       method: "get",
-      params: { scene },
+      params: { scene, status },
     });
   },
 
@@ -44,6 +44,15 @@ const CandidateAPI = {
 };
 
 export default CandidateAPI;
+
+/**
+ * 候选清单的状态过滤（与后端 `CandidateStatusFilter` 逐字一致）
+ *
+ * - `open`（默认）：待审 + 已采纳 —— **已驳回的不占清单**（A1：清单要能消解）；
+ * - `pending` / `adopted` / `rejected`：只看待审 / 已采纳 / 已驳回；
+ * - `all`：三种状态全列（**过滤不吞信息**，已驳回查得到）。
+ */
+export type CandidateStatusFilter = "open" | "pending" | "adopted" | "rejected" | "all";
 
 /** 反馈列表查询参数 */
 export interface FeedbackListQuery {

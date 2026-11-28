@@ -62,7 +62,7 @@ describe("coach 方法论候选页", () => {
   it("拉取 resume 场景候选并渲染候选行", async () => {
     const wrapper = await mountPage();
 
-    expect(mocks.listCandidates).toHaveBeenCalledWith("resume");
+    expect(mocks.listCandidates).toHaveBeenCalledWith("resume", "open");
     expect(wrapper.findAll('[data-testid="candidate-row"]')).toHaveLength(2);
     expect(wrapper.text()).toContain("impact_quantification");
     expect(wrapper.text()).toContain("方法论手册 3.2 成果量化");
@@ -83,6 +83,42 @@ describe("coach 方法论候选页", () => {
     expect(wrapper.text()).toContain("需复核该维度的判定标准");
     expect(wrapper.text()).not.toContain("猎头的理由");
     expect(wrapper.text()).not.toContain("不采纳理由");
+  });
+});
+
+describe("coach 候选页的状态过滤（A1 余项）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listCandidates.mockResolvedValue({ data: { data: CANDIDATES } });
+    mocks.listFeedback.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("默认按 open 拉取（已驳回的不占清单）", async () => {
+    const wrapper = await mountPage();
+
+    expect(mocks.listCandidates).toHaveBeenCalledWith("resume", "open");
+    expect(
+      (wrapper.find('[data-testid="candidate-status-filter"]').element as HTMLSelectElement).value,
+    ).toBe("open");
+  });
+
+  it("切换状态筛选后带上对应参数重新拉取", async () => {
+    const wrapper = await mountPage();
+    mocks.listCandidates.mockClear();
+
+    await wrapper.find('[data-testid="candidate-status-filter"]').setValue("rejected");
+    await flushPromises();
+
+    expect(mocks.listCandidates).toHaveBeenLastCalledWith("resume", "rejected");
+  });
+
+  it("筛选下拉只有 5 个合法取值（与后端枚举一致）", async () => {
+    const wrapper = await mountPage();
+
+    const values = wrapper
+      .findAll('[data-testid="candidate-status-filter"] option')
+      .map((node) => (node.element as HTMLOptionElement).value);
+    expect(values).toEqual(["open", "pending", "adopted", "rejected", "all"]);
   });
 });
 
