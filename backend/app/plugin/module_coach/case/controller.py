@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.response import ResponseSchema, SuccessResponse
-from app.core.base_schema import AuthSchema, PageResultSchema, PaginationQueryParam
+from app.core.base_schema import AuthSchema, PageResultSchema
 from app.core.dependencies import AuthPermission, db_getter
 from app.core.router_class import OperationLogRoute
 
@@ -20,6 +20,7 @@ from .round_service import CaseRoundService
 from .schema import (
     CaseCreateSchema,
     CaseOutSchema,
+    CasePaginationQueryParam,
     CaseProfileApplySchema,
     CaseQueryParam,
     CaseStageUpdateSchema,
@@ -45,13 +46,15 @@ async def get_case_detail_controller(
 async def get_case_list_controller(
     auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:case:query"]))],
     db: Annotated[AsyncSession, Depends(db_getter)],
-    page: Annotated[PaginationQueryParam, Depends()],
+    page: Annotated[CasePaginationQueryParam, Depends()],
     search: Annotated[CaseQueryParam, Query()],
 ) -> JSONResponse:
     result_dict: PageResultSchema[CaseOutSchema] = await CaseService(auth, db).page(
         page_no=page.page_no,
         page_size=page.page_size,
         search=search,
+        # 客户端**没传** order_by → None → 走服务层默认「最新创建在前」；
+        # 客户端**显式传了** → 照它的来（默认不覆盖显式意图）。
         order_by=page.order_by,
     )
     return SuccessResponse(data=result_dict, msg="查询案件列表成功")

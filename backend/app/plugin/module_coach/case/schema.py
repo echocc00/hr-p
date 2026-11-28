@@ -1,6 +1,14 @@
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.base_schema import BaseQueryParam, BaseSchema, UserByQueryParam, UserBySchema
+from app.core.base_schema import (
+    BaseQueryParam,
+    BaseSchema,
+    PaginationQueryParam,
+    UserByQueryParam,
+    UserBySchema,
+)
 
 from .stage import allowed_next_stages
 
@@ -124,3 +132,32 @@ class CaseQueryParam(BaseQueryParam, UserByQueryParam):
         description="案件ID集合（待办卡下钻用；重复传 ids=1&ids=2）",
         json_schema_extra={"q": "in"},
     )
+
+
+class CasePaginationQueryParam(PaginationQueryParam):
+    """案件列表分页参数 —— **客户端没传 ``order_by`` 时保持 ``None``**。
+
+    底座 ``PaginationQueryParam`` 的校验器把 ``None`` 规整成 ``[{"id": "asc"}]``
+    （全站统一默认），而 coach 案件 controller 把它**原样下传** → **盖掉**了
+    ``CaseService.page`` 自己的默认 → 案件列表**永远按 id 升序**，新建的案件
+    全沉到最后一页（实测缺陷，见 ``docs/遗留债清单.md`` §8-15）。
+
+    这里**只**改「``None`` 的含义」：客户端**没传** → 保持 ``None`` → 服务层用
+    业务默认「**最新创建在前**」；客户端**显式传了** → 照它的来（默认不覆盖显式意图）。
+    其余校验（字符串→JSON 数组、非法→报错）**完全沿用底座**。
+    """
+
+    @field_validator("order_by")
+    @classmethod
+    def validate_order_by(cls, v: Any) -> Any:
+        """``None``（客户端没传）→ 保持 ``None``；其余**原样交给底座**校验。
+
+        参数:
+        - v (Any): 客户端传入的 ``order_by`` 原值。
+
+        返回:
+        - Any: ``None``（未传）或底座解析好的排序规则。
+        """
+        if v is None:
+            return None
+        return PaginationQueryParam.validate_order_by(v)

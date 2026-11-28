@@ -107,3 +107,46 @@ def test_case_list_carries_round_count(test_client, auth_headers) -> None:
 def test_case_detail_not_found(test_client, auth_headers) -> None:
     base = _base(test_client)
     assert test_client.get(f"{base}/detail/99999999", headers=auth_headers).status_code in (400, 404)
+
+
+def test_case_list_defaults_to_newest_first(test_client, auth_headers) -> None:
+    """案件列表默认「**最新创建在前**」；客户端显式传 ``order_by`` 时照它的来。
+
+    这是**实测过的真实缺陷**：底座 ``PaginationQueryParam.order_by`` 的校验器把
+    ``None`` 规整成 ``[{"id": "asc"}]``（``app/core/base_schema.py:151-152``），
+    coach 案件 controller 原样下传 → **覆盖掉** ``CaseService.page`` 自己的默认
+    ``{"id": "desc"}`` → 列表永远按 id 升序 → **新建的案件沉到最后一页**
+    （工作台那条「最近更新在前」是 T7 修过的，列表这条当时漏了）。
+    """
+    base = _base(test_client)
+    tag = uuid.uuid4().hex[:8]
+    first = test_client.post(f"{base}/create", json={"name": f"排序甲-{tag}"}, headers=auth_headers)
+    second = test_client.post(f"{base}/create", json={"name": f"排序乙-{tag}"}, headers=auth_headers)
+    assert first.status_code in (200, 201), first.text
+    assert second.status_code in (200, 201), second.text
+    first_id = int(first.json()["data"]["id"])
+    second_id = int(second.json()["data"]["id"])
+    try:
+        # ① 默认：刚建的那个（最新）必须排第一
+        listing = test_client.get(f"{base}/list", params={"page_no": 1, "page_size": 10}, headers=auth_headers)
+        assert listing.status_code == 200, listing.text
+        items = listing.json()["data"]["items"]
+        assert items, "案件列表不得为空（刚建了两个案件）"
+        assert int(items[0]["id"]) == second_id, (
+            f"默认必须最新创建在前（新建的案件要一眼看得见），实际第一条是 {items[0]['id']}"
+        )
+
+        # ② 客户端**显式**指定 id 升序 → 照它的来（返回按 id 升序，且最新案件不在第一条）
+        asc = test_client.get(
+            f"{base}/list",
+            params={"page_no": 1, "page_size": 10, "order_by": '[{"id":"asc"}]'},
+            headers=auth_headers,
+        )
+        assert asc.status_code == 200, asc.text
+        asc_ids = [int(item["id"]) for item in asc.json()["data"]["items"]]
+        assert asc_ids == sorted(asc_ids), f"客户端显式指定 id 升序时必须照它的来，实际顺序 {asc_ids}"
+        assert asc_ids[0] != second_id, "默认不得覆盖客户端显式指定的排序（最新案件不该排在升序第一条）"
+    finally:
+        assert test_client.request(
+            "DELETE", f"{base}/delete", json=[first_id, second_id], headers=auth_headers
+        ).status_code == 200

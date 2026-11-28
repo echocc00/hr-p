@@ -29,6 +29,7 @@ from .schema import (
 from .scope import build_case_scope_condition
 from .stage import assert_stage_transition
 
+
 class CaseService:
     """辅导案件服务层。
 
@@ -82,7 +83,7 @@ class CaseService:
         - page_no (int): 当前页码。
         - page_size (int): 每页条数。
         - search (CaseQueryParam | None): 查询参数。
-        - order_by (list[dict[str, str]] | None): 排序规则。
+        - order_by (list[dict[str, str]] | None): 排序规则；None → **默认「最新创建在前」**。
 
         返回:
         - PageResultSchema[CaseOutSchema]: 分页结果。
@@ -95,7 +96,10 @@ class CaseService:
         result = await (await self.scoped_crud()).page(
             offset=offset,
             limit=page_size,
-            order_by=order_by or [{"id": "desc"}],
+            # 默认口径：**最新创建在前**（`created_time` 降序，`id` 降序兜底同刻）。
+            # 只按 `id` 降序不够 —— id 与创建时间未必同序（补录/迁移的旧数据），
+            # 用户要的是「最新创建」，不是「最新编号」。
+            order_by=order_by or [{"created_time": "desc"}, {"id": "desc"}],
             search=search_dict,
             out_schema=CaseOutSchema,
         )
