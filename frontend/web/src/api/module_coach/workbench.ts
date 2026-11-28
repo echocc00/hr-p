@@ -57,6 +57,8 @@ export interface WorkbenchCase extends BaseType {
   job_title?: string | null;
   job_company?: string | null;
   owner_id?: number | null;
+  /** 已沟通轮次数（0 = 还没聊过）—— 工作台上一眼看出这个人聊了几轮 */
+  round_count?: number;
 }
 
 /** 案件事件（只追加） */

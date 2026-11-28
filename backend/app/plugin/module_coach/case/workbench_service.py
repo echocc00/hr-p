@@ -36,7 +36,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import false, select
+from sqlalchemy import false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema
@@ -98,6 +98,7 @@ class WorkbenchCaseBrief(BaseModel):
     job_title: str | None = None
     job_company: str | None = None
     owner_id: int | None = None
+    round_count: int = Field(default=0, description="已沟通轮次数(0=还没聊过)")
 
 
 class WorkbenchEventBrief(BaseModel):
@@ -232,6 +233,9 @@ class WorkbenchService:
                 ).where(CoachCaseModel.id.in_(self._scope_ids()))
             )
         ).all()
+        # 回填「已沟通轮次数」：顾问在工作台上要一眼看出谁聊了几轮
+        # （**一次分组查询**取全部可见案件的计数，不是每行查一次）。
+        counts = await self._round_counts([int(row.id) for row in rows])
         return [
             WorkbenchCaseBrief(
                 id=int(row.id),
@@ -240,9 +244,33 @@ class WorkbenchService:
                 job_title=row.job_title,
                 job_company=row.job_company,
                 owner_id=row.owner_id,
+                round_count=counts.get(int(row.id), 0),
             )
             for row in rows
         ]
+
+    async def _round_counts(self, case_ids: list[int]) -> dict[int, int]:
+        """批量取这些案件的**已沟通轮次数**。
+
+        参数:
+        - case_ids (list[int]): 案件 ID 列表。
+
+        返回:
+        - dict[int, int]: 案件 ID → 轮次数（没有轮次的案件不在结果里）。
+        """
+        if not case_ids:
+            return {}
+        rows = (
+            await self.db.execute(
+                select(CoachCaseRoundModel.case_id, func.count())
+                .where(
+                    CoachCaseRoundModel.case_id.in_(case_ids),
+                    CoachCaseRoundModel.is_deleted.is_(False),
+                )
+                .group_by(CoachCaseRoundModel.case_id)
+            )
+        ).all()
+        return {int(row[0]): int(row[1]) for row in rows}
 
     async def _case_ids_with(
         self,

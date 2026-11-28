@@ -74,6 +74,36 @@ def test_case_list_can_filter_by_ids(test_client, auth_headers) -> None:
         test_client.request("DELETE", f"{base}/delete", json=ids, headers=auth_headers)
 
 
+def test_case_list_carries_round_count(test_client, auth_headers) -> None:
+    """案件列表要带出「已沟通轮次数」（猎头要一眼看出这个人聊了几轮）。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    """
+    base = _base(test_client)
+    tag = uuid.uuid4().hex[:8]
+    created = test_client.post(f"{base}/create", json={"name": f"轮次计数-{tag}"}, headers=auth_headers)
+    assert created.status_code in (200, 201), created.text
+    oid = int(created.json()["data"]["id"])
+
+    def _row() -> dict:
+        listing = test_client.get(f"{base}/list", params=[("ids", str(oid))], headers=auth_headers)
+        assert listing.status_code == 200, listing.text
+        items = listing.json()["data"]["items"]
+        assert len(items) == 1, items
+        return items[0]
+
+    try:
+        assert int(_row()["round_count"]) == 0, "还没聊过的案件轮次数应为 0"
+        for _ in range(2):
+            created_round = test_client.post(f"{base}/rounds", json={"case_id": oid}, headers=auth_headers)
+            assert created_round.status_code in (200, 201), created_round.text
+        assert int(_row()["round_count"]) == 2, "两轮沟通后轮次数应为 2"
+    finally:
+        test_client.request("DELETE", f"{base}/delete", json=[oid], headers=auth_headers)
+
+
 def test_case_detail_not_found(test_client, auth_headers) -> None:
     base = _base(test_client)
     assert test_client.get(f"{base}/detail/99999999", headers=auth_headers).status_code in (400, 404)

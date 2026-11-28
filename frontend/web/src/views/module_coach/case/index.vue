@@ -141,6 +141,7 @@
             <th class="py-1">目标岗位</th>
             <th class="py-1">目标公司</th>
             <th class="py-1">阶段</th>
+            <th class="py-1">沟通轮次</th>
             <th class="py-1">创建时间</th>
             <th class="py-1">操作</th>
           </tr>
@@ -151,6 +152,7 @@
             <td class="py-1">{{ row.job_title || "—" }}</td>
             <td class="py-1">{{ row.job_company || "—" }}</td>
             <td class="py-1">{{ stageText(row.stage) }}</td>
+            <td class="py-1" data-testid="case-round-count">{{ row.round_count ?? 0 }} 轮</td>
             <td class="py-1">{{ row.created_time || "—" }}</td>
             <td class="py-1">
               <div class="flex gap-2 items-center">

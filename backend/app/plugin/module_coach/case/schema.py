@@ -87,6 +87,7 @@ class CaseOutSchema(CaseCreateSchema, BaseSchema, UserBySchema):
     stage: int = Field(default=0, description="阶段")
     owner_id: int | None = Field(default=None, description="当前归属顾问ID")
     allowed_next_stages: list[int] = Field(default_factory=list, description="允许流转到的下一阶段(阶段机口径)")
+    round_count: int = Field(default=0, description="已沟通轮次数(0=还没聊过)")
 
     @model_validator(mode="after")
     def _fill_allowed_next_stages(self) -> "CaseOutSchema":

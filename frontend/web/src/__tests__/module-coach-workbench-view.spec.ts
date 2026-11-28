@@ -59,8 +59,8 @@ const SUMMARY = {
     },
   ],
   cases: [
-    { id: 7, name: "张三", stage: 1 },
-    { id: 8, name: "李四", stage: 2 },
+    { id: 7, name: "张三", stage: 1, round_count: 2 },
+    { id: 8, name: "李四", stage: 2, round_count: 0 },
   ],
 };
 
@@ -136,6 +136,12 @@ describe("员工工作台页面", () => {
     // ④ 案件列表入口：点案件拉详情
     const entries = wrapper.findAll('[data-testid="workbench-case-entry"]');
     expect(entries).toHaveLength(2);
+
+    // ④-1 「沟通轮次」列：顾问在工作台上直接看得到这个人聊了几轮
+    const roundCounts = wrapper.findAll('[data-testid="workbench-round-count"]');
+    expect(roundCounts).toHaveLength(2);
+    expect(roundCounts[0]?.text()).toContain("2 轮");
+    expect(roundCounts[1]?.text()).toContain("0 轮");
 
     await entries[0]?.trigger("click");
     await flushPromises();

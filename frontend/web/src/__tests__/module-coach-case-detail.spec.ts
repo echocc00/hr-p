@@ -84,10 +84,10 @@ const EVENTS = [
   },
 ];
 
-/** 案件列表：一条有合法去向、一条已流失（终态） */
+/** 案件列表：一条有合法去向、一条已流失（终态）；「沟通轮次」列取后端的 round_count */
 const CASES = [
-  { id: 7, name: "张三", stage: 0, allowed_next_stages: [1, 5] },
-  { id: 8, name: "李四", stage: 5, allowed_next_stages: [] },
+  { id: 7, name: "张三", stage: 0, allowed_next_stages: [1, 5], round_count: 2 },
+  { id: 8, name: "李四", stage: 5, allowed_next_stages: [], round_count: 0 },
 ];
 
 /** 沟通轮次：第 1 轮沟通中、第 2 轮已复盘 */
@@ -254,6 +254,15 @@ describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
     expect(wrapper.find('[data-testid="case-rounds-empty"]').exists()).toBe(true);
     expect(wrapper.findAll('[data-testid="case-round-item"]')).toHaveLength(0);
   });
+
+  it("轮次数显式写出来：使用者一眼知道已经聊了几轮", async () => {
+    const wrapper = await mountPage();
+    expect(wrapper.find('[data-testid="case-round-count"]').text()).toContain("2 轮");
+
+    mocks.listRounds.mockResolvedValue({ data: { data: [] } });
+    const empty = await mountPage();
+    expect(empty.find('[data-testid="case-round-count"]').text()).toContain("0 轮");
+  });
 });
 
 describe("coach 案件列表 —— 详情入口与阶段流转（D-2 / D-3）", () => {
@@ -300,5 +309,14 @@ describe("coach 案件列表 —— 详情入口与阶段流转（D-2 / D-3）",
 
     expect(mocks.updateCaseStage).toHaveBeenCalledTimes(1);
     expect(mocks.updateCaseStage).toHaveBeenCalledWith(7, { stage: 5 });
+  });
+
+  it("列表上直接看得到「沟通轮次」（猎头不用点进详情才知道聊了几轮）", async () => {
+    const { wrapper } = await mountList();
+
+    const counts = wrapper.findAll('[data-testid="case-round-count"]');
+    expect(counts).toHaveLength(CASES.length);
+    expect(counts[0]?.text()).toContain("2 轮");
+    expect(counts[1]?.text()).toContain("0 轮");
   });
 });

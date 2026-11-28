@@ -303,7 +303,11 @@
       data-testid="case-communication-section"
     >
       <div class="flex items-center justify-between gap-2 flex-wrap">
-        <h2 class="text-sm font-medium">沟通</h2>
+        <h2 class="text-sm font-medium">
+          沟通
+          <!-- 轮次数显式写出来：使用者要一眼知道「已经聊了几轮」 -->
+          <span class="text-g-600 text-xs" data-testid="case-round-count">{{ rounds.length }} 轮</span>
+        </h2>
         <button
           type="button"
           class="px-3 py-1 rounded border border-(--default-border) text-xs"

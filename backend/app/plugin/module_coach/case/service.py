@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_schema import AuthSchema, PageResultSchema
@@ -17,6 +18,7 @@ from ..resume.scope import build_resume_scope_condition
 from .crud import CoachCaseCRUD
 from .event_service import EVENT_CASE_STAGE_CHANGED, CaseEventService
 from .model import CoachCaseModel
+from .round_model import CoachCaseRoundModel
 from .schema import (
     CaseCreateSchema,
     CaseOutSchema,
@@ -90,13 +92,42 @@ class CaseService:
         # `ids` 是**查询参数名**，不是列名 → 映射到主键列 `id`（CRUD 按列名拼条件）
         if "ids" in search_dict:
             search_dict["id"] = search_dict.pop("ids")
-        return await (await self.scoped_crud()).page(
+        result = await (await self.scoped_crud()).page(
             offset=offset,
             limit=page_size,
             order_by=order_by or [{"id": "desc"}],
             search=search_dict,
             out_schema=CaseOutSchema,
         )
+        # 回填「已沟通轮次数」：猎头要在列表上一眼看出这个人聊了几轮
+        # （**一次分组查询**取整页的计数，不是每行查一次）。
+        counts = await self._round_counts([int(item.id) for item in result.items])
+        for item in result.items:
+            item.round_count = counts.get(int(item.id), 0)
+        return result
+
+    async def _round_counts(self, case_ids: list[int]) -> dict[int, int]:
+        """批量取这些案件的**已沟通轮次数**。
+
+        参数:
+        - case_ids (list[int]): 案件 ID 列表。
+
+        返回:
+        - dict[int, int]: 案件 ID → 轮次数（没有轮次的案件不在结果里）。
+        """
+        if not case_ids:
+            return {}
+        rows = (
+            await self.db.execute(
+                select(CoachCaseRoundModel.case_id, func.count())
+                .where(
+                    CoachCaseRoundModel.case_id.in_(case_ids),
+                    CoachCaseRoundModel.is_deleted.is_(False),
+                )
+                .group_by(CoachCaseRoundModel.case_id)
+            )
+        ).all()
+        return {int(row[0]): int(row[1]) for row in rows}
 
     async def create(self, data: CaseCreateSchema) -> CaseOutSchema:
         """创建案件（归属人 = 当前登录人）。

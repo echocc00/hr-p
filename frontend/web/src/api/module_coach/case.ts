@@ -184,6 +184,8 @@ export interface CaseTable extends BaseType {
    * 发出必然被拒的请求）→ 只展示后端给的合法去向；空数组 = 无处可去。
    */
   allowed_next_stages?: number[];
+  /** 已沟通轮次数（0 = 还没聊过）—— 列表上一眼看出这个人聊了几轮 */
+  round_count?: number;
   // ── 档案（客户信息）字段：档案 = 案件（用户决策①）────────────────
   /** 手机号 */
   phone?: string | null;

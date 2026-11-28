@@ -375,6 +375,10 @@ def test_workbench_summary_only_contains_own_cases(test_client) -> None:
         assert int(todo["review"]) == 0, f"顾问 B 的未审漏洞不得计入顾问 A 的待审核，实际 {todo['review']}"
         assert int(todo["prep"]) == 1, f"待准备应只算顾问 A 自己的准备中轮次，实际 {todo['prep']}"
         assert int(todo["followup"]) == 0, f"顾问 B 的沟通中轮次不得计入顾问 A 的待跟进，实际 {todo['followup']}"
+
+        # 案件摘要带出「已沟通轮次数」（顾问要一眼看出这个人聊了几轮）
+        brief = next(item for item in data["cases"] if item["id"] == case_a)
+        assert int(brief["round_count"]) == 1, f"顾问 A 的案件有 1 轮沟通，实际 {brief['round_count']}"
     finally:
         _cleanup_cases(case_a, case_b)
         _cleanup_consultants(consultant_a, consultant_b)
