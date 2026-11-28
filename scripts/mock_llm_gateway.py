@@ -113,6 +113,17 @@ _DRAFT_MARKERS = ("沟通纪要",)
 # → CallPrepOut 校验失败 → 端点报错。所以下面 detect_scenario 先判提纲。
 _CALLPREP_MARKERS = ("沟通提纲", "must_ask", "talking_points")
 
+# 「面试结果判定」场景的标记。
+# ⚠️ **必须排在诊断标记之前** —— 判定提示词里也含「评判维度」块
+# （它同样要按 call 场景的方法论判）→ 若先判诊断，判定请求会被当成诊断，
+# 返回 {"findings": [...]} → VerdictLLMOut 校验失败 → 端点报错。
+_VERDICT_MARKERS = ("面试是否成功", "verdict")
+
+# 判定场景里「判定为面试成功」的原话信号。
+# **判定必须跟着这一轮的原话走** —— 否则假网关对每一轮都给同一个结论，
+# 验收脚本就验不出「判定读的是哪一轮的材料」。
+_VERDICT_SUCCESS_MARKERS = ("下周到岗", "可以到岗", "愿意加入")
+
 
 def latest_rubric_file(scene_dir: Path = DEFAULT_RUBRIC_SCENE_DIR) -> Path:
     """取方法论目录里**版本号最大**的那份文件。
@@ -187,8 +198,11 @@ def parse_dimension_keys_from_prompt(user_message: str) -> list[str]:
     （resume v1 与 call v1 **都存在**是常态）→ 读固定的那份文件，
     聊天诊断（call 场景）必然返回 resume 的维度 key → 服务层直接 502。
 
-    只解析「评判维度」到下一个空行之间的那一段：沟通原文里若恰好出现
-    ``- key: xxx`` 这样的行，全文正则会把它当成维度 → 假网关给出**方法论之外的维度**。
+    **按「块」扫，不按关键词取第一处**：提示词的**规则说明里**也写着
+    「必须严格按照下面给定的评判维度…」—— 从第一处「评判维度」往后截，
+    截到的是规则块（里面没有 ``- key:`` 行）→ 解析出空清单 →
+    静默退回文件兜底 → 返回**别的场景的维度** → 服务层 502。
+    故这里只认**以「评判维度」开头的那一块**。
 
     参数:
     - user_message (str): user 角色的提示词全文。
@@ -196,11 +210,12 @@ def parse_dimension_keys_from_prompt(user_message: str) -> list[str]:
     返回:
     - list[str]: 维度 key 列表；提示词里没有维度块时返回空列表。
     """
-    index = user_message.find(_DIMENSION_BLOCK_MARKER)
-    if index < 0:
-        return []
-    block = user_message[index:].split("\n\n", 1)[0]
-    return _DIMENSION_KEY_RE.findall(block)
+    keys: list[str] = []
+    for block in user_message.split("\n\n"):
+        if not block.strip().startswith(_DIMENSION_BLOCK_MARKER):
+            continue
+        keys.extend(_DIMENSION_KEY_RE.findall(block))
+    return keys
 
 
 def resolve_dimension_keys(user_message: str, fallback_keys: list[str]) -> list[str]:
@@ -391,24 +406,53 @@ def build_draft_payload(user_message: str) -> dict[str, Any]:
     }
 
 
+def build_verdict_payload(user_message: str) -> dict[str, Any]:
+    """构造「面试结果判定」场景的响应载荷（VerdictLLMOut 形状）。
+
+    **判定跟着这一轮的原话走**：材料里出现了「下周到岗 / 可以到岗 / 愿意加入」
+    这类**行为信号**才判「面试成功」，否则判「待定」——
+    假网关若对每一轮都给同一个结论，验收脚本就验不出
+    「判定读的是哪一轮的材料」。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - dict[str, Any]: 符合 VerdictLLMOut 的 JSON 载荷。
+    """
+    if any(marker in user_message for marker in _VERDICT_SUCCESS_MARKERS):
+        return {
+            "verdict": "success",
+            "reason": "[mock] 判定理由：候选人在本轮给出了可验证的行为信号（到岗时间与决策意愿）",
+            "evidence": "[mock] 证据：候选人明确说明了可到岗时间与决策依据",
+        }
+    return {
+        "verdict": "uncertain",
+        "reason": "[mock] 判定理由：本轮没有出现可验证的行为信号，证据不足",
+        "evidence": "[mock] 证据：候选人的表态停留在主观描述",
+    }
+
+
 def detect_scenario(messages: list[dict[str, Any]]) -> str:
     """判断本次请求属于哪个场景。
 
-    ⚠️ **分流顺序要紧**：提纲 → 草稿 → 诊断 → 抽取。提纲的提示词里也含诊断标记
-    （见 ``_CALLPREP_MARKERS`` 的注释），提纲若排在诊断之后会被永远抢走；
-    草稿（Stage 2）的标记「沟通纪要」与其它三个提示词都不重叠。
+    ⚠️ **分流顺序要紧**：判定 → 提纲 → 草稿 → 诊断 → 抽取。
+    判定与提纲的提示词里都含「评判维度」（= 诊断标记），
+    谁排在诊断之前谁先被认领。
 
     参数:
     - messages (list[dict[str, Any]]): 请求里的 messages 数组。
 
     返回:
-    - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``draft`` / ``unknown``。
+    - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``draft`` / ``verdict`` / ``unknown``。
     """
     text = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+    # 面试判定必须**先判**：它的提示词含「评判维度」块（诊断标记）
+    if any(marker in text for marker in _VERDICT_MARKERS):
+        return "verdict"
     # 沟通提纲必须**先判**：它的提示词同时含 dimension_key 与「评判维度」两个诊断标记
     if any(marker in text for marker in _CALLPREP_MARKERS):
         return "callprep"
-    # 诊断提示词里也含结构化简历的 JSON（含 experiences）→ 必须先判诊断
     # 沟通草稿（Stage 2）：提示词里既无诊断标记也无抽取标记 → 独立分流
     if any(marker in text for marker in _DRAFT_MARKERS):
         return "draft"
@@ -470,6 +514,8 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
             content = build_call_prep_payload(user_message, self.dimension_keys)
         elif scenario == "draft":
             content = build_draft_payload(user_message)
+        elif scenario == "verdict":
+            content = build_verdict_payload(user_message)
         else:
             # 场景认不出来就**明确报错** —— 静默返回错形状的 JSON 会让验收脚本
             # 在一个跟模型无关的地方失败，反而更难定位。
