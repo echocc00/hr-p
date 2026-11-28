@@ -54,6 +54,7 @@ from .schema import (
     DECISION_REJECTED,
     FEEDBACK_TARGET_DIAGNOSIS,
     ApprovalResult,
+    CandidateEvidenceOutSchema,
     FeedbackCreateSchema,
     FeedbackOutSchema,
     RubricCandidateCreateSchema,
@@ -519,6 +520,74 @@ class FeedbackService:
             f"rubric/{candidate.scene}/v{next_version}.yaml 并显式发布。\n"
         )
         return serialize_rubric_yaml(draft_snapshot, header=header)
+
+    async def candidate_evidence(
+        self,
+        candidate_id: int,
+        case_id: int | None = None,
+    ) -> list[CandidateEvidenceOutSchema]:
+        """读出产生这条候选的**猎头原话**（管理员只读，A2）。
+
+        **这是裁决 P 的另一半**：候选表不套 data_scope → 候选表里**绝不**载用户自由文本；
+        但原话只留在 ``coach_feedback.reason``（案件维度）→ 管理员判断
+        「这条候选该不该进方法论」时缺证据。故另开一个**按需、只读**的口子：
+        端点级挂管理员权限串，服务层再过 ``ensure_admin()``（与审批同一把闸门，
+        **不另抄一份角色判据**）。
+
+        **口径与 ``evidence_count`` 完全一致**（否则管理员看到的条数会和候选上的
+        计数对不上）：只认「不采纳」（``decision=2``）、只认该候选自己的维度、
+        按 ``target_id`` 去重（裁决 Q：同一漏洞的多次不采纳只算一份证据）。
+
+        参数:
+        - candidate_id (int): 候选 ID。
+        - case_id (int | None): 只看某个案件的证据（可空）。
+
+        返回:
+        - list[CandidateEvidenceOutSchema]: 证据列表（按反馈 id 倒序）。
+
+        异常:
+        - CustomException: 非管理员（403）、候选不存在（404）。
+        """
+        await RubricService(self.auth, self.db).ensure_admin()
+
+        candidate = await self.candidate_crud().get(id=candidate_id)
+        if not candidate:
+            # 与 approve_candidate / candidate_draft **同一个错** → 同一个默认 code（400）
+            raise CustomException(msg="候选不存在或已被删除")
+
+        search: dict[str, Any] = {
+            "rubric_dim": candidate.dimension_key,
+            "decision": DECISION_REJECTED,
+            "target_type": FEEDBACK_TARGET_DIAGNOSIS,
+        }
+        if case_id is not None:
+            search["case_id"] = case_id
+        # 走**案件维度 scope** 的反馈 CRUD（超管不受限；其他角色只能看自己可见案件）
+        page = await (await self.scoped_feedback_crud()).page(
+            offset=0,
+            limit=FEEDBACK_LIST_MAX_ROWS,
+            order_by=[{"id": "desc"}],
+            search=search,
+            out_schema=FeedbackOutSchema,
+        )
+        # 按 target_id 去重（裁决 Q）：同一漏洞的多次不采纳只算一份证据 → 与 evidence_count 对得上
+        seen: set[int] = set()
+        rows: list[FeedbackOutSchema] = []
+        for item in page.items:
+            if item.target_id in seen:
+                continue
+            seen.add(item.target_id)
+            rows.append(item)
+        return [
+            CandidateEvidenceOutSchema(
+                id=item.id,
+                case_id=item.case_id,
+                target_id=item.target_id,
+                reason=item.reason,
+                created_time=item.created_time,
+            )
+            for item in rows
+        ]
 
     async def candidate_draft(self, candidate_id: int) -> dict[str, Any]:
         """读取候选**审批当时**产出的草案（逐字返回落库的那一份）。

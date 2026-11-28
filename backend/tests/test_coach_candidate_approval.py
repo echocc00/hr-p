@@ -42,8 +42,12 @@ from sqlalchemy.pool import NullPool
 from app.config.setting import settings
 from app.modules.system.menu.model import MenuModel
 from app.modules.system.role.model import RoleMenusModel, RoleModel
-from app.plugin.module_coach.feedback.model import CoachRubricCandidateModel
-from app.plugin.module_coach.feedback.schema import CANDIDATE_STATUS_PENDING
+from app.plugin.module_coach.feedback.model import CoachFeedbackModel, CoachRubricCandidateModel
+from app.plugin.module_coach.feedback.schema import (
+    CANDIDATE_STATUS_PENDING,
+    DECISION_REJECTED,
+    FEEDBACK_TARGET_DIAGNOSIS,
+)
 from app.plugin.module_coach.rubric.loader import parse_rubric_yaml
 from app.plugin.module_coach.rubric.model import CoachRubricVersionModel
 from app.plugin.module_coach.setting import coach_settings
@@ -698,3 +702,94 @@ def test_candidate_list_rejects_unknown_status_filter(test_client, auth_headers)
         headers=auth_headers,
     )
     assert resp.status_code == 422, resp.text
+
+
+# ============================================================
+# ⑬ 候选的猎头原话（A2：管理员判断「这条候选该不该进方法论」需要证据）
+# ============================================================
+
+
+async def _insert_feedback_row(*, dimension_key: str, target_id: int, reason: str, case_id: int | None = None) -> int:
+    """插入一条审核反馈（**猎头原话**的载体），返回它的 ID。
+
+    原话只落在 ``coach_feedback.reason``（案件维度、受 scope）——
+    候选表不套 data_scope，**绝不**载用户自由文本（裁决 P）。
+
+    参数:
+    - dimension_key (str): 归因的方法论维度 key。
+    - target_id (int): 被审的漏洞 ID。
+    - reason (str): 猎头原话。
+    - case_id (int | None): 所属案件。
+
+    返回:
+    - int: 新建反馈的 ID。
+    """
+    async with _db() as db:
+        row = CoachFeedbackModel(
+            case_id=case_id,
+            target_type=FEEDBACK_TARGET_DIAGNOSIS,
+            target_id=target_id,
+            decision=DECISION_REJECTED,
+            reason=reason,
+            rubric_dim=dimension_key,
+        )
+        db.add(row)
+        await db.commit()
+        return int(row.id)
+
+
+async def _delete_feedback_rows(feedback_ids: list[int]) -> None:
+    """删除本文件造出来的反馈行（保持共享测试库干净）。
+
+    参数:
+    - feedback_ids (list[int]): 待删除的反馈 ID 列表。
+    """
+    if not feedback_ids:
+        return
+    async with _db() as db:
+        await db.execute(delete(CoachFeedbackModel).where(CoachFeedbackModel.id.in_(feedback_ids)))
+        await db.commit()
+
+
+def test_candidate_evidence_endpoint_returns_consultant_reason(test_client, auth_headers, make_candidate) -> None:
+    """管理员读候选原话 → 200 + 猎头原话（A2 的正面用例）。
+
+    **为什么要有这个口子**：候选表不套 data_scope → 候选表里不能载用户自由文本
+    （裁决 P）；但原话只留在 ``coach_feedback.reason``（案件维度）→
+    不给管理员一个**按需、只读**的读出口，原话就等于被彻底埋掉 ——
+    管理员判断「这条候选该不该进方法论」时手里没有证据。
+    """
+    candidate_id = make_candidate()
+    feedback_id = asyncio_run(_insert_feedback_row(
+        dimension_key=DIMENSION_KEY,
+        target_id=9601,
+        reason="原话：这条标准跟我的实际判断不一致",
+    ))
+    try:
+        resp = test_client.get(f"/coach/rubric/candidate/{candidate_id}/evidence", headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["data"]
+        reasons = {item["reason"] for item in items}
+        assert "原话：这条标准跟我的实际判断不一致" in reasons, (
+            f"管理员必须看得到猎头原话（A2），实际返回: {items}"
+        )
+    finally:
+        asyncio_run(_delete_feedback_rows([feedback_id]))
+
+
+def test_candidate_evidence_endpoint_forbids_non_admin(test_client, auth_headers, make_candidate) -> None:
+    """**有权限串但不是平台管理员**的角色读不到原话 → 403。
+
+    端点级只挂 ``module_coach:rubric:publish`` 权限串 —— 它挡不住「拿着这条
+    权限串的普通顾问」，真正拦住的是服务层 ``ensure_admin()``。
+    原话是**用户自由文本**，一旦泄给非管理员就是跨用户泄露（与裁决 P 同一条底线）。
+    """
+    candidate_id = make_candidate()
+    granted = asyncio_run(_grant_publish_to_role("USER"))
+    try:
+        user_headers = _login(test_client, "user", "123456")
+        resp = test_client.get(f"/coach/rubric/candidate/{candidate_id}/evidence", headers=user_headers)
+        assert resp.status_code == 403, resp.text
+        assert "仅平台管理员" in resp.json()["msg"], f"拒绝理由必须是「非平台管理员」: {resp.text}"
+    finally:
+        asyncio_run(_revoke(granted))

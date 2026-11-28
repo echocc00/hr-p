@@ -34,6 +34,23 @@ const RubricAPI = {
       params: query,
     });
   },
+
+  /**
+   * 候选的**猎头原话**证据（仅平台管理员，只读；A2）
+   *
+   * 语义要点（裁决 P）：
+   * - 候选表不套 data_scope → 候选清单里**没有**原话；原话只留在案件维度的
+   *   `coach_feedback.reason`；
+   * - 这个端点是**按需、只读**的读出口，让管理员判断「这条候选该不该进方法论」
+   *   时手里有证据；端点级挂管理员权限串，服务层再过 `ensure_admin()`。
+   */
+  listCandidateEvidence(candidateId: number, query?: CandidateEvidenceQuery) {
+    return request<ApiResponse<CandidateEvidenceTable[]>>({
+      url: `${API_PATH}/candidate/${candidateId}/evidence`,
+      method: "get",
+      params: query,
+    });
+  },
 };
 
 export default RubricAPI;
@@ -48,6 +65,22 @@ export interface RubricPageQuery extends PageQuery {
 export interface RubricDiffQuery {
   from_version: number;
   to_version: number;
+}
+
+/** 候选原话查询参数 */
+export interface CandidateEvidenceQuery {
+  /** 只看某个案件的证据 */
+  case_id?: number;
+}
+
+/** 候选的猎头原话证据 */
+export interface CandidateEvidenceTable extends BaseType {
+  /** 所属案件ID（沟通类反馈无案件时为空） */
+  case_id?: number | null;
+  /** 被否的诊断漏洞ID */
+  target_id?: number;
+  /** 猎头写下的原话 */
+  reason?: string | null;
 }
 
 /** 方法论快照 */

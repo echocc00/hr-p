@@ -12,12 +12,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   listCandidates: vi.fn(),
   listFeedback: vi.fn(),
+  listCandidateEvidence: vi.fn(),
 }));
 
 vi.mock("@/api/module_coach/candidate", () => ({
   default: {
     listCandidates: mocks.listCandidates,
     listFeedback: mocks.listFeedback,
+  },
+}));
+
+// 候选原话走的是 /coach/rubric 下的管理员端点（另一个 API 模块）→ 必须给桩，
+// 否则真实模块会把 @utils 的整条应用配置链拉进测试环境。
+vi.mock("@/api/module_coach/rubric", () => ({
+  default: {
+    listCandidateEvidence: mocks.listCandidateEvidence,
   },
 }));
 
@@ -57,6 +66,7 @@ describe("coach 方法论候选页", () => {
     vi.clearAllMocks();
     mocks.listCandidates.mockResolvedValue({ data: { data: CANDIDATES } });
     mocks.listFeedback.mockResolvedValue({ data: { data: [] } });
+    mocks.listCandidateEvidence.mockResolvedValue({ data: { data: [] } });
   });
 
   it("拉取 resume 场景候选并渲染候选行", async () => {
@@ -147,5 +157,68 @@ describe("coach 候选页的维度中文名（A16）", () => {
     const wrapper = await mountPage();
 
     expect(wrapper.find('[data-testid="candidate-dimension"]').text()).toBe("impact_quantification");
+  });
+});
+
+describe("coach 候选页的猎头原话入口（A2）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listCandidates.mockResolvedValue({ data: { data: CANDIDATES } });
+    mocks.listFeedback.mockResolvedValue({ data: { data: [] } });
+    mocks.listCandidateEvidence.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("每条候选都有「查看原话」入口", async () => {
+    const wrapper = await mountPage();
+
+    expect(wrapper.findAll('[data-testid="candidate-evidence-button"]')).toHaveLength(2);
+  });
+
+  it("点击后拉取该候选的原话并渲染出来", async () => {
+    mocks.listCandidateEvidence.mockResolvedValue({
+      data: {
+        data: [
+          { id: 11, case_id: 42, target_id: 9001, reason: "原话：这条标准跟我的判断不一致" },
+          { id: 12, case_id: 43, target_id: 9002, reason: "原话二：证据本身不成立" },
+        ],
+      },
+    });
+    const wrapper = await mountPage();
+
+    const [firstButton] = wrapper.findAll('[data-testid="candidate-evidence-button"]');
+    expect(firstButton).toBeDefined();
+    await firstButton?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.listCandidateEvidence).toHaveBeenCalledWith(1);
+    const panel = wrapper.find('[data-testid="candidate-evidence-panel"]');
+    expect(panel.text()).toContain("原话：这条标准跟我的判断不一致");
+    expect(panel.text()).toContain("原话二：证据本身不成立");
+    // 证据必须带得上它来自哪个案件
+    expect(panel.text()).toContain("42");
+  });
+
+  it("没有原话时明说「暂无原话证据」（不静默空白）", async () => {
+    mocks.listCandidateEvidence.mockResolvedValue({ data: { data: [] } });
+    const wrapper = await mountPage();
+
+    const [firstButton] = wrapper.findAll('[data-testid="candidate-evidence-button"]');
+    expect(firstButton).toBeDefined();
+    await firstButton?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="candidate-evidence-panel"]').text()).toContain("暂无原话证据");
+  });
+
+  it("拉取失败时给出错误提示，不装作没有证据", async () => {
+    mocks.listCandidateEvidence.mockRejectedValue(new Error("读取原话失败"));
+    const wrapper = await mountPage();
+
+    const [firstButton] = wrapper.findAll('[data-testid="candidate-evidence-button"]');
+    expect(firstButton).toBeDefined();
+    await firstButton?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="candidate-error"]').text()).toContain("读取原话失败");
   });
 });

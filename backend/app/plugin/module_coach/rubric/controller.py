@@ -29,7 +29,7 @@ from app.core.base_schema import AuthSchema, PageResultSchema, PaginationQueryPa
 from app.core.dependencies import AuthPermission, db_getter
 from app.core.router_class import OperationLogRoute
 
-from ..feedback.schema import ApprovalResult, RubricCandidateApprovalSchema
+from ..feedback.schema import ApprovalResult, CandidateEvidenceOutSchema, RubricCandidateApprovalSchema
 from ..feedback.service import FeedbackService
 from .schema import RubricDiffSchema, RubricOutSchema, RubricPublishSchema, RubricSnapshot, RubricVersionOutSchema
 from .service import RubricService
@@ -140,6 +140,26 @@ async def approve_rubric_candidate_controller(
         note=data.note,
     )
     return SuccessResponse(data=result_dict, msg="审批方法论修订候选成功")
+
+
+@CoachRubricRouter.get(
+    "/candidate/{candidate_id}/evidence",
+    summary="查看产生该候选的猎头原话（仅平台管理员，只读）",
+    response_model=ResponseSchema[list[CandidateEvidenceOutSchema]],
+)
+async def get_rubric_candidate_evidence_controller(
+    auth: Annotated[AuthSchema, Security(AuthPermission(["module_coach:rubric:publish"]))],
+    db: Annotated[AsyncSession, Depends(db_getter)],
+    candidate_id: Annotated[int, Path(description="候选ID", ge=1)],
+    case_id: Annotated[int | None, Query(description="只看某个案件的证据（可空）", ge=1)] = None,
+) -> JSONResponse:
+    # 原话是**用户自由文本** → 双闸门：端点挂管理员权限串，服务层再过 ensure_admin()。
+    # 与候选列表**分开**：候选表不套 data_scope，原话绝不进候选清单（裁决 P）。
+    result_dict: list[CandidateEvidenceOutSchema] = await FeedbackService(auth, db).candidate_evidence(
+        candidate_id=candidate_id,
+        case_id=case_id,
+    )
+    return SuccessResponse(data=result_dict, msg="查询候选原话证据成功")
 
 
 @CoachRubricRouter.get(

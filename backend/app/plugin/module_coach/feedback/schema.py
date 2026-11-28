@@ -84,6 +84,22 @@ class FeedbackOutSchema(BaseSchema):
     rubric_dim: str | None = Field(default=None, description="归因的方法论维度key")
 
 
+class CandidateEvidenceOutSchema(BaseSchema):
+    """候选的**猎头原话**证据（管理员只读，A2）。
+
+    **这是裁决 P 的另一半**：候选表不套 data_scope → 绝不载用户自由文本；
+    但原话只留在 ``coach_feedback.reason``（案件维度）→ 管理员判断
+    「这条候选该不该进方法论」时需要证据。故另开一个**按需、只读**的口子，
+    端点级挂管理员权限串、服务层再过 ``ensure_admin()``。
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    case_id: int | None = Field(default=None, description="所属案件ID(可空：沟通类反馈无案件)")
+    target_id: int = Field(description="被否的诊断漏洞ID")
+    reason: str | None = Field(default=None, description="猎头写下的原话")
+
+
 class RubricCandidateCreateSchema(BaseModel):
     """候选入库模型。
 

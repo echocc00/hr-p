@@ -56,12 +56,13 @@
             <th class="py-1">被否漏洞数</th>
             <th class="py-1">状态</th>
             <th class="py-1">系统派生的修订说明</th>
+            <th class="py-1">猎头原话</th>
           </tr>
         </thead>
         <tbody>
           <tr
             v-for="row in candidates"
-            :key="`${row.scene ?? ''}-${row.dimension_key ?? ''}`"
+            :key="row.id ?? `${row.scene ?? ''}-${row.dimension_key ?? ''}`"
             class="border-t border-(--default-border)"
             data-testid="candidate-row"
           >
@@ -74,18 +75,64 @@
             </td>
             <td class="py-1">{{ statusText(row.status) }}</td>
             <td class="py-1">{{ row.suggestion || "—" }}</td>
+            <td class="py-1">
+              <button
+                type="button"
+                class="px-2 py-1 rounded border border-(--default-border) text-xs"
+                :disabled="row.id === undefined || row.id === null"
+                data-testid="candidate-evidence-button"
+                @click="toggleEvidence(row)"
+              >
+                查看
+              </button>
+            </td>
           </tr>
           <tr v-if="!candidates.length && !loading">
-            <td colspan="5" class="py-3 text-g-600">暂无修订候选</td>
+            <td colspan="6" class="py-3 text-g-600">暂无修订候选</td>
           </tr>
         </tbody>
       </table>
+
+      <!-- 猎头原话（A2）：原话只留在案件维度的反馈里，候选清单不载用户自由文本（裁决 P） -->
+      <div
+        v-if="evidenceCandidateId !== null"
+        class="mt-3 p-3 rounded border border-(--default-border)"
+        data-testid="candidate-evidence-panel"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-xs font-medium">猎头原话（该候选的证据）</h3>
+          <button
+            type="button"
+            class="px-2 py-1 rounded border border-(--default-border) text-xs"
+            data-testid="candidate-evidence-close"
+            @click="closeEvidence"
+          >
+            关闭
+          </button>
+        </div>
+        <p v-if="evidenceLoading" class="mt-2 text-xs text-g-600">正在加载原话…</p>
+        <p v-else-if="evidenceError" class="mt-2 text-xs text-danger" data-testid="candidate-evidence-error">
+          {{ evidenceError }}
+        </p>
+        <p v-else-if="!evidenceRows.length" class="mt-2 text-xs text-g-600">暂无原话证据</p>
+        <ul v-else class="mt-2 space-y-1 text-xs">
+          <li
+            v-for="item in evidenceRows"
+            :key="item.id ?? item.target_id"
+            data-testid="candidate-evidence-item"
+          >
+            <span class="text-g-600">案件 {{ item.case_id ?? "—" }} · 漏洞 #{{ item.target_id }}：</span>
+            <span>{{ item.reason || "（未填写理由）" }}</span>
+          </li>
+        </ul>
+      </div>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import CandidateAPI, { type CandidateStatusFilter, type CandidateTable } from "@/api/module_coach/candidate";
+import RubricAPI, { type CandidateEvidenceTable } from "@/api/module_coach/rubric";
 
 /** 候选状态：0 待审 1 已采纳 2 已驳回 */
 const STATUS_TEXT: string[] = ["待审", "已采纳", "已驳回"];
@@ -103,6 +150,12 @@ const candidates = ref<CandidateTable[]>([]);
 const loading = ref(false);
 const errorMsg = ref("");
 const statusFilter = ref<CandidateStatusFilter>("open");
+
+// 猎头原话（A2）：按需拉取，默认不展开
+const evidenceRows = ref<CandidateEvidenceTable[]>([]);
+const evidenceCandidateId = ref<number | null>(null);
+const evidenceLoading = ref(false);
+const evidenceError = ref("");
 
 function statusText(status?: number): string {
   return STATUS_TEXT[status ?? 0] ?? "未知";
@@ -124,6 +177,42 @@ async function loadCandidates(): Promise<void> {
   } finally {
     loading.value = false;
   }
+}
+
+/**
+ * 展开/收起某条候选的**猎头原话**（A2）
+ *
+ * 原话不在候选清单里（候选表不套 data_scope → 不载用户自由文本，裁决 P），
+ * 这里**按需**去取：点一次取一次，再点一次收起。
+ */
+async function toggleEvidence(row: CandidateTable): Promise<void> {
+  const id = row.id;
+  if (id === undefined || id === null) return;
+  if (evidenceCandidateId.value === id) {
+    closeEvidence();
+    return;
+  }
+  evidenceCandidateId.value = id;
+  evidenceRows.value = [];
+  evidenceError.value = "";
+  evidenceLoading.value = true;
+  errorMsg.value = "";
+  try {
+    const res = await RubricAPI.listCandidateEvidence(id);
+    evidenceRows.value = res.data.data ?? [];
+  } catch (err) {
+    // 失败**不装作没有证据**：页面顶部给错误，面板里也给一句说明
+    errorMsg.value = readableError(err, "读取原话失败");
+    evidenceError.value = "原话读取失败，请稍后重试";
+  } finally {
+    evidenceLoading.value = false;
+  }
+}
+
+function closeEvidence(): void {
+  evidenceCandidateId.value = null;
+  evidenceRows.value = [];
+  evidenceError.value = "";
 }
 
 onMounted(() => {
