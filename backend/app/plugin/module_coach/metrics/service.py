@@ -17,15 +17,17 @@
    → ``coach_diagnosis_report.id`` → ``coach_diagnosis_report.rubric_version``（int, NOT NULL）。
    沟通类反馈（``target_type=2``）没有方法论版本，**不进** ``by_version``。
 
-3. **场景归因经方法论版本表（``EXISTS``，不 JOIN）**
-   ``coach_diagnosis_report`` **没有** ``scene`` 列；``scene`` 只在 ``coach_rubric_version``。
-   同一场景内版本号唯一、**跨场景可重号**（库里 resume v1 与 call v1 并存）——
-   若直接 ``JOIN coach_rubric_version ON version = report.rubric_version``（不带场景条件），
+3. **场景归因靠报告自带的 ``scene`` 列 + 版本行有效性（``EXISTS``，不 JOIN）**
+   ``coach_diagnosis_report`` **自带** ``scene`` 列（提交 ``4325d0a`` 起；此前没有，
+   场景只能靠「版本表里有没有这个号」去**猜** → 两个场景版本号重号时
+   （resume v1 与 call v1 **都存在**，这是常态）**互相被算进去** → 采纳率串味（A11，已关）。
+   同一场景内版本号唯一、**跨场景可重号** —— 若直接
+   ``JOIN coach_rubric_version ON version = report.rubric_version``（不带场景条件），
    一个报告会 join 出两行：``count(distinct)`` 靠 distinct 救得回来，
    但 ``sum(case when decision=…)`` **求和翻倍** → 采纳率静默算错。
    故用 ``EXISTS``（不产生行膨胀）：
-   ``EXISTS (SELECT 1 FROM coach_rubric_version v WHERE v.version = report.rubric_version
-   [AND v.scene = :scene] AND v.is_deleted = false)``。
+   ``report.scene = :scene AND EXISTS (SELECT 1 FROM coach_rubric_version v
+   WHERE v.version = report.rubric_version AND v.scene = :scene AND v.is_deleted = false)``。
    ``scene=None`` 表示**不限场景** → 不需要场景归因，也就不查这张表
    （查了会把「版本号在库里查无此行」的历史报告静默丢掉 —— 那不是「不限」，是「漏」）。
 
