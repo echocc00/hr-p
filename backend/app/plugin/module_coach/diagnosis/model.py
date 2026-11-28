@@ -14,7 +14,7 @@
 ``ibfk_1``，跨方言不可靠；这里用索引 + Service 层校验，与底座风格一致。
 """
 
-from sqlalchemy import Float, Integer, String, Text
+from sqlalchemy import Float, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base_model import ModelMixin, UserMixin
@@ -25,7 +25,11 @@ class CoachDiagnosisReportModel(ModelMixin, UserMixin):
 
     字段说明：
     - ``case_id``：所属案件（可见性维度）；
-    - ``resume_id``：被诊断的简历；
+    - ``scene``：**诊断场景**（``resume`` 简历诊断 / ``call`` 沟通记录诊断）——
+      **必须有**：方法论是按场景分版本的（resume v1/v2 与 call v1 **版本号会重号**），
+      报告不记场景 → 聚合只能靠「版本表里有没有这一号」去猜 → 同号时**互相串味**（A11）；
+    - ``resume_id``：被诊断的简历（**可空**：call 场景的被诊断对象是聊天记录，不是简历）；
+    - ``round_id``：被诊断的沟通轮次（**可空**：简历诊断没有轮次）；
     - ``rubric_version`` / ``rubric_checksum``：诊断时生效的方法论版本与内容指纹；
     - ``model_name``：实际使用的模型名（档位 → 模型的映射在配置里，代码不写死模型名）；
     - ``findings_json``：漏洞清单快照（JSON 文本，便于事后回看模型原始产出）；
@@ -33,10 +37,22 @@ class CoachDiagnosisReportModel(ModelMixin, UserMixin):
     """
 
     __tablename__: str = "coach_diagnosis_report"
-    __table_args__: dict[str, str] = {"comment": "简历诊断报告"}
+    __table_args__: dict[str, str] = {"comment": "诊断报告"}
 
     case_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True, comment="所属案件ID")
-    resume_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True, comment="被诊断的简历ID")
+    # ⚠️ **必须有 server_default**：老库里已有报告行 → 自动生成的迁移是
+    # 「ADD COLUMN scene NOT NULL」→ 老行全是 NULL → 直接违反 NOT NULL → **迁移失败**。
+    # DDL 侧带默认值 → 老行自动补成 'resume'（老报告本来就是简历诊断，语义正确）。
+    scene: Mapped[str] = mapped_column(
+        String(16),
+        default="resume",
+        server_default=text("'resume'"),
+        nullable=False,
+        index=True,
+        comment="诊断场景(resume简历/call沟通记录)",
+    )
+    resume_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True, comment="被诊断的简历ID(call场景可空)")
+    round_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True, comment="被诊断的沟通轮次ID(简历场景可空)")
     rubric_version: Mapped[int] = mapped_column(Integer, nullable=False, index=True, comment="诊断时生效的方法论版本号")
     rubric_checksum: Mapped[str] = mapped_column(String(64), default="", nullable=False, comment="方法论内容指纹(sha256前16位)")
     model_name: Mapped[str] = mapped_column(String(128), default="", nullable=False, comment="实际使用的模型名")

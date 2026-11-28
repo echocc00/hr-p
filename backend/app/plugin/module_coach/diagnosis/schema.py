@@ -19,6 +19,9 @@ from app.core.base_schema import BaseSchema
 # 诊断场景 = 方法论场景（简历诊断走 resume 场景的方法论）
 DIAGNOSIS_SCENE: str = "resume"
 
+# 沟通记录诊断场景：被诊断对象是**聊天记录**，走 call 场景的方法论
+DIAGNOSIS_SCENE_CALL: str = "call"
+
 # 审核状态：漏洞记录与反馈决策共用同一套取值
 ADOPT_STATE_UNREVIEWED: int = 0  # 未审
 ADOPT_STATE_ADOPTED: int = 1  # 采纳
@@ -55,7 +58,9 @@ class DiagnosisReportCreateSchema(BaseModel):
     """诊断报告入库模型。"""
 
     case_id: int = Field(..., ge=1, description="所属案件ID")
-    resume_id: int = Field(..., ge=1, description="被诊断的简历ID")
+    scene: str = Field(default=DIAGNOSIS_SCENE, max_length=16, description="诊断场景(resume简历/call沟通记录)")
+    resume_id: int | None = Field(default=None, ge=1, description="被诊断的简历ID(call场景可空)")
+    round_id: int | None = Field(default=None, ge=1, description="被诊断的沟通轮次ID(简历场景可空)")
     rubric_version: int = Field(..., ge=1, description="诊断时生效的方法论版本号")
     rubric_checksum: str = Field(default="", max_length=64, description="方法论内容指纹(sha256前16位)")
     model_name: str = Field(default="", max_length=128, description="实际使用的模型名")
@@ -134,7 +139,9 @@ class DiagnosisReportOutSchema(BaseSchema):
     model_config = ConfigDict(from_attributes=True)
 
     case_id: int = Field(description="所属案件ID")
-    resume_id: int = Field(description="被诊断的简历ID")
+    scene: str = Field(default="resume", description="诊断场景(resume简历/call沟通记录)")
+    resume_id: int | None = Field(default=None, description="被诊断的简历ID(call场景可空)")
+    round_id: int | None = Field(default=None, description="被诊断的沟通轮次ID(简历场景可空)")
     rubric_version: int = Field(description="诊断时生效的方法论版本号")
     rubric_checksum: str = Field(description="方法论内容指纹(sha256前16位)")
     model_name: str = Field(description="实际使用的模型名")

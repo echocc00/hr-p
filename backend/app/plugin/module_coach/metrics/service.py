@@ -44,7 +44,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import case, exists, func, select
+from sqlalchemy import and_, case, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -156,10 +156,17 @@ class MetricsService:
 
     @staticmethod
     def _scene_attribution(scene: str) -> ColumnElement:
-        """构造「报告的方法论版本属于该场景」的条件（``EXISTS``，不 JOIN）。
+        """构造「这份报告属于该场景」的条件（``EXISTS``，不 JOIN）。
 
-        ``EXISTS`` 不产生行膨胀 —— 跨场景重号（resume v1 与 call v1 并存）时，
-        JOIN 会让同一个报告 join 出两行，求和翻倍；``EXISTS`` 只判真假。
+        **两个条件缺一不可**：
+
+        ① ``report.scene == scene`` —— 报告**记自己的场景**。原先没有这一列，
+        场景只能靠「版本表里有没有这个号」去**猜** → 两个场景版本号重号时
+        （resume v1 与 call v1 **都存在**，这是常态）**互相被算进去** → 采纳率串味（A11）。
+        ② 版本行有效性（``EXISTS`` + 未软删）—— 撤回（软删）的方法论版本**照旧不参与统计**。
+
+        ``EXISTS`` 不产生行膨胀 —— 跨场景重号时，JOIN 会让同一个报告 join 出两行，
+        求和翻倍；``EXISTS`` 只判真假。
 
         参数:
         - scene (str): 方法论场景。
@@ -167,12 +174,15 @@ class MetricsService:
         返回:
         - ColumnElement: 归因条件。
         """
-        return exists(
-            select(CoachRubricVersionModel.id).where(
-                CoachRubricVersionModel.version == CoachDiagnosisReportModel.rubric_version,
-                CoachRubricVersionModel.scene == scene,
-                CoachRubricVersionModel.is_deleted.is_(False),
-            )
+        return and_(
+            CoachDiagnosisReportModel.scene == scene,
+            exists(
+                select(CoachRubricVersionModel.id).where(
+                    CoachRubricVersionModel.version == CoachDiagnosisReportModel.rubric_version,
+                    CoachRubricVersionModel.scene == scene,
+                    CoachRubricVersionModel.is_deleted.is_(False),
+                )
+            ),
         )
 
     # ============================================================
@@ -188,17 +198,23 @@ class MetricsService:
     ) -> list[VersionAdoptionMetrics]:
         """按方法论版本分组的采纳情况。
 
+        **分组键是「场景 + 版本」**（不是光版本号）：两个场景的方法论版本号**会重号**
+        （resume v1 与 call v1 都存在是常态）→ 只按版本号分组会把两个场景的采纳率
+        **合并成一行**，看不出是哪一版的功劳（A11）。报告自带 ``scene`` 列 →
+        直接按它分组，跨场景再也不会串味。
+
         参数:
         - scope (ColumnElement | None): 可见性条件（None = 不受限）。
         - scene (str | None): 方法论场景（None = 不限场景）。
         - since_version (int | None): 只统计该版本号及之后的行。
 
         返回:
-        - list[VersionAdoptionMetrics]: 按版本号**升序**的分组。
+        - list[VersionAdoptionMetrics]: 按（场景, 版本号）**升序**的分组。
         """
         ranked = self._ranked_feedback()
         stmt = (
             select(
+                CoachDiagnosisReportModel.scene.label("scene"),
                 CoachDiagnosisReportModel.rubric_version.label("rubric_version"),
                 func.count().label("total"),
                 func.sum(case((CoachFeedbackModel.decision == DECISION_ADOPTED, 1), else_=0)).label("adopted"),
@@ -217,8 +233,8 @@ class MetricsService:
                 CoachDiagnosisFindingModel.is_deleted.is_(False),
                 CoachDiagnosisReportModel.is_deleted.is_(False),
             )
-            .group_by(CoachDiagnosisReportModel.rubric_version)
-            .order_by(CoachDiagnosisReportModel.rubric_version)
+            .group_by(CoachDiagnosisReportModel.scene, CoachDiagnosisReportModel.rubric_version)
+            .order_by(CoachDiagnosisReportModel.scene, CoachDiagnosisReportModel.rubric_version)
         )
         if scope is not None:
             stmt = stmt.where(scope)
@@ -230,6 +246,7 @@ class MetricsService:
         rows = (await self.db.execute(stmt)).all()
         return [
             VersionAdoptionMetrics(
+                scene=str(row.scene),
                 rubric_version=int(row.rubric_version),
                 total=int(row.total or 0),
                 adopted=int(row.adopted or 0),

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 class VersionAdoptionMetrics(BaseModel):
     """单个方法论版本的采纳情况。"""
 
+    scene: str = Field(default="resume", description="方法论场景(resume简历/call沟通记录)")
     rubric_version: int = Field(description="方法论版本号（int，升序）")
     total: int = Field(default=0, description="去重后的漏洞数（不是反馈条数）")
     adopted: int = Field(default=0, description="采纳数")

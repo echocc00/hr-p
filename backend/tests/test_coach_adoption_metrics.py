@@ -104,6 +104,7 @@ VERSION_DIMENSION: int = 990114
 VERSION_SOFT_DELETED_RUBRIC: int = 990115
 VERSION_SOFT_DELETED_FEEDBACK: int = 990116
 VERSION_SCHEMA: int = 990117
+VERSION_SCENE_MIX: int = 990118
 VERSION_DIMENSION_DEDUP: int = 990118
 VERSION_SOFT_DELETED_RUBRIC_UNSCOPED: int = 990119
 
@@ -318,13 +319,23 @@ async def _seed_rubric_versions(user_id: int, versions: list[tuple[str, int]], *
         await db.commit()
 
 
-async def _seed_report(case_id: int, user_id: int, rubric_version: int) -> int:
-    """播种一条诊断报告（带方法论版本），返回报告 ID。
+async def _seed_report(
+    case_id: int,
+    user_id: int,
+    rubric_version: int,
+    *,
+    scene: str = "resume",
+    round_id: int | None = None,
+) -> int:
+    """播种一条诊断报告（带方法论版本与**场景**），返回报告 ID。
 
     参数:
     - case_id (int): 所属案件 ID。
     - user_id (int): 创建人 ID。
     - rubric_version (int): 诊断时生效的方法论版本号。
+    - scene (str): 诊断场景（``resume`` / ``call``）—— 报告必须记自己的场景，
+      否则跨场景同号版本会互相串味（A11）。
+    - round_id (int | None): 被诊断的沟通轮次（call 场景用；简历场景为空）。
 
     返回:
     - int: 报告 ID。
@@ -333,6 +344,8 @@ async def _seed_report(case_id: int, user_id: int, rubric_version: int) -> int:
         report = CoachDiagnosisReportModel(
             case_id=case_id,
             resume_id=1,
+            scene=scene,
+            round_id=round_id,
             rubric_version=rubric_version,
             rubric_checksum="it-adoption-metrics",
             model_name="it-model",
@@ -457,6 +470,23 @@ def _version_group(data: dict[str, Any], version: int) -> dict[str, Any] | None:
     """
     for group in data["by_version"]:
         if int(group["rubric_version"]) == version:
+            return dict(group)
+    return None
+
+
+def _scene_version_group(data: dict[str, Any], scene: str, version: int) -> dict[str, Any] | None:
+    """取「某个场景的某个方法论版本」的分组（没有则 None）。
+
+    参数:
+    - data (dict[str, Any]): 响应 data。
+    - scene (str): 方法论场景。
+    - version (int): 方法论版本号。
+
+    返回:
+    - dict[str, Any] | None: 该分组的 dict。
+    """
+    for group in data["by_version"]:
+        if int(group["rubric_version"]) == version and group.get("scene") == scene:
             return dict(group)
     return None
 
@@ -823,6 +853,53 @@ def test_soft_deleted_rubric_version_is_not_attributed(test_client, auth_headers
     assert _version_group(call_data, VERSION_SOFT_DELETED_RUBRIC) is None, (
         f"软删除的方法论版本行不得参与归因: {call_data['by_version']}"
     )
+
+
+def test_same_version_number_across_scenes_is_not_mixed(test_client, auth_headers) -> None:
+    """**同号版本跨场景不得串味**（A11）：报告要记自己的场景，聚合按场景归因。
+
+    背景：``coach_diagnosis_report`` 原先**没有** scene 列 → 场景归因只能靠
+    「EXISTS（版本号相同、且该场景有这一版）」来**猜** → 两个场景版本号撞车时
+    （resume v1 与 call v1 **都存在**，这是常态）**互相被算进去** →
+    采纳率失真、方法论改版的效果被污染。
+
+    修法：报告落自己的 scene；聚合按 ``report.scene`` 归因
+    （版本行有效性仍看软删 —— 撤回的方法论版本照旧不参与统计）。
+    """
+    headers, case_resume, user_id = _consultant_with_case(test_client, "scenemix")
+    case_call = _create_case(test_client, headers, "度量测试案件-同号版本-沟通场景")
+    asyncio_run(_seed_rubric_versions(user_id, [(DIAGNOSIS_SCENE, VERSION_SCENE_MIX), (CALL_SCENE, VERSION_SCENE_MIX)]))
+
+    report_resume = asyncio_run(_seed_report(case_resume, user_id, VERSION_SCENE_MIX, scene=DIAGNOSIS_SCENE))
+    finding_resume = asyncio_run(_seed_findings(case_resume, report_resume, DIM_A, 1, user_id))
+    asyncio_run(
+        _seed_feedback(user_id, finding_resume[0], DECISION_REJECTED, case_id=case_resume, rubric_dim=DIM_A)
+    )
+
+    report_call = asyncio_run(_seed_report(case_call, user_id, VERSION_SCENE_MIX, scene=CALL_SCENE))
+    finding_call = asyncio_run(_seed_findings(case_call, report_call, "coverage", 1, user_id))
+    asyncio_run(_seed_feedback(user_id, finding_call[0], DECISION_ADOPTED, case_id=case_call, rubric_dim="coverage"))
+
+    # 只看 resume 场景 → 只数得到简历那一条
+    resume_data = _get_adoption(test_client, auth_headers, params={"scene": DIAGNOSIS_SCENE})
+    resume_group = _scene_version_group(resume_data, DIAGNOSIS_SCENE, VERSION_SCENE_MIX)
+    assert resume_group is not None, f"resume 场景的版本分组缺失: {resume_data['by_version']}"
+    assert resume_group["total"] == 1, f"resume 场景不得计入 call 场景的漏洞（版本号撞车）: {resume_group}"
+    assert resume_group["rejected"] == 1, f"resume 场景的计数应是自己那一条: {resume_group}"
+
+    # 只看 call 场景 → 只数得到沟通那一条
+    call_data = _get_adoption(test_client, auth_headers, params={"scene": CALL_SCENE})
+    call_group = _scene_version_group(call_data, CALL_SCENE, VERSION_SCENE_MIX)
+    assert call_group is not None, f"call 场景的版本分组缺失: {call_data['by_version']}"
+    assert call_group["total"] == 1, f"call 场景不得计入 resume 场景的漏洞（版本号撞车）: {call_group}"
+    assert call_group["adopted"] == 1, f"call 场景的计数应是自己那一条: {call_group}"
+
+    # 不限场景 → 必须按 (场景, 版本) 分开，**不得合并成一行**
+    all_data = _get_adoption(test_client, auth_headers)
+    mixed = [row for row in all_data["by_version"] if int(row["rubric_version"]) == VERSION_SCENE_MIX]
+    assert len(mixed) == 2, f"同号版本跨场景必须分成两组（不得合并）: {mixed}"
+    assert _scene_version_group(all_data, DIAGNOSIS_SCENE, VERSION_SCENE_MIX) is not None, f"分组必须带 scene: {mixed}"
+    assert _scene_version_group(all_data, CALL_SCENE, VERSION_SCENE_MIX) is not None, f"分组必须带 scene: {mixed}"
 
 
 def test_unscoped_query_keeps_report_whose_rubric_version_row_is_soft_deleted(test_client, auth_headers) -> None:

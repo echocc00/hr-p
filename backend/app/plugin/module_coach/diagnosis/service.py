@@ -135,6 +135,7 @@ class DiagnosisService:
 
         existing = await (await self.scoped_report_crud()).get(
             case_id=case_id,
+            scene=DIAGNOSIS_SCENE,
             resume_id=resume_id,
             rubric_version=rubric.version,
         )
@@ -155,7 +156,9 @@ class DiagnosisService:
         report = await CoachDiagnosisReportCRUD(self.auth, self.db).create(
             data=DiagnosisReportCreateSchema(
                 case_id=case_id,
+                scene=DIAGNOSIS_SCENE,
                 resume_id=resume_id,
+                round_id=None,
                 rubric_version=rubric.version,
                 rubric_checksum=rubric.checksum,
                 # 与 chat_json 实际发出的模型必然一致（同一个取值函数，不另写兜底链）
