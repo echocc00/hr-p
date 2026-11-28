@@ -49,7 +49,7 @@ from ..case.scope import ensure_case_visible
 from ..case.service import CaseService
 from ..diagnosis.crud import CoachDiagnosisFindingCRUD, CoachDiagnosisReportCRUD
 from ..diagnosis.model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
-from ..diagnosis.schema import ADOPT_STATE_UNREVIEWED, DIAGNOSIS_SCENE
+from ..diagnosis.schema import ADOPT_STATE_UNREVIEWED
 from ..diagnosis.scope import build_case_scoped_condition
 from ..llm.client import LLMClient
 from ..rubric.schema import RubricSnapshot
@@ -215,23 +215,31 @@ class CallPrepService:
     async def _rubric_for_report(self, report: CoachDiagnosisReportModel) -> RubricSnapshot:
         """取诊断报告所用的那一版方法论快照。
 
-        **为什么按报告的版本取而不是「当前生效版」**：提纲的依据必须与诊断的依据**同源**
-        —— 报告按 v1 判的，提纲就不能按 v2 问（否则猎头会拿到一套与诊断结论对不上的话术）。
+        **依据必须与诊断依据同源 —— 同场景 + 同版本**：
+        报告按 v1 判的，提纲就不能按 v2 问（否则猎头会拿到一套与诊断结论对不上的话术）。
+
+        **同场景不是可选项**：两个场景的方法论版本号会重号（resume v1 与 call v1
+        **都存在**是常态）→ 只按版本号加载方法论，call 场景的报告会被配上
+        resume 场景的维度表 → 模型按 call 维度产出的必问项被判成「自创维度」→ 502，
+        或者更糟：模型改口按 resume 维度问，猎头拿到一套与聊天诊断对不上的话术。
 
         参数:
         - report (CoachDiagnosisReportModel): 诊断报告。
 
         返回:
-        - RubricSnapshot: 该版方法论快照。
+        - RubricSnapshot: 该报告所属场景的那一版方法论快照。
 
         异常:
         - CustomException: 方法论版本不可用（未发布 / 文件缺失 / 内容漂移）时抛出（5xx）。
         """
         try:
-            return await RubricService(self.auth, self.db).load_published(scene=DIAGNOSIS_SCENE, version=report.rubric_version)
+            return await RubricService(self.auth, self.db).load_published(
+                scene=report.scene,
+                version=report.rubric_version,
+            )
         except CustomException as exc:
             raise CustomException(
-                msg=f"诊断所用的方法论版本 v{report.rubric_version} 不可用：{exc.msg}",
+                msg=f"诊断所用的方法论版本 v{report.rubric_version}（{report.scene} 场景）不可用：{exc.msg}",
                 code=RET.SERVERERR.code,
             ) from exc
 

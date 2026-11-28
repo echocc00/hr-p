@@ -69,6 +69,14 @@ EVENT_CALLPREP_GENERATED = "callprep.generated"
 DIMENSION_OPEN = "impact_quantification"
 DIMENSION_REJECTED = "narrative_consistency"
 
+# 方法论（call 场景）里的维度 key / 中文名 —— 聊天诊断与它的提纲只许用这些维度
+CALL_DIMENSION_KEY = "coverage"
+CALL_DIMENSION_NAME = "沟通覆盖度"
+
+# 聊天诊断提示词里「沟通记录」材料块的标题（**独立写死**，与 diagnosis/prompt.py
+# 逐字一致；不用生产代码的常量，避免「实现改了标题、用例跟着改」的同源漂移）
+CHAT_PROMPT_MARKER = "沟通记录（聊天记录）："
+
 # 审核状态取值（与后端 coach_diagnosis_finding.adopt_state 逐字一致）
 ADOPT_STATE_UNREVIEWED = 0
 ADOPT_STATE_ADOPTED = 1
@@ -345,6 +353,27 @@ def _ensure_rubric_published(test_client, auth_headers) -> int:
     return int(current.json()["data"]["version"])
 
 
+def _ensure_call_rubric_published(test_client, auth_headers) -> int:
+    """确保 call 场景有生效方法论，返回版本号。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 管理员认证头。
+
+    返回:
+    - int: 方法论版本号。
+    """
+    published = test_client.post(
+        "/coach/rubric/publish",
+        json={"scene": "call", "file_path": "call/v1.yaml"},
+        headers=auth_headers,
+    )
+    assert published.status_code == 200, f"发布 call 方法论失败: {published.text}"
+    current = test_client.get("/coach/rubric/current/call", headers=auth_headers)
+    assert current.status_code == 200, current.text
+    return int(current.json()["data"]["version"])
+
+
 def _create_case(test_client, auth_headers, name: str, jd_text: str | None = None) -> int:
     """建案并返回案件 ID。
 
@@ -468,6 +497,86 @@ def _install_fake_llm(
                     }
                 ],
                 "talking_points": [f"先复述上轮的顾虑：{echo}"],
+                "risks": ["候选人可能仍在职"],
+                "closings": ["确认下次沟通时间"],
+            }
+        )
+
+    monkeypatch.setattr("app.plugin.module_coach.llm.client.LLMClient.chat_json", _fake_chat)
+    return prompts
+
+
+def _install_scene_aware_fake_llm(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    call_evidence: str,
+    resume_evidence: str,
+    call_dimension: str,
+) -> list[str]:
+    """安装一个**分得清两个场景**的 LLM 假实现，并记录每次收到的提示词。
+
+    **为什么要另装一个**：简历诊断与聊天诊断**用的是同一个 schema**（``FindingList``），
+    只按 schema 分派就分不出这次判的是简历还是聊天记录 →
+    假实现必须**按提示词里的材料块**分派（简历提示词有「简历原文」，
+    聊天提示词有「沟通记录（聊天记录）」）。
+
+    参数:
+    - monkeypatch: pytest 补丁器。
+    - call_evidence: 聊天诊断返回的漏洞证据（运行时随机串）。
+    - resume_evidence: 简历诊断返回的漏洞证据（运行时随机串）。
+    - call_dimension: 提纲产出里使用的 **call 场景**维度 key。
+
+    返回:
+    - list[str]: 记录下来的提示词（按调用顺序）。
+    """
+    prompts: list[str] = []
+
+    async def _fake_chat(self, system: str, user: str, schema: type, model_tier: str = "default"):
+        prompts.append(user)
+        if schema is ResumeStructure:
+            return ResumeStructure(
+                name="Zhang San", summary="backend engineer", experiences=[], education=[], skills=[], projects=[]
+            )
+        if schema is FindingList:
+            if CHAT_PROMPT_MARKER in user:
+                return FindingList(
+                    findings=[
+                        Finding(
+                            dimension_key=call_dimension,
+                            severity=2,
+                            evidence=call_evidence,
+                            suggestion="补充可验证的行为证据",
+                            before_text=call_evidence,
+                            after_text=f"{call_evidence}-rewritten",
+                            source_ref="手册 §call",
+                        )
+                    ]
+                )
+            return FindingList(
+                findings=[
+                    Finding(
+                        dimension_key=DIMENSION_OPEN,
+                        severity=2,
+                        evidence=resume_evidence,
+                        suggestion="补上量化指标",
+                        before_text=resume_evidence,
+                        after_text=f"{resume_evidence}-rewritten",
+                        source_ref="手册 §1",
+                    )
+                ]
+            )
+        assert schema is CallPrepOut, f"出现未预期的 LLM schema：{schema}"
+        return CallPrepOut.model_validate(
+            {
+                "goals": ["本次目标：核实候选人的意向与顾虑"],
+                "must_ask": [
+                    {
+                        "question": "追问这一项的证据",
+                        "basis": f"依据：方法论维度 {call_dimension}",
+                        "dimension_key": call_dimension,
+                    }
+                ],
+                "talking_points": ["先复述候选人的原话"],
                 "risks": ["候选人可能仍在职"],
                 "closings": ["确认下次沟通时间"],
             }
@@ -799,3 +908,61 @@ def test_call_prep_rejects_dimension_outside_the_methodology(test_client, auth_h
 
     assert resp.status_code == 502, f"模型自创维度必须是 502，实际 {resp.status_code}：{resp.text}"
     assert _run(_call_prep_count(case_id)) == before, "被拒的请求不得留下提纲行"
+
+
+def test_call_prep_consumes_the_call_scene_report(test_client, auth_headers, monkeypatch) -> None:
+    """提纲必须吃**最新一份报告**，且方法论与那份报告**同源（同场景同版本）**。
+
+    **场景同源是硬要求**：两个场景的方法论版本号会重号（resume v1 与 call v1 都是 v1）→
+    提纲若按「固定取 resume 场景」去加载方法论，拿到的就是**另一套标准**：
+    call 报告的维度（coverage / concern_discovery / intent_signal）不在 resume 方法论里 →
+    模型按 call 维度产出的必问项会被判成「自创维度」→ 502，
+    或者更糟：模型改口按 resume 维度问，猎头拿到一套与聊天诊断结论对不上的话术。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - monkeypatch: pytest 补丁器。
+    """
+    markers = Markers()
+    call_evidence = f"marker-call-evidence-{uuid.uuid4().hex[:12]}"
+    resume_evidence = f"marker-resume-evidence-{uuid.uuid4().hex[:12]}"
+    prompts = _install_scene_aware_fake_llm(
+        monkeypatch,
+        call_evidence=call_evidence,
+        resume_evidence=resume_evidence,
+        call_dimension=CALL_DIMENSION_KEY,
+    )
+
+    _ensure_rubric_published(test_client, auth_headers)
+    _ensure_call_rubric_published(test_client, auth_headers)
+    case_id = _create_case(test_client, auth_headers, f"提纲-吃call报告-{uuid.uuid4().hex[:8]}")
+    resume_id = _run(_insert_resume(case_id, "Zhang San backend engineer", _run(_admin_id())))
+
+    # 第 1 份：简历诊断（resume 场景）
+    _diagnose(test_client, auth_headers, case_id, resume_id)
+    # 第 2 份：聊天记录诊断（call 场景）—— 后建的那份才是「最新一份报告」
+    round_id = _create_round(test_client, auth_headers, case_id)
+    _create_communication(test_client, auth_headers, case_id, round_id, markers.concern_latest)
+    chat = test_client.post(
+        "/coach/diagnosis/chat",
+        json={"case_id": case_id, "round_id": round_id},
+        headers=auth_headers,
+    )
+    assert chat.status_code == 200, chat.text
+    assert chat.json()["data"]["scene"] == "call", chat.text
+
+    resp = test_client.post("/coach/case/call-prep", json={"case_id": case_id}, headers=auth_headers)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["must_ask"], "提纲必须有必问清单"
+
+    # 提纲用的**方法论**必须是 call 场景那一套（维度 key 与维度名都在提示词里）
+    prep_prompt = prompts[-1]
+    assert CALL_DIMENSION_KEY in prep_prompt, "提纲必须按 call 场景的方法论维度提问"
+    assert CALL_DIMENSION_NAME in prep_prompt, "提纲必须带上 call 场景方法论的维度名"
+    assert DIMENSION_OPEN not in prep_prompt, "提纲不得按 resume 场景的方法论提问（两个场景版本号重号，极易串味）"
+
+    # 提纲的**漏洞依据**必须来自 call 场景那份报告，而不是更早的简历诊断
+    assert call_evidence in prep_prompt, "提纲必须吃 call 场景报告里的未审漏洞"
+    assert resume_evidence not in prep_prompt, "提纲不得吃更早那份简历报告的漏洞"
