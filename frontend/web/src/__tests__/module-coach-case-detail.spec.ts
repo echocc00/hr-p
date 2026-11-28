@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   listRounds: vi.fn(),
   listCommunications: vi.fn(),
   listRecordings: vi.fn(),
+  diagnoseChat: vi.fn(),
+  judgeVerdict: vi.fn(),
+  confirmVerdict: vi.fn(),
 }));
 
 vi.mock("@/api/module_coach/case", () => ({
@@ -38,7 +41,15 @@ vi.mock("@/api/module_coach/case", () => ({
 
 // 案件列表页还会 import 这两个模块（即使本用例不触发它们，也得给桩）
 vi.mock("@/api/module_coach/diagnosis", () => ({
-  default: { runDiagnosis: vi.fn() },
+  default: { runDiagnosis: vi.fn(), diagnoseChat: mocks.diagnoseChat },
+}));
+
+// 面试结果判定：AI 判定（只给建议）+ 顾问确认（落库）—— 两步分开
+// ⚠️ VERDICT_LABELS 在这里内联（不能用 importOriginal —— 真实模块会拉进 @utils 整条应用配置链，
+// 测试环境起不来）。**必须与后端 VERDICT_LABELS 逐字一致**（后端那边的真值由 E2E 脚本守着）。
+vi.mock("@/api/module_coach/verdict", () => ({
+  default: { judge: mocks.judgeVerdict, confirm: mocks.confirmVerdict },
+  VERDICT_LABELS: { success: "面试成功", unsuccess: "面试未成功", uncertain: "待定" },
 }));
 
 vi.mock("@/api/module_coach/resume", () => ({
@@ -353,5 +364,148 @@ describe("coach 案件详情 —— 案件 ID 变化时必须重新加载（Keep
     expect(mocks.detailCase).toHaveBeenCalledWith(8);
     expect(wrapper.text()).toContain("李四");
     expect(wrapper.text()).not.toContain("张三");
+  });
+});
+
+describe("coach 案件详情 —— 聊天记录诊断与面试结果判定入口", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
+    mocks.diagnoseChat.mockResolvedValue({
+      data: { data: { id: 301, case_id: 7, scene: "call", round_id: 11 } },
+    });
+    mocks.judgeVerdict.mockResolvedValue({
+      data: {
+        data: {
+          case_id: 7,
+          round_id: 11,
+          verdict: "success",
+          verdict_label: "面试成功",
+          reason: "候选人给出可验证的到岗时间",
+          evidence: "下周到岗可以入职",
+          scene: "call",
+          rubric_version: 1,
+        },
+      },
+    });
+    mocks.confirmVerdict.mockResolvedValue({
+      data: {
+        data: {
+          case_id: 7,
+          round_id: 11,
+          verdict: "success",
+          verdict_label: "面试成功",
+          reason: "顾问确认",
+          stage: 3,
+          round_status: 2,
+          round_summary: "面试结果：面试成功（顾问已确认）。理由：顾问确认",
+        },
+      },
+    });
+  });
+
+  /** 挂详情页，并把路由交给用例（判定/诊断会跳转到诊断工作台） */
+  async function mountWithRouter() {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/coach/detail", component: { template: "<div />" } },
+        { path: "/coach/diagnosis", component: { template: "<div />" } },
+      ],
+    });
+    await router.push("/coach/detail?id=7");
+    await router.isReady();
+    const wrapper = mount(CaseDetail, { global: { plugins: [router] } });
+    await flushPromises();
+    return { wrapper, router };
+  }
+
+  it("每一轮都有「诊断本轮聊天记录」入口，诊断后跳到该报告的诊断工作台", async () => {
+    const { wrapper, router } = await mountWithRouter();
+
+    const buttons = wrapper.findAll('[data-testid="round-chat-diagnose"]');
+    expect(buttons).toHaveLength(ROUNDS.length);
+
+    await buttons[0]?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.diagnoseChat).toHaveBeenCalledWith({ case_id: 7, round_id: 11 });
+    expect(router.currentRoute.value.path).toBe("/coach/diagnosis");
+    expect(router.currentRoute.value.query.id).toBe("301");
+  });
+
+  it("没有沟通记录的轮次不给「诊断本轮聊天记录」入口（点了必然被后端拒）", async () => {
+    // 第 2 轮换成一条**没有沟通记录**的轮次
+    mocks.listRounds.mockResolvedValue({ data: { data: [ROUNDS[0], { ...ROUNDS[1], id: 99 }] } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: [COMMUNICATIONS[0]] } });
+
+    const { wrapper } = await mountWithRouter();
+
+    const buttons = wrapper.findAll('[data-testid="round-chat-diagnose"]');
+    expect(buttons).toHaveLength(1);
+  });
+
+  it("「判定面试结果」先只拿建议：显示判定中文名与理由，且**不**直接落库", async () => {
+    const { wrapper } = await mountWithRouter();
+
+    await wrapper.find('[data-testid="verdict-judge"]').trigger("click");
+    await flushPromises();
+
+    // 默认判定「最新一轮有沟通记录的轮次」（与后端同口径）→ 第 2 轮（id=12）
+    expect(mocks.judgeVerdict).toHaveBeenCalledWith({ case_id: 7, round_id: 12 });
+    // AI 判定**一条都不落库** → 前端也绝不能在这一步调 confirm
+    expect(mocks.confirmVerdict).not.toHaveBeenCalled();
+
+    const panel = wrapper.find('[data-testid="verdict-panel"]');
+    expect(panel.exists()).toBe(true);
+    expect(panel.text()).toContain("面试成功");
+    expect(panel.text()).toContain("候选人给出可验证的到岗时间");
+  });
+
+  it("确认理由为空时不发确认请求；填了理由才落库", async () => {
+    const { wrapper } = await mountWithRouter();
+
+    await wrapper.find('[data-testid="verdict-judge"]').trigger("click");
+    await flushPromises();
+
+    // 理由被清空 → 拦住（后端也要求 reason 非空白）
+    await wrapper.find('[data-testid="verdict-reason"]').setValue("   ");
+    await wrapper.find('[data-testid="verdict-confirm"]').trigger("click");
+    await flushPromises();
+    expect(mocks.confirmVerdict).not.toHaveBeenCalled();
+
+    await wrapper.find('[data-testid="verdict-reason"]').setValue("顾问确认：候选人已给到岗时间");
+    await wrapper.find('[data-testid="verdict-confirm"]').trigger("click");
+    await flushPromises();
+
+    expect(mocks.confirmVerdict).toHaveBeenCalledWith({
+      case_id: 7,
+      round_id: 12,
+      verdict: "success",
+      reason: "顾问确认：候选人已给到岗时间",
+    });
+  });
+
+  it("顾问可以改判定取值：确认时带上改后的判定", async () => {
+    const { wrapper } = await mountWithRouter();
+
+    await wrapper.find('[data-testid="verdict-judge"]').trigger("click");
+    await flushPromises();
+
+    await wrapper.find('[data-testid="verdict-value"]').setValue("uncertain");
+    await wrapper.find('[data-testid="verdict-reason"]').setValue("证据不足，先待定");
+    await wrapper.find('[data-testid="verdict-confirm"]').trigger("click");
+    await flushPromises();
+
+    expect(mocks.confirmVerdict).toHaveBeenCalledWith({
+      case_id: 7,
+      round_id: 12,
+      verdict: "uncertain",
+      reason: "证据不足，先待定",
+    });
   });
 });

@@ -117,6 +117,16 @@ describe("coach 诊断工作台", () => {
     expect(wrapper.find('[data-testid="report-summary"]').text()).toContain("v3");
   });
 
+  it("摘要显示诊断场景：简历诊断 / 聊天记录诊断（call）", async () => {
+    // 老报告没有 scene 字段 → 按 resume 回落（后端 schema 的默认值）
+    const resumeWrapper = await mountWorkbench();
+    expect(resumeWrapper.find('[data-testid="report-summary"]').text()).toContain("简历诊断");
+
+    mocks.detailDiagnosis.mockResolvedValue({ data: { data: { ...REPORT, scene: "call" } } });
+    const callWrapper = await mountWorkbench();
+    expect(callWrapper.find('[data-testid="report-summary"]').text()).toContain("聊天记录诊断");
+  });
+
   it("不采纳时提交 adopt_state=2 与填写的审核理由", async () => {
     const wrapper = await mountWorkbench();
 

@@ -71,6 +71,13 @@ vi.mock("@/api/module_coach/diagnosis", () => ({
   default: { runDiagnosis: vi.fn(), detailDiagnosis: vi.fn(), patchFinding: vi.fn() },
 }));
 
+// 面试结果判定：详情页新增了这两个 API → 必须给桩
+// （不 mock 就会加载真实模块 → 拉进 @utils 整条应用配置链 → 测试环境起不来）
+vi.mock("@/api/module_coach/verdict", () => ({
+  default: { judge: vi.fn(), confirm: vi.fn() },
+  VERDICT_LABELS: { success: "面试成功", unsuccess: "面试未成功", uncertain: "待定" },
+}));
+
 import CaseDetail from "@/views/module_coach/case/detail.vue";
 
 const CASE = {

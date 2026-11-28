@@ -340,6 +340,21 @@
               {{ item.label }}
             </option>
           </select>
+          <!--
+            诊断本轮聊天记录（call 场景）：诊断的是**这一轮的沟通记录**，不是简历 →
+            报告 scene=call、绑 round_id、不绑简历 → 落地后跳「诊断工作台」看漏洞卡。
+            **只在该轮真有沟通记录时才给入口** —— 空轮次点了必然被后端拒（「该轮尚无沟通记录」）。
+          -->
+          <button
+            v-if="communicationsOf(round.id).length"
+            type="button"
+            class="px-2 py-1 rounded border border-(--default-border) text-xs disabled:opacity-50"
+            :disabled="chatDiagnosingRoundId === round.id"
+            data-testid="round-chat-diagnose"
+            @click="diagnoseRoundChat(round)"
+          >
+            {{ chatDiagnosingRoundId === round.id ? "诊断中…" : "诊断本轮聊天记录" }}
+          </button>
         </div>
         <p v-if="round.goal" class="text-xs mt-1">目标：{{ round.goal }}</p>
         <p v-if="round.summary" class="text-xs mt-1">小结：{{ round.summary }}</p>
@@ -519,7 +534,90 @@
       </form>
     </section>
 
-    <!-- ④ 推进区：阶段流转 -->
+    <!--
+      ④ 面试结果判定：**AI 只给建议，顾问确认才落库**（N2）。
+      两步必须分开呈现 —— 前端不能图省事做成「一键判定并落库」，
+      否则就把「AI 的建议」直接写成了「事实结论」。
+    -->
+    <section
+      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+      data-testid="case-verdict-section"
+    >
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h2 class="text-sm font-medium">面试结果判定</h2>
+        <div class="flex items-center gap-2">
+          <!-- 判定按轮次：默认「最新一轮有沟通记录的轮次」（与后端同口径） -->
+          <select
+            v-if="verdictRoundOptions.length"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent text-xs"
+            :value="effectiveVerdictRoundId ?? ''"
+            data-testid="verdict-round-select"
+            @change="selectVerdictRound($event)"
+          >
+            <option v-for="item in verdictRoundOptions" :key="item.id" :value="item.id">
+              第 {{ item.round_no }} 轮
+            </option>
+          </select>
+          <button
+            type="button"
+            class="px-3 py-1 rounded border border-(--default-border) text-xs disabled:opacity-50"
+            :disabled="verdictJudging"
+            data-testid="verdict-judge"
+            @click="judgeVerdict"
+          >
+            {{ verdictJudging ? "判定中…" : "判定面试结果" }}
+          </button>
+        </div>
+      </div>
+      <p class="text-xs text-g-600 mt-1">
+        AI 只给建议，不落库；结论需顾问确认后才写入轮次小结并流转阶段。
+      </p>
+
+      <div
+        v-if="verdictSuggestion"
+        class="mt-2 pt-2 border-t border-(--default-border) flex flex-col gap-2"
+        data-testid="verdict-panel"
+      >
+        <p class="text-xs">
+          建议判定：<span class="font-medium" data-testid="verdict-suggestion">{{ verdictSuggestion.verdict_label }}</span>
+        </p>
+        <p v-if="verdictSuggestion.reason" class="text-xs">理由：{{ verdictSuggestion.reason }}</p>
+        <p v-if="verdictSuggestion.evidence" class="text-xs">依据：{{ verdictSuggestion.evidence }}</p>
+
+        <label class="text-xs flex items-center gap-2">
+          确认判定
+          <select
+            v-model="verdictValue"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="verdict-value"
+          >
+            <option v-for="(label, value) in VERDICT_LABELS" :key="value" :value="value">
+              {{ label }}
+            </option>
+          </select>
+        </label>
+        <label class="text-xs flex flex-col gap-1">
+          确认理由（必填）
+          <textarea
+            v-model="verdictReason"
+            rows="2"
+            class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
+            data-testid="verdict-reason"
+          ></textarea>
+        </label>
+        <button
+          type="button"
+          class="px-3 py-1 rounded text-xs bg-primary text-white self-start disabled:opacity-50"
+          :disabled="verdictConfirming"
+          data-testid="verdict-confirm"
+          @click="confirmVerdict"
+        >
+          {{ verdictConfirming ? "确认中…" : "确认并落库" }}
+        </button>
+      </div>
+    </section>
+
+    <!-- ⑤ 推进区：阶段流转 -->
     <section
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
       data-testid="case-stage-section"
@@ -546,7 +644,7 @@
       </div>
     </section>
 
-    <!-- ⑤ 事件时间轴 -->
+    <!-- ⑥ 事件时间轴 -->
     <section class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)">
       <h2 class="text-sm font-medium mb-2">事件时间轴</h2>
       <table class="w-full text-xs" data-testid="case-timeline">
@@ -595,6 +693,11 @@ import CaseAPI, {
 import DiagnosisAPI from "@/api/module_coach/diagnosis";
 import RecordingAPI, { type RecordingTable } from "@/api/module_coach/recording";
 import ResumeAPI, { type ResumeTable } from "@/api/module_coach/resume";
+import VerdictAPI, {
+  VERDICT_LABELS,
+  type VerdictTable,
+  type VerdictValue,
+} from "@/api/module_coach/verdict";
 
 /** 案件阶段（与后端 coach_case.stage 注释一致） */
 const STAGE_TEXT: string[] = ["待筛", "待沟通", "辅导中", "已面试", "已成交", "已流失"];
@@ -762,6 +865,38 @@ function communicationsOf(roundId?: number): CaseCommunication[] {
 
 /** 没归到任何一轮的沟通（不藏起来 —— 单列一栏） */
 const looseCommunications = computed(() => communications.value.filter((item) => !item.round_id));
+
+/* ── 聊天记录诊断（call 场景）──────────────────────────────── */
+const chatDiagnosingRoundId = ref<number | null>(null);
+
+/* ── 面试结果判定（AI 给建议 → 顾问确认才落库）────────────────── */
+const verdictJudging = ref(false);
+const verdictConfirming = ref(false);
+/** AI 给的判定建议（**未落库**） */
+const verdictSuggestion = ref<VerdictTable | null>(null);
+/** 顾问最终确认的判定（可改 AI 的建议） */
+const verdictValue = ref<VerdictValue>("uncertain");
+/** 顾问的确认理由（必填，默认带 AI 的理由） */
+const verdictReason = ref("");
+/** 顾问显式选中的轮次（null = 取最新一轮有沟通记录的轮次） */
+const verdictRoundId = ref<number | null>(null);
+
+/** 可判定的轮次：**有沟通记录**的轮次（没沟通记录判不了） */
+const verdictRoundOptions = computed(() =>
+  rounds.value.filter((round) => communicationsOf(round.id).length > 0),
+);
+
+/**
+ * 实际用于判定的轮次。
+ *
+ * 默认「**最新一轮有沟通记录的轮次**」—— 与后端 `resolve_round_communications()`
+ * 同一口径（不给 round_id 时取最新一轮），否则前端与后端会判到不同的轮次。
+ */
+const effectiveVerdictRoundId = computed<number | null>(() => {
+  if (verdictRoundId.value !== null) return verdictRoundId.value;
+  const options = verdictRoundOptions.value;
+  return options.length ? (options[options.length - 1]?.id ?? null) : null;
+});
 
 /**
  * 待确认的 AI 抽取结果（取第一份有结构的简历）
@@ -1081,6 +1216,96 @@ async function runDiagnosis(item: ResumeTable): Promise<void> {
   } finally {
     runningResumeId.value = null;
   }
+}
+
+/**
+ * 诊断**本轮聊天记录**（call 场景）
+ *
+ * 与「开始诊断（简历）」分开：诊断的是这一轮的沟通记录 → 报告 `scene=call`、
+ * 绑 `round_id`、**不绑简历** → 落地后跳「诊断工作台」看漏洞卡（复用既有页面，不另造一套渲染）。
+ */
+async function diagnoseRoundChat(round: CaseRound): Promise<void> {
+  const id = caseId.value;
+  if (id === null || round.id === undefined) return;
+  chatDiagnosingRoundId.value = round.id;
+  errorMsg.value = "";
+  try {
+    const res = await DiagnosisAPI.diagnoseChat({ case_id: id, round_id: round.id });
+    const report = res.data.data;
+    ElMessage.success("聊天记录诊断完成");
+    await router.push({ path: "/coach/diagnosis", query: { id: String(report.id) } });
+  } catch (err) {
+    errorMsg.value = readableError(err, "聊天记录诊断失败");
+  } finally {
+    chatDiagnosingRoundId.value = null;
+  }
+}
+
+/**
+ * AI 判定面试结果 —— **只拿建议，一条都不落库**
+ *
+ * 建议本身也要落库才敢信，所以前端把它放在「确认」前面：
+ * 顾问看到判定 / 理由 / 依据后，可以改判定取值、再写确认理由，最后才点「确认并落库」。
+ */
+async function judgeVerdict(): Promise<void> {
+  const id = caseId.value;
+  const roundId = effectiveVerdictRoundId.value;
+  if (id === null) return;
+  if (roundId === null) {
+    errorMsg.value = "没有可判定的轮次（该案件还没有沟通记录）";
+    return;
+  }
+  verdictJudging.value = true;
+  errorMsg.value = "";
+  try {
+    const res = await VerdictAPI.judge({ case_id: id, round_id: roundId });
+    const suggestion = res.data.data;
+    verdictSuggestion.value = suggestion;
+    verdictValue.value = (suggestion.verdict ?? "uncertain") as VerdictValue;
+    // 确认理由**默认带 AI 的理由**（顾问可改）—— 后端要求 reason 非空白
+    verdictReason.value = suggestion.reason ?? "";
+  } catch (err) {
+    errorMsg.value = readableError(err, "面试结果判定失败");
+  } finally {
+    verdictJudging.value = false;
+  }
+}
+
+/** 顾问确认判定 → 落库（写轮次小结 + 轮次转「已复盘」+ 阶段流转 + 判定事件） */
+async function confirmVerdict(): Promise<void> {
+  const id = caseId.value;
+  const roundId = effectiveVerdictRoundId.value;
+  const reason = verdictReason.value.trim();
+  if (id === null || roundId === null) return;
+  if (!reason) {
+    errorMsg.value = "确认理由不能为空（这是治理记录：为什么判成这个结论）";
+    return;
+  }
+  verdictConfirming.value = true;
+  errorMsg.value = "";
+  try {
+    await VerdictAPI.confirm({
+      case_id: id,
+      round_id: roundId,
+      verdict: verdictValue.value,
+      reason,
+    });
+    ElMessage.success("判定已确认（结论已写入轮次小结）");
+    verdictSuggestion.value = null;
+    verdictReason.value = "";
+    await loadDetail();
+  } catch (err) {
+    errorMsg.value = readableError(err, "判定确认失败");
+  } finally {
+    verdictConfirming.value = false;
+  }
+}
+
+/** 选判定针对哪一轮（默认「最新一轮有沟通记录的轮次」） */
+function selectVerdictRound(event: Event): void {
+  const target = event.target as HTMLSelectElement;
+  const parsed = Number(target.value);
+  verdictRoundId.value = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 /** 新建一轮沟通 */

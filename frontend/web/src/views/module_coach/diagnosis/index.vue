@@ -14,7 +14,7 @@
       <div>
         <h1 class="text-sm font-medium">诊断工作台</h1>
         <p v-if="report" class="mt-1 text-xs text-g-600" data-testid="report-summary">
-          方法论版本 v{{ report.rubric_version ?? "—" }} · 模型 {{ report.model_name || "未知" }} ·
+          {{ sceneText(report.scene) }} · 方法论版本 v{{ report.rubric_version ?? "—" }} · 模型 {{ report.model_name || "未知" }} ·
           得分 {{ report.overall_score ?? "—" }} · 采纳率 {{ adoptRate }}
         </p>
       </div>
@@ -173,6 +173,7 @@ const route = useRoute();
 const report = ref<{
   id?: number;
   case_id?: number;
+  scene?: string;
   resume_id?: number;
   rubric_version?: number;
   model_name?: string;
@@ -202,6 +203,18 @@ const adoptRate = computed(() => {
 
 function severityText(severity: number): string {
   return SEVERITY_TEXT[severity] ?? "未知";
+}
+
+/**
+ * 诊断场景的中文名。
+ *
+ * **为什么必须写出来**：简历诊断与聊天记录诊断**进的是同一个页面**，
+ * 不标场景的话，顾问打开一份 call 报告还以为在看简历诊断（漏洞卡长得一样）。
+ * 老报告没有 scene 字段 → 按 resume 回落（与后端 schema 的默认值一致）。
+ */
+function sceneText(scene?: string): string {
+  if (scene === "call") return "聊天记录诊断";
+  return "简历诊断";
 }
 
 function adoptStateText(state: number): string {
@@ -265,6 +278,7 @@ async function loadReport(): Promise<void> {
     report.value = {
       id: data.id,
       case_id: data.case_id,
+      scene: data.scene,
       resume_id: data.resume_id,
       rubric_version: data.rubric_version,
       model_name: data.model_name,

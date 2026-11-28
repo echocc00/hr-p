@@ -21,6 +21,20 @@ const DiagnosisAPI = {
     });
   },
 
+  /**
+   * 执行**聊天记录**诊断（call 场景）：针对某一轮沟通，不针对简历。
+   *
+   * 幂等键是 (case_id, round_id, rubric_version) —— 同一轮同一版方法论重复诊断
+   * 返回同一份报告（轮次不明时**不做幂等**：宁可多一份，也不返回可能过期的旧报告）。
+   */
+  diagnoseChat(body: DiagnosisChatRunForm) {
+    return request<ApiResponse<DiagnosisTable>>({
+      url: `${API_PATH}/chat`,
+      method: "post",
+      data: body,
+    });
+  },
+
   detailDiagnosis(id: number) {
     return request<ApiResponse<DiagnosisTable>>({
       url: `${API_PATH}/detail/${id}`,
@@ -46,6 +60,12 @@ export interface DiagnosisRunForm {
   resume_id: number;
 }
 
+/** 聊天记录诊断的请求体（round_id 不给时取最新一轮） */
+export interface DiagnosisChatRunForm {
+  case_id: number;
+  round_id?: number | null;
+}
+
 /** 逐条审核的请求体 */
 export interface FindingStateForm {
   adopt_state: number;
@@ -55,7 +75,11 @@ export interface FindingStateForm {
 /** 诊断报告响应 */
 export interface DiagnosisTable extends BaseType {
   case_id?: number;
+  /** 诊断场景：resume 简历 / call 聊天记录 —— 页面据此区分「诊断的是简历还是这一轮沟通」 */
+  scene?: string;
   resume_id?: number;
+  /** 被诊断的沟通轮次（call 场景有值） */
+  round_id?: number | null;
   rubric_version?: number;
   rubric_checksum?: string;
   model_name?: string;
