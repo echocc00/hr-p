@@ -2,15 +2,87 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
 
 import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.config.setting import settings
+from app.modules.system.user.model import UserModel
+from app.plugin.module_coach.case.communication_model import CoachCommunicationModel
+from app.plugin.module_coach.case.round_model import CoachCaseRoundModel
 
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_INTEGRATION") != "1",
     reason="需要真实 PostgreSQL：设置 RUN_INTEGRATION=1 且 TEST_DB_TYPE=postgres",
 )
+
+
+# ── 直连测试库（造「历史未归轮次」记录用）────────────────────────────────
+# 历史记录**必须绕开 API** 造：现在的 API 走兜底，会自动归到最新一轮 —— 造不出
+# 「round_id 为空」的历史行。
+
+
+def _run(coro: Any) -> Any:
+    """在同步测试里跑协程（与 pytest-asyncio 的事件循环隔离，避免跨循环复用连接池）。"""
+    return asyncio.run(coro)
+
+
+@asynccontextmanager
+async def _db() -> AsyncIterator[AsyncSession]:
+    """自开一个数据库会话（与应用引擎的连接池隔离）。"""
+    engine = create_async_engine(settings.ASYNC_DB_URI, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session:
+            yield session
+    finally:
+        await engine.dispose()
+
+
+async def _admin_id() -> int:
+    """取库里 admin 的用户 ID（写历史记录时当写者）。"""
+    async with _db() as db:
+        return int((await db.execute(select(UserModel.id).where(UserModel.username == "admin"))).scalar_one())
+
+
+async def _insert_loose_communication(case_id: int, discussed: str) -> int:
+    """直接写库造一条「未归轮次」的**历史**沟通记录（``round_id`` 为空）。
+
+    参数:
+    - case_id (int): 所属案件 ID。
+    - discussed (str): 沟通内容原文（用来断言「内容一字未改」）。
+
+    返回:
+    - int: 新造的那条沟通记录 ID。
+    """
+    admin_id = await _admin_id()
+    async with _db() as db:
+        comm = CoachCommunicationModel(
+            case_id=case_id,
+            round_id=None,
+            kind=0,
+            discussed=discussed,
+            created_id=admin_id,
+        )
+        db.add(comm)
+        await db.commit()
+        return int(comm.id)
+
+
+async def _cleanup_case_rows(case_id: int) -> None:
+    """清掉本用例造出来的沟通记录与轮次（案件本身走删除接口）。"""
+    async with _db() as db:
+        await db.execute(delete(CoachCommunicationModel).where(CoachCommunicationModel.case_id == case_id))
+        await db.execute(delete(CoachCaseRoundModel).where(CoachCaseRoundModel.case_id == case_id))
+        await db.commit()
 
 
 def _base(test_client) -> str:
@@ -198,4 +270,56 @@ def test_communication_without_round_falls_back_to_latest_round(test_client, aut
         assert explicit.status_code in (200, 201), explicit.text
         assert explicit.json()["data"]["round_id"] == round_ids[0], "显式指定第 1 轮必须被尊重"
     finally:
+        assert test_client.request("DELETE", f"{base}/delete", json=[case_id], headers=auth_headers).status_code == 200
+
+
+def test_new_communication_fallback_keeps_historical_loose_records(test_client, auth_headers) -> None:
+    """新沟通走兜底后，历史「未归轮次」记录**仍存在，且内容不变**。
+
+    用户 2026-11-29 明确：「历史『未归轮次』记录直接删掉 —— 这个是**现在的动作**，
+    不是机制，后续上线后**不要删数据**」。
+
+    服务层那条守护（``test_coach_communication_round_binding.py::
+    test_fallback_does_not_touch_existing_loose_communications``）守的是服务层口径；
+    本条守**HTTP 口径**：兜底归轮只发生在**写入那一刻**，绝不能顺手把历史记录
+    **删掉 / 改掉 / 补归到某一轮**（那是改历史数据）。
+
+    历史记录**绕开 API 直写库**造 —— 现在的 API 会兜底归轮，造不出「轮次为空」的行。
+    """
+    base = _base(test_client)
+    tag = uuid.uuid4().hex[:8]
+    created = test_client.post(f"{base}/create", json={"name": f"历史留存-{tag}"}, headers=auth_headers)
+    assert created.status_code in (200, 201), created.text
+    case_id = int(created.json()["data"]["id"])
+    round_resp = test_client.post(
+        f"{base}/rounds",
+        json={"case_id": case_id, "goal": "第1轮目标"},
+        headers=auth_headers,
+    )
+    assert round_resp.status_code in (200, 201), round_resp.text
+    round_id = int(round_resp.json()["data"]["id"])
+
+    historical_text = "历史未归轮次的沟通内容"
+    historical_id = _run(_insert_loose_communication(case_id, historical_text))
+    try:
+        # ① 新沟通走兜底 → 落到最新一轮
+        new_comm = test_client.post(
+            f"{base}/communications",
+            json={"case_id": case_id, "kind": 0, "discussed": "新沟通内容"},
+            headers=auth_headers,
+        )
+        assert new_comm.status_code in (200, 201), new_comm.text
+        assert new_comm.json()["data"]["round_id"] == round_id, "新沟通应兜底到最新一轮"
+
+        # ② 历史那条：还在、轮次仍为空、内容一字未改
+        listing = test_client.get(f"{base}/communications/{case_id}", headers=auth_headers)
+        assert listing.status_code == 200, listing.text
+        items = {int(item["id"]): item for item in listing.json()["data"]}
+        assert historical_id in items, "历史『未归轮次』记录不得被删掉"
+        assert items[historical_id]["round_id"] is None, (
+            "历史记录不得被兜底补归到某一轮 —— 那是**改历史数据**，上线后一律不做"
+        )
+        assert items[historical_id]["discussed"] == historical_text, "历史记录的内容一字未改"
+    finally:
+        _run(_cleanup_case_rows(case_id))
         assert test_client.request("DELETE", f"{base}/delete", json=[case_id], headers=auth_headers).status_code == 200
