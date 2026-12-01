@@ -125,7 +125,7 @@ class Markers:
     连用例里的「模板」都不该有（否则「原文不入 Git」只剩一半）。
     语义由**变量名**承担：``concern_latest`` = 最新一轮的顾虑，
     ``concern_older`` = 更早一轮的顾虑，``finding_open`` = 未审漏洞的证据，
-    ``finding_rejected`` = 已结案漏洞的证据。
+    ``finding_rejected`` = 已结案漏洞的证据，``round_summary`` = 某一轮的**复盘小结**。
 
     随机后缀还保证「标记串本身在仓库里不存在」→ 用例里「提纲回显的正是进了提示词
     的那几条」因此是真断言，而不是把期望值写死进用例。
@@ -139,6 +139,7 @@ class Markers:
         self.concern_older: str = f"marker-concern-older-{token}"
         self.finding_open: str = f"marker-finding-open-{token}"
         self.finding_rejected: str = f"marker-finding-rejected-{token}"
+        self.round_summary: str = f"marker-round-summary-{token}"
 
     def all(self) -> tuple[str, ...]:
         """返回全部标记串。"""
@@ -148,6 +149,7 @@ class Markers:
             self.concern_older,
             self.finding_open,
             self.finding_rejected,
+            self.round_summary,
         )
 
 
@@ -432,6 +434,23 @@ def _create_communication(test_client, auth_headers, case_id: int, round_id: int
     return int(resp.json()["data"]["id"])
 
 
+def _set_round_summary(test_client, auth_headers, round_id: int, summary: str) -> None:
+    """给某轮写**复盘小结**（轮次 ``summary``）。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - round_id (int): 轮次 ID。
+    - summary (str): 小结正文（运行时随机串）。
+    """
+    resp = test_client.patch(
+        f"/coach/case/round/{round_id}",
+        json={"status": 2, "summary": summary},
+        headers=auth_headers,
+    )
+    assert resp.status_code in (200, 204), resp.text
+
+
 def _install_fake_llm(
     monkeypatch: pytest.MonkeyPatch,
     markers: Markers,
@@ -665,6 +684,45 @@ def test_call_prep_uses_previous_communication_and_open_findings(test_client, au
     # 更早一轮的顾虑、已结案的漏洞不得在场
     assert markers.concern_older not in body, "「上一轮」只能取 round_id 最大的那轮，更早一轮的顾虑不得进提纲"
     assert markers.finding_rejected not in body, "已「不采纳」的漏洞不得进提纲"
+
+
+def test_call_prep_for_a_target_round_uses_the_round_before_it(test_client, auth_headers, monkeypatch) -> None:
+    """给第 2 轮生成提纲 → 用**第 1 轮**的沟通与复盘小结，**不用**第 2 轮自己的。
+
+    旧口径是「``round_id`` **最大**的那轮」且**无视**调用方传入的本次轮次 →
+    给第 2 轮生成提纲时会拿**第 2 轮自己**当上一轮（自指）；
+    而且上一轮的**复盘小结**根本进不了提示词 → 这一轮的沟通没有衔接材料。
+
+    参数:
+    - test_client: 应用 TestClient。
+    - auth_headers: 认证头。
+    - monkeypatch: pytest 补丁器。
+    """
+    _api_path(test_client, "/coach/case/call-prep")
+    markers = Markers()
+    _install_fake_llm(monkeypatch, markers)
+
+    case_id, report = _prepare_case_with_diagnosis(test_client, auth_headers, markers)
+
+    # 第 1 轮：有沟通 + **有复盘小结**（小结是这一轮真正的复盘产出）
+    first_round = _create_round(test_client, auth_headers, case_id)
+    _create_communication(test_client, auth_headers, case_id, first_round, markers.concern_older)
+    _set_round_summary(test_client, auth_headers, first_round, markers.round_summary)
+    # 第 2 轮：也有沟通（**不得**被当成本次的「上一轮」）
+    second_round = _create_round(test_client, auth_headers, case_id)
+    _create_communication(test_client, auth_headers, case_id, second_round, markers.concern_latest)
+
+    resp = test_client.post(
+        "/coach/case/call-prep",
+        json={"case_id": case_id, "round_id": second_round},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    body = json.dumps(resp.json()["data"], ensure_ascii=False)
+
+    assert markers.concern_older in body, "第 2 轮的提纲必须用第 1 轮的沟通"
+    assert markers.round_summary in body, "第 1 轮的复盘小结必须作为这一轮沟通的材料"
+    assert markers.concern_latest not in body, "第 2 轮自己的沟通不得被当成上一轮"
 
 
 def test_call_prep_rejects_case_without_diagnosis(test_client, auth_headers) -> None:

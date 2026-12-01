@@ -368,6 +368,38 @@
         </button>
       </div>
 
+      <!-- 上一轮的复盘 —— 它就是这一轮沟通的材料（先看上一轮聊出了什么，再打这一轮的电话） -->
+      <div
+        v-if="previousRound"
+        class="mt-3 p-3 rounded border border-(--default-border) bg-(--default-box-color)"
+        data-testid="case-previous-round-review"
+      >
+        <h4 class="text-xs font-medium">上一轮复盘（第 {{ previousRound.round_no }} 轮）</h4>
+        <p
+          v-if="previousRound.summary"
+          class="text-xs mt-1"
+          data-testid="case-previous-round-summary"
+        >
+          小结：{{ previousRound.summary }}
+        </p>
+        <p
+          v-for="item in previousRoundCommunications"
+          :key="item.id"
+          class="text-xs mt-1"
+          data-testid="case-previous-round-outcome"
+        >
+          <span v-if="item.outcome">上轮结论：{{ item.outcome }}</span>
+          <span v-if="item.next_action">下一步：{{ item.next_action }}</span>
+        </p>
+        <p
+          v-if="!previousRound.summary && !previousRoundCommunications.length"
+          class="text-xs mt-1 text-g-600"
+          data-testid="case-previous-round-empty"
+        >
+          上一轮还没有复盘记录
+        </p>
+      </div>
+
       <!-- 选中轮的全部内容（沟通记录 / 提纲 / 录音材料 / 判定，都只属于这一轮） -->
       <div
         v-if="activeRound"
@@ -1096,6 +1128,34 @@ const activeRound = computed<CaseRound | null>(
 const roundCommunications = computed<CaseCommunication[]>(() =>
   communications.value.filter((item) => item.round_id === activeRoundId.value),
 );
+
+/**
+ * **上一轮**（当前选中轮之前的那一轮）。
+ *
+ * 上一轮的复盘就是这一轮沟通的材料 —— 顾问打这一轮电话前，得先看到上一轮
+ * 聊出了什么结论、下一步是什么。口径与后端提纲装配**同源**：
+ * 「上一轮」= 轮次序号**小于**当前轮、且序号最大的那一轮。
+ * 第 1 轮没有上一轮 → null（不显示面板，不给一个空的框）。
+ */
+const previousRound = computed<CaseRound | null>(() => {
+  const current = activeRound.value;
+  const currentNo = current?.round_no;
+  if (currentNo == null) return null;
+  const candidates = rounds.value.filter(
+    (round) => round.round_no != null && (round.round_no as number) < currentNo,
+  );
+  if (!candidates.length) return null;
+  return candidates.reduce((best, round) =>
+    (round.round_no as number) > (best.round_no as number) ? round : best,
+  );
+});
+
+/** 上一轮的沟通记录（复盘的实质：结论 / 下一步） */
+const previousRoundCommunications = computed<CaseCommunication[]>(() => {
+  const previousId = previousRound.value?.id;
+  if (previousId == null) return [];
+  return communications.value.filter((item) => item.round_id === previousId);
+});
 
 /** 当前轮的聊天记录材料（录音 / 文字） */
 const roundRecordings = computed<RecordingTable[]>(() =>

@@ -485,6 +485,55 @@ describe("coach 案件详情 —— 一级视图（阶段 / 沟通轮次 / 档�
   });
 });
 
+describe("coach 案件详情 —— 上一轮复盘衔接（复盘是下一轮沟通的材料）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("第 2 轮里能看到第 1 轮的复盘小结与结论/下一步", async () => {
+    // 给第 1 轮补一条复盘小结（复盘 = 小结 + 结论/下一步）
+    mocks.listRounds.mockResolvedValue({
+      data: { data: [{ ...ROUNDS[0], summary: "候选人只关心薪资带" }, ROUNDS[1]] },
+    });
+
+    const wrapper = await mountPage();
+    await wrapper.find('[data-testid="case-round-tab-2"]').trigger("click");
+    await flushPromises();
+
+    const panel = wrapper.find('[data-testid="case-previous-round-review"]');
+    expect(panel.exists()).toBe(true);
+    expect(panel.text()).toContain("第 1 轮");
+    expect(panel.text()).toContain("候选人只关心薪资带");
+    expect(panel.text()).toContain("约下周复盘");
+    expect(panel.text()).toContain("改写项目描述");
+  });
+
+  it("第 1 轮没有上一轮 → 不显示复盘面板（不给一个空的框）", async () => {
+    const wrapper = await mountPage();
+    await wrapper.find('[data-testid="case-round-tab-1"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="case-previous-round-review"]').exists()).toBe(false);
+  });
+
+  it("上一轮的复盘只跟着轮次走：切到第 1 轮就换成第 0 轮（不存在）→ 面板消失", async () => {
+    const wrapper = await mountPage();
+
+    // 默认落在最新一轮（第 2 轮）→ 有上一轮（第 1 轮）
+    expect(wrapper.find('[data-testid="case-previous-round-review"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="case-round-tab-1"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="case-previous-round-review"]').exists()).toBe(false);
+  });
+});
+
 describe("coach 案件列表 —— 详情入口与阶段流转（D-2 / D-3）", () => {
   beforeEach(() => {
     vi.clearAllMocks();

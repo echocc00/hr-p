@@ -27,7 +27,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
@@ -67,6 +67,75 @@ class ReconcileResult:
 
     started: int = 0
     """订正成「沟通中」的轮次数。"""
+
+
+@dataclass(frozen=True)
+class PreviousRoundMaterial:
+    """「本次要沟通的那一轮」的**上一轮**材料（下一轮沟通的输入）。
+
+    **为什么要把两样东西装在一起**：上一轮有**两样**内容要一起带进下一轮 ——
+    ① **轮次小结**（复盘：顾问在这一轮得出的结论 / 下一步）；
+    ② **该轮的沟通记录**（原话 + 顾虑 + 结论）。
+    只拿其中一样，下一轮就会缺一半上下文（提纲只看得见原话、看不见复盘结论，
+    或反之）。
+    """
+
+    round_id: int | None = None
+    """上一轮的轮次 ID（没有上一轮时为 None）。"""
+
+    round_no: int | None = None
+    """上一轮的轮次序号（渲染成「第 N 轮」给人看）。"""
+
+    summary: str | None = None
+    """上一轮的轮次小结（复盘内容；顾问还没写时为 None）。"""
+
+    communications: list[CoachCommunicationModel] = field(default_factory=list)
+    """上一轮的沟通记录。"""
+
+
+def select_previous_round_material(
+    rounds: list[CoachCaseRoundModel],
+    communications: list[CoachCommunicationModel],
+    target_round_no: int | None,
+) -> PreviousRoundMaterial:
+    """取「本次要沟通的那一轮」的**上一轮**材料。
+
+    **口径**：「上一轮」= **轮次序号小于本次那一轮**、且序号最大的那一轮
+    （轮次是顺序开的 → 上一轮就是序号紧邻的前一轮）。
+
+    - ``target_round_no`` 为 None（**正要新开一轮**）→ 上一轮 = 案件里序号最大的
+      那轮（新轮的序号会是它 +1）；
+    - 没有上一轮（本次就是第 1 轮 / 案件还没有轮次）→ 材料为空；此时
+      **未归轮次**的沟通（``round_id`` 为空 = 还没归到任何一轮的历史材料）
+      作为全部材料返回 —— **不静默吞掉**，否则提纲会凭空少一块材料，
+      而模型遇到缺失材料只会自己编。
+
+    ⚠️ **为什么不能沿用「``round_id`` 最大的那轮」**：那是「**最新一轮**」的口径
+    （聊天诊断用）。提纲要的是「**本次这一轮之前**的那轮」—— 按旧口径，
+    给第 2 轮生成提纲时会拿**第 2 轮自己**当上一轮（自指）。
+
+    参数:
+    - rounds (list[CoachCaseRoundModel]): 案件的**全部**轮次。
+    - communications (list[CoachCommunicationModel]): 案件的**全部**沟通记录。
+    - target_round_no (int | None): 本次要沟通的轮次序号；None = 正要新开一轮。
+
+    返回:
+    - PreviousRoundMaterial: 上一轮材料（没有上一轮时是空材料）。
+    """
+    candidates = [row for row in rounds if row.round_no is not None]
+    if target_round_no is not None:
+        candidates = [row for row in candidates if (row.round_no or 0) < target_round_no]
+    if not candidates:
+        return PreviousRoundMaterial(
+            communications=[item for item in communications if item.round_id is None],
+        )
+    previous = max(candidates, key=lambda row: row.round_no or 0)
+    return PreviousRoundMaterial(
+        round_id=previous.id,
+        round_no=previous.round_no,
+        summary=previous.summary,
+        communications=[item for item in communications if item.round_id == previous.id],
+    )
 
 
 

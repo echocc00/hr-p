@@ -265,6 +265,24 @@ def extract_resume_text(user_message: str) -> str:
     return ""
 
 
+def extract_round_summary_text(user_message: str) -> str:
+    """从提示词里取出「上一轮复盘小结」段落。
+
+    **为什么单独取**：提纲提示词里「上一轮沟通记录」与「上一轮复盘小结」是**两个块**
+    （复盘小结是顾问写的小结，沟通记录是原话）—— 验收要能分别看见它们进了提示词。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - str: 复盘小结；取不到时返回空串。
+    """
+    for marker in ("上一轮复盘小结：", "上一轮复盘小结:"):
+        if marker in user_message:
+            tail = user_message.split(marker, 1)[1]
+            return tail.strip().split("\n\n", 1)[0].strip()
+    return ""
+
 def first_meaningful_line(text: str) -> str:
     """取第一行非空文本。
 
@@ -378,10 +396,23 @@ def build_call_prep_payload(user_message: str, dimension_keys: list[str]) -> dic
                 "dimension_key": key,
             }
         )
+    talking_points = ["[mock] 建议话术：先复述候选人的原话，再逐条对照方法论维度提问"]
+    # **回显上一轮材料**：提纲的输入是「上一轮的沟通 + 上一轮的复盘小结」——
+    # 回显出来，部署态才能一眼看出「这次提纲用的是哪一轮的材料」（E2E 只断言五段齐全，
+    # 多一条话术不影响它）。
+    echoes: list[str] = []
+    material = extract_material_text(user_message)
+    if material:
+        echoes.append(f"[mock] 上一轮沟通：{material}")
+    summary = extract_round_summary_text(user_message)
+    if summary:
+        echoes.append(f"[mock] 上一轮复盘小结：{summary}")
+    if echoes:
+        talking_points.append("；".join(echoes))
     return {
         "goals": ["[mock] 本次目标：核实候选人在方法论各维度上的可验证证据"],
         "must_ask": must_ask,
-        "talking_points": ["[mock] 建议话术：先复述候选人的原话，再逐条对照方法论维度提问"],
+        "talking_points": talking_points,
         "risks": ["[mock] 风险：候选人用主观形容词代替可验证数据"],
         "closings": ["[mock] 收尾确认：确认下一步动作与时间点"],
     }
@@ -645,7 +676,7 @@ def main(argv: list[str]) -> int:
     print(f"[mock-llm] 监听：http://{args.host}:{args.port}/v1/chat/completions", file=sys.stderr)
     print(f"[mock-llm] 方法论维度 key 兜底清单（来自 {rubric_file}）：{', '.join(keys)}", file=sys.stderr)
     print("[mock-llm] 注：维度 key **优先从提示词解析**（那才是后端实际发给模型的那一份）", file=sys.stderr)
-    print("[mock-llm] 容器访问：OPENAI_BASE_URL=http://host.docker.internal:%d/v1" % args.port, file=sys.stderr)
+    print(f"[mock-llm] 容器访问：OPENAI_BASE_URL=http://host.docker.internal:{args.port}/v1", file=sys.stderr)
     print("=" * 70, file=sys.stderr)
 
     try:

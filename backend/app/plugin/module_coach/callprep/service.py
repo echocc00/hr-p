@@ -7,8 +7,11 @@
 
 - **最新诊断报告**：该案件**最新**的一份诊断报告（``coach_diagnosis_report``）。
   没有它 → 4xx（提纲是「照着诊断结论去聊」，没有诊断就没有依据）；
-- **上一轮沟通**：``CommunicationService.list_by_case`` 返回**全部轮次**的沟通记录 →
-  取其中 ``round_id`` **最大**的那一轮（见 ``_previous_round_communications``）；
+- **上一轮材料**：**本次要沟通的那一轮之前**的那一轮（口径见
+  ``case/round_service.py::select_previous_round_material``）→ 它的**轮次小结（复盘）**
+  与**该轮沟通记录**一起进提示词。⚠️ 这里**不是**「``round_id`` 最大的那轮」
+  —— 那是聊天诊断的「最新一轮」口径，用在这里会让第 2 轮的提纲拿**第 2 轮自己**
+  当上一轮（自指）；
 - **未处理的漏洞**：``CoachDiagnosisFindingModel.adopt_state == 0``（**未审**）——
   还没被处理、仍是本轮该谈的漏洞；``2``（不采纳）已结案，**不进**提纲。
 
@@ -41,10 +44,10 @@ from app.common.enums import RET
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 
-from ..case.communication_model import CoachCommunicationModel
-from ..case.communication_service import CommunicationService, select_latest_round_communications
+from ..case.communication_service import CommunicationService
 from ..case.event_service import EVENT_CALLPREP_GENERATED, CaseEventService
-from ..case.round_service import CaseRoundService
+from ..case.round_model import CoachCaseRoundModel
+from ..case.round_service import CaseRoundService, select_previous_round_material
 from ..case.scope import ensure_case_visible
 from ..case.service import CaseService
 from ..diagnosis.crud import CoachDiagnosisFindingCRUD, CoachDiagnosisReportCRUD
@@ -119,8 +122,9 @@ class CallPrepService:
             db=self.db,
             action="无法生成沟通提纲",
         )
+        target_round: CoachCaseRoundModel | None = None
         if round_id is not None:
-            await self._ensure_round_in_case(round_id=round_id, case_id=case_id)
+            target_round = await self._ensure_round_in_case(round_id=round_id, case_id=case_id)
 
         case_row = await (await CaseService(self.auth, self.db).scoped_crud()).get(id=case_id)
         report = await self._latest_report(case_id)
@@ -129,13 +133,22 @@ class CallPrepService:
         rubric = await self._rubric_for_report(report)
         findings = await self._open_findings(report_id=report.id)
         communications = await CommunicationService(self.auth, self.db).list_by_case(case_id=case_id)
-        previous = self._previous_round_communications(communications)
+        rounds = await CaseRoundService(self.auth, self.db).list_by_case(case_id=case_id)
+        # 「上一轮」= **本次要沟通的那一轮之前**的那一轮（不是「round_id 最大的那轮」——
+        # 那是聊天诊断的「最新一轮」口径，用在这里会让第 2 轮的提纲拿第 2 轮自己当上一轮）。
+        previous = select_previous_round_material(
+            rounds,
+            communications,
+            target_round_no=target_round.round_no if target_round else None,
+        )
 
         prompt = build_call_prep_prompt(
             jd_text=case_row.jd_text if case_row else None,
             rubric_dimensions=rubric.dimensions,
             findings=findings,
-            previous_communications=previous,
+            previous_communications=previous.communications,
+            previous_round_summary=previous.summary,
+            previous_round_no=previous.round_no,
         )
         result = await LLMClient().chat_json(
             system="你是资深求职辅导顾问，只输出 JSON。",
@@ -243,25 +256,6 @@ class CallPrepService:
                 code=RET.SERVERERR.code,
             ) from exc
 
-    @staticmethod
-    def _previous_round_communications(communications: list[CoachCommunicationModel]) -> list[CoachCommunicationModel]:
-        """从案件的全部沟通记录里挑出「上一轮」的那一批。
-
-        **口径与聊天诊断同源**（``select_latest_round_communications`` 是唯一实现）：
-        「上一轮」= ``round_id`` **最大**的那一轮
-        （``CommunicationService.list_by_case`` 返回的是**全部轮次**的记录）。
-        一条沟通记录都没有 → 输入为空（提示词里显式写「暂无上轮沟通」，**不许编造**）。
-        全是「未归轮次」的沟通（``round_id`` 为空）→ 视为上一轮的全部材料。
-
-        参数:
-        - communications (list[CoachCommunicationModel]): 案件的全部沟通记录。
-
-        返回:
-        - list[CoachCommunicationModel]: 上一轮的沟通记录。
-        """
-        _, previous = select_latest_round_communications(communications)
-        return previous
-
     # ============================================================
     # 产出校验与渲染
     # ============================================================
@@ -321,12 +315,16 @@ class CallPrepService:
     # 闸门
     # ============================================================
 
-    async def _ensure_round_in_case(self, round_id: int, case_id: int) -> None:
+    async def _ensure_round_in_case(self, round_id: int, case_id: int) -> CoachCaseRoundModel:
         """校验轮次存在、可见，且属于该案件。
 
         参数:
         - round_id (int): 轮次 ID。
         - case_id (int): 案件 ID。
+
+        返回:
+        - CoachCaseRoundModel: 通过校验的那一轮（调用方要用它的 ``round_no``
+          定位「上一轮」）。
 
         异常:
         - CustomException: 轮次不存在 / 无权查看，或轮次与案件不匹配时抛出（4xx）。
@@ -336,3 +334,4 @@ class CallPrepService:
             raise CustomException(msg="该沟通轮次不存在或无权操作")
         if round_row.case_id != case_id:
             raise CustomException(msg="沟通轮次与案件不匹配")
+        return round_row
