@@ -231,6 +231,65 @@ describe("coach 诊断页的反馈列表容错（A18）", () => {
   });
 });
 
+describe("coach 诊断工作台的报告 id 跟随路由变化（修复轮 · 诊断跳转）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailDiagnosis.mockResolvedValue({ data: { data: REPORT } });
+    mocks.listFeedback.mockResolvedValue({ data: { data: [] } });
+  });
+
+  /**
+   * KeepAlive 的缓存键是叶子 path（见 layouts/fa-page-content/index.vue::routeViewCacheKey），
+   * **query 变化不新建实例** → `onMounted` 里的加载不会重跑 →
+   * 换一份报告却还看着上一份（顾问以为看的是新报告）。
+   */
+  it("报告 id 变了就重新拉那份报告（不留在上一份报告上）", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/coach/diagnosis", component: { template: "<div />" } },
+        { path: "/coach/detail", component: { template: "<div />" } },
+      ],
+    });
+    await router.push("/coach/diagnosis?id=42");
+    await router.isReady();
+    const wrapper = mount(DiagnosisWorkbench, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(mocks.detailDiagnosis).toHaveBeenCalledWith(42);
+
+    // 换一份报告（同路由、只换 query）
+    mocks.detailDiagnosis.mockResolvedValue({
+      data: { data: { ...REPORT, id: 43, findings: [] } },
+    });
+    await router.push("/coach/diagnosis?id=43");
+    await flushPromises();
+
+    expect(mocks.detailDiagnosis).toHaveBeenCalledWith(43);
+    // 旧报告的漏洞卡不能还在屏幕上
+    expect(wrapper.findAll('[data-testid="finding-card"]')).toHaveLength(0);
+  });
+
+  it("离开工作台后，不把别的页面的 id 当报告 id 去拉", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/coach/diagnosis", component: { template: "<div />" } },
+        { path: "/coach/detail", component: { template: "<div />" } },
+      ],
+    });
+    await router.push("/coach/diagnosis?id=42");
+    await router.isReady();
+    mount(DiagnosisWorkbench, { global: { plugins: [router] } });
+    await flushPromises();
+
+    // 案件详情页也用 ?id= 承载**案件 id** → 跳过去后不得拿它当报告 id
+    await router.push("/coach/detail?id=7");
+    await flushPromises();
+
+    expect(mocks.detailDiagnosis).not.toHaveBeenCalledWith(7);
+  });
+});
+
 describe("coach 页面文件与后端菜单 component_path 对应", () => {
   // 前端 route-loader 用 /src/views/{component_path}.vue 匹配组件，
   // 文件名对不上 = 页面在侧边栏点开是「找不到组件」。

@@ -529,6 +529,33 @@ describe("coach 案件详情 —— 聊天记录诊断与面试结果判定入�
     expect(router.currentRoute.value.query.id).toBe("301");
   });
 
+  /**
+   * 回归（修复轮 · 诊断跳转误报）：
+   *
+   * 跳去诊断工作台时，`?id=` 承载的是**报告 id**，而案件详情页的 `?id=` 承载**案件 id** ——
+   * 两个页面共用同一个 query 参数名。KeepAlive 的缓存键是叶子 path（query 变化不新建实例），
+   * 于是跳走后案件详情页**还在缓存里**，`route.query.id` 变了 → 若不判路由，
+   * 就会拿**报告 id** 去查案件 → 一片「案件不存在或无权查看」。
+   */
+  it("跳到诊断工作台后，不把报告 id 当成案件 id 去重载", async () => {
+    const { wrapper, router } = await mountWithRouter();
+
+    await wrapper.find('[data-testid="round-chat-diagnose"]').trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/coach/diagnosis");
+    expect(router.currentRoute.value.query.id).toBe("301");
+
+    // 报告 id 不是案件 id → 详情页不得拿它去查案件（否则 5 个接口全部 400）
+    expect(mocks.detailCase).not.toHaveBeenCalledWith(301);
+    expect(mocks.timeline).not.toHaveBeenCalledWith(301);
+    expect(mocks.listRounds).not.toHaveBeenCalledWith(301);
+    expect(mocks.listCommunications).not.toHaveBeenCalledWith(301);
+    expect(mocks.listRecordings).not.toHaveBeenCalledWith(301);
+    // 且不能因此把本案件的数据清空（错加载的 400 会让 Promise.all 整块不赋值）
+    expect(mocks.detailCase).toHaveBeenCalledWith(7);
+  });
+
   it("没有沟通记录的轮次不给「诊断本轮聊天记录」入口（点了必然被后端拒）", async () => {
     // 第 2 轮换成一条**没有沟通记录**的轮次
     mocks.listRounds.mockResolvedValue({ data: { data: [ROUNDS[0], { ...ROUNDS[1], id: 99 }] } });

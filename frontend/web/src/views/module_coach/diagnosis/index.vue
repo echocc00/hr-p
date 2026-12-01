@@ -170,6 +170,15 @@ interface WorkbenchFeedback {
 
 const route = useRoute();
 
+/**
+ * **本页自己的路由 path**（组件创建那一刻的）。
+ *
+ * `?id=` 是「页面承载自己的实体 id」的通用约定 —— 本页是**报告 id**，
+ * 案件详情页是**案件 id**。KeepAlive 的缓存键是叶子 path（query 变化不新建实例）→
+ * 跳去别的页面时本页的实例还在缓存里，`route.query.id` 却变成了**别人的 id**。
+ */
+const workbenchPath = route.path;
+
 const report = ref<{
   id?: number;
   case_id?: number;
@@ -187,7 +196,14 @@ const loading = ref(false);
 const submittingId = ref<number | null>(null);
 const errorMsg = ref("");
 
+/**
+ * 当前报告的 id。
+ *
+ * **只在「诊断工作台」这条路由上才有值** —— 别的页面也用 `?id=` 承载自己的实体 id
+ * （案件详情是案件 id）→ 跳走时这里是 null，本页不会拿别人的 id 去查报告。
+ */
 const reportId = computed(() => {
+  if (route.path !== workbenchPath) return null;
   const raw = route.query.id;
   const value = Array.isArray(raw) ? raw[0] : raw;
   const parsed = Number(value);
@@ -345,4 +361,22 @@ async function submitAdopt(finding: WorkbenchFinding, adoptState: number): Promi
 onMounted(() => {
   void loadReport();
 });
+
+/**
+ * 报告 ID 变了就**重新加载**。
+ *
+ * **为什么不能只靠 `onMounted`**：KeepAlive 的缓存键是叶子 path（query 变化不新建实例）→
+ * 从一份报告换到另一份报告（案件列表 → 诊断 → 回列表 → 诊断，或浏览器前进/后退）时，
+ * 组件**不会重新挂载** → 页面停在**上一份报告**上，而 URL 写的是新的 →
+ * **顾问以为在看新报告，实际看的是旧的**。
+ *
+ * **null 不加载**：null = 当前路由已经不是本页了，那时的 `?id=` 是**别的实体 id**。
+ */
+watch(
+  () => reportId.value,
+  (next) => {
+    if (next === null) return;
+    void loadReport();
+  },
+);
 </script>

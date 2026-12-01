@@ -805,6 +805,19 @@ const EVENT_TYPE_TEXT: Record<string, string> = {
 const route = useRoute();
 const router = useRouter();
 
+/**
+ * **本页自己的路由 path**（组件创建那一刻的）。
+ *
+ * **为什么必须记住它**：`?id=` 是「页面承载自己的实体 id」的通用约定 ——
+ * 案件详情用 `?id=<案件 id>`，诊断工作台用 `?id=<报告 id>`（两个页面共用同一个参数名）。
+ * KeepAlive 的缓存键是**叶子 path**（`layouts/fa-page-content/index.vue::routeViewCacheKey`），
+ * query 变化**不新建实例** → 跳去诊断工作台时，本页的实例**还在缓存里**，
+ * 而 `route.query.id` 已经变成**报告 id**。
+ *
+ * 不判路由的话，本页会把报告 id 当案件 id 去查 → 一片「案件不存在或无权查看」。
+ */
+const detailPath = route.path;
+
 const caseInfo = ref<CaseTable | null>(null);
 const events = ref<CaseEvent[]>([]);
 const rounds = ref<CaseRound[]>([]);
@@ -877,7 +890,14 @@ const communicationForm = reactive<{
   next_action: "",
 });
 
+/**
+ * 当前案件的 id。
+ *
+ * **只在「案件详情」这条路由上才有值** —— `?id=` 在别的页面是**别的实体 id**
+ * （诊断工作台是报告 id）。跳走时这里是 null，本页也就不会拿别人的 id 去查案件。
+ */
 const caseId = computed(() => {
+  if (route.path !== detailPath) return null;
   const raw = route.query.id;
   const value = Array.isArray(raw) ? raw[0] : raw;
   const parsed = Number(value);
@@ -1526,10 +1546,14 @@ onMounted(() => {
  * 组件**不会重新挂载** → `onMounted` 里的加载不会再跑 →
  * 页面停在 **A 案件**的阶段 / 轮次 / 每轮沟通内容 / 时间轴上，而 URL 写的是 B
  * → **静默错看另一个候选人档案**（顾问会以为自己看的是 B）。
+ *
+ * **null 不加载**：null = 当前路由已经不是本页了（跳去诊断工作台等），
+ * 那时 `?id=` 是**别的实体 id** → 拿它查案件只会得到一片「案件不存在或无权查看」。
  */
 watch(
   () => caseId.value,
-  () => {
+  (next) => {
+    if (next === null) return;
     void loadDetail();
   },
 );
