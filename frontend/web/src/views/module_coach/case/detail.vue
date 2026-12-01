@@ -25,6 +25,10 @@
           <span v-if="caseInfo.job_title"> · {{ caseInfo.job_title }}</span>
           <span v-if="caseInfo.job_company"> · {{ caseInfo.job_company }}</span>
           <span> · {{ stageText(caseInfo.stage) }}</span>
+          <!-- 当前看的是哪一轮（无论在哪个视图，标题行都写着 —— 「现在在哪」不能靠滚页面找） -->
+          <span v-if="activeRound" data-testid="case-current-round">
+            · 第 {{ activeRound.round_no }} 轮（{{ roundStatusText(activeRound.status) }}）
+          </span>
         </p>
       </div>
       <div class="flex items-center gap-2">
@@ -56,14 +60,43 @@
     </p>
 
     <!--
+      一级视图切换（阶段 / 沟通轮次 / 档案信息 / 材料）——
+      **四个同级**，不再是「一整页竖直长卷」。
+      跨轮次的东西（阶段推进 / 事件时间轴 / 档案信息 / 简历材料）各自独立成视图；
+      属于某一轮的东西（这一轮的沟通记录 / 录音材料 / 提纲 / 判定）只在选中的那一轮里。
+    -->
+    <nav
+      class="flex items-center gap-1 flex-wrap border-b border-(--default-border)"
+      data-testid="case-view-tabs"
+    >
+      <button
+        v-for="item in VIEW_TABS"
+        :key="item.key"
+        type="button"
+        class="px-3 py-2 text-xs rounded-t border border-b-0 -mb-px"
+        :class="
+          view === item.key
+            ? 'bg-(--default-box-color) text-primary border-(--default-border) font-medium'
+            : 'border-transparent text-g-600'
+        "
+        :data-testid="`case-view-tab-${item.key}`"
+        :data-active="view === item.key ? 'true' : 'false'"
+        @click="selectView(item.key)"
+      >
+        {{ item.label }}
+      </button>
+    </nav>
+
+    <!--
       ⓿ 案件流程图（两行流程链）：上行阶段链、下行轮次链。
       放在最上面 —— 「现在在哪个阶段 / 聊到第几轮 / 这一轮什么状态」是进页面第一眼
       就要知道的事；细节仍以下方各区块为准（流程图只做**定位**，不替代内容）。
     -->
-    <CaseProgressFlow v-if="caseInfo" :stage="caseInfo.stage" :rounds="rounds" />
+    <CaseProgressFlow v-if="caseInfo && view === 'stage'" :stage="caseInfo.stage" :rounds="rounds" />
 
     <!-- ① 档案信息（客户信息） -->
     <section
+      v-if="view === 'profile'"
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
       data-testid="case-profile-section"
     >
@@ -188,6 +221,7 @@
 
     <!-- ② 材料区：简历 + AI 提取待确认 -->
     <section
+      v-if="view === 'materials'"
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
       data-testid="case-material-section"
     >
@@ -282,36 +316,15 @@
       </p>
     </section>
 
+    <!-- ③ 沟通轮次：轮次切换条 + 选中轮的一切 -->
     <section
-      v-if="callPrep"
-      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
-      data-testid="call-prep-section"
-    >
-      <h2 class="text-sm font-medium mb-2">
-        沟通提纲
-        <span v-if="callPrepRoundNo !== null" class="text-g-600 text-xs">· 第 {{ callPrepRoundNo }} 轮</span>
-      </h2>
-      <div class="flex flex-col gap-3">
-        <div v-for="part in CALL_PREP_PARTS" :key="part.key">
-          <h3 class="text-xs font-medium text-g-700">{{ part.title }}</h3>
-          <p
-            class="text-xs mt-1 whitespace-pre-wrap"
-            :data-testid="`call-prep-${part.key}`"
-          >
-            {{ callPrep[part.key] || "—" }}
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <!-- ③ 沟通区：轮次 + 录入沟通记录 -->
-    <section
+      v-if="view === 'rounds'"
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
       data-testid="case-communication-section"
     >
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <h2 class="text-sm font-medium">
-          沟通
+          沟通轮次
           <!-- 轮次数显式写出来：使用者要一眼知道「已经聊了几轮」 -->
           <span class="text-g-600 text-xs" data-testid="case-round-count">{{ rounds.length }} 轮</span>
         </h2>
@@ -326,22 +339,52 @@
         </button>
       </div>
 
+      <!--
+        轮次切换条：**点哪一轮，下面就是哪一轮**。
+        原来三轮的沟通内容全堆在同一页竖直长卷上（第 1 轮的内容要滚两屏才看得见），
+        现在一轮一屏，跨轮次的东西（档案 / 简历）另有独立视图。
+      -->
       <div
-        v-for="round in rounds"
-        :key="round.id"
-        class="py-2 border-t border-(--default-border)"
-        data-testid="case-round-item"
+        v-if="rounds.length"
+        class="mt-2 flex items-center gap-1 flex-wrap"
+        data-testid="case-round-tabs"
+      >
+        <button
+          v-for="round in rounds"
+          :key="round.id"
+          type="button"
+          class="px-2 py-1 rounded border text-xs flex items-center gap-1"
+          :class="
+            activeRoundId === round.id
+              ? 'bg-primary text-white border-primary'
+              : 'border-(--default-border)'
+          "
+          :data-testid="`case-round-tab-${round.round_no}`"
+          :data-active="activeRoundId === round.id ? 'true' : 'false'"
+          @click="selectRound(round)"
+        >
+          <span>第 {{ round.round_no }} 轮</span>
+          <span class="opacity-80">{{ roundStatusText(round.status) }}</span>
+        </button>
+      </div>
+
+      <!-- 选中轮的全部内容（沟通记录 / 提纲 / 录音材料 / 判定，都只属于这一轮） -->
+      <div
+        v-if="activeRound"
+        class="mt-3 pt-3 border-t border-(--default-border)"
+        data-testid="case-active-round"
       >
         <div class="flex items-center gap-2 text-xs flex-wrap">
-          <span class="font-medium">第 {{ round.round_no }} 轮</span>
-          <span class="text-g-600">{{ roundStatusText(round.status) }}</span>
-          <span v-if="round.started_at" class="text-g-600">{{ round.started_at }}</span>
-          <!-- 轮次状态流转：只给后端认的四个状态 -->
+          <span class="font-medium">第 {{ activeRound.round_no }} 轮</span>
+          <span class="text-g-600">{{ roundStatusText(activeRound.status) }}</span>
+          <span v-if="activeRound.started_at" class="text-g-600">开始 {{ activeRound.started_at }}</span>
+          <span v-if="activeRound.ended_at" class="text-g-600">结束 {{ activeRound.ended_at }}</span>
+          <!-- 轮次状态流转：只给后端认的状态 -->
           <select
             class="px-2 py-1 rounded border border-(--default-border) bg-transparent"
-            :value="round.status ?? 0"
+            :value="activeRound.status ?? 0"
             data-testid="round-status-select"
-            @change="changeRoundStatus(round, $event)"
+            @change="changeRoundStatus(activeRound, $event)"
           >
             <option v-for="item in ROUND_STATUS_OPTIONS" :key="item.value" :value="item.value">
               {{ item.label }}
@@ -353,21 +396,23 @@
             **只在该轮真有沟通记录时才给入口** —— 空轮次点了必然被后端拒（「该轮尚无沟通记录」）。
           -->
           <button
-            v-if="communicationsOf(round.id).length"
+            v-if="roundCommunications.length"
             type="button"
             class="px-2 py-1 rounded border border-(--default-border) text-xs disabled:opacity-50"
-            :disabled="chatDiagnosingRoundId === round.id"
+            :disabled="chatDiagnosingRoundId === activeRound.id"
             data-testid="round-chat-diagnose"
-            @click="diagnoseRoundChat(round)"
+            @click="diagnoseRoundChat(activeRound)"
           >
-            {{ chatDiagnosingRoundId === round.id ? "诊断中…" : "诊断本轮聊天记录" }}
+            {{ chatDiagnosingRoundId === activeRound.id ? "诊断中…" : "诊断本轮聊天记录" }}
           </button>
         </div>
-        <p v-if="round.goal" class="text-xs mt-1">目标：{{ round.goal }}</p>
-        <p v-if="round.summary" class="text-xs mt-1">小结：{{ round.summary }}</p>
-        <ul class="mt-1 flex flex-col gap-1">
+        <p v-if="activeRound.goal" class="text-xs mt-1">目标：{{ activeRound.goal }}</p>
+        <p v-if="activeRound.summary" class="text-xs mt-1">小结：{{ activeRound.summary }}</p>
+
+        <!-- 这一轮的沟通记录 -->
+        <ul class="mt-2 flex flex-col gap-1" data-testid="case-round-communications">
           <li
-            v-for="item in communicationsOf(round.id)"
+            v-for="item in roundCommunications"
             :key="item.id"
             class="text-xs"
             data-testid="case-communication-item"
@@ -377,13 +422,43 @@
               记录目标多半是同一句话，重复两行很难看）；轮次没目标时才显示记录的目标
               —— 那是唯一一份，不显示就是丢信息。
             -->
-            <p v-if="item.goal && !round.goal">目标：{{ item.goal }}</p>
+            <p v-if="item.goal && !activeRound.goal">目标：{{ item.goal }}</p>
             <p v-if="item.discussed">聊到：{{ item.discussed }}</p>
             <p v-if="item.concerns">顾虑：{{ item.concerns }}</p>
             <p v-if="item.outcome">结论：{{ item.outcome }}</p>
             <p v-if="item.next_action">下一步：{{ item.next_action }}</p>
           </li>
         </ul>
+        <p
+          v-if="!roundCommunications.length"
+          class="text-xs text-g-600 mt-2"
+          data-testid="case-round-communications-empty"
+        >
+          这一轮还没有沟通记录
+        </p>
+
+        <!-- 沟通提纲（**这一轮的**） -->
+        <div
+          v-if="activeCallPrep"
+          class="mt-3 pt-3 border-t border-(--default-border)"
+          data-testid="call-prep-section"
+        >
+          <h3 class="text-sm font-medium mb-2">
+            沟通提纲
+            <span v-if="callPrepRoundNo !== null" class="text-g-600 text-xs">· 第 {{ callPrepRoundNo }} 轮</span>
+          </h3>
+          <div class="flex flex-col gap-3">
+            <div v-for="part in CALL_PREP_PARTS" :key="part.key">
+              <h4 class="text-xs font-medium text-g-700">{{ part.title }}</h4>
+              <p
+                class="text-xs mt-1 whitespace-pre-wrap"
+                :data-testid="`call-prep-${part.key}`"
+              >
+                {{ activeCallPrep[part.key] || "—" }}
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
       <p v-if="!rounds.length" class="py-3 text-g-600 text-xs" data-testid="case-rounds-empty">
         暂无沟通轮次
@@ -454,9 +529,10 @@
           </label>
         </form>
 
+        <!-- **这一轮**的聊天记录材料（换轮次就不该还挂着上一轮的材料） -->
         <ul class="flex flex-col gap-2" data-testid="recording-list">
           <li
-            v-for="item in recordings"
+            v-for="item in roundRecordings"
             :key="item.id"
             class="text-xs border border-(--default-border) rounded p-2 flex flex-col gap-1"
             data-testid="recording-item"
@@ -495,8 +571,24 @@
               </span>
             </div>
           </li>
-          <li v-if="!recordings.length" class="text-xs text-g-600">还没有上传聊天记录材料</li>
+          <li v-if="!roundRecordings.length" class="text-xs text-g-600">这一轮还没有上传聊天记录材料</li>
         </ul>
+
+        <!-- 没归到任何一轮的材料（历史遗留，不藏起来） -->
+        <div v-if="looseRecordings.length" class="mt-2 pt-2 border-t border-(--default-border)">
+          <h3 class="text-xs font-medium">未归轮次的材料</h3>
+          <ul class="mt-1 flex flex-col gap-1" data-testid="loose-recording-list">
+            <li
+              v-for="item in looseRecordings"
+              :key="item.id"
+              class="text-xs"
+              data-testid="recording-item"
+            >
+              {{ item.file_name }}
+              <span class="text-g-600">{{ recordingStatusText(item.status) }}</span>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <!-- 录入沟通记录 -->
@@ -588,37 +680,31 @@
       否则就把「AI 的建议」直接写成了「事实结论」。
     -->
     <section
+      v-if="view === 'rounds'"
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
       data-testid="case-verdict-section"
     >
       <div class="flex items-center justify-between gap-2 flex-wrap">
-        <h2 class="text-sm font-medium">面试结果判定</h2>
-        <div class="flex items-center gap-2">
-          <!-- 判定按轮次：默认「最新一轮有沟通记录的轮次」（与后端同口径） -->
-          <select
-            v-if="verdictRoundOptions.length"
-            class="px-2 py-1 rounded border border-(--default-border) bg-transparent text-xs"
-            :value="effectiveVerdictRoundId ?? ''"
-            data-testid="verdict-round-select"
-            @change="selectVerdictRound($event)"
-          >
-            <option v-for="item in verdictRoundOptions" :key="item.id" :value="item.id">
-              第 {{ item.round_no }} 轮
-            </option>
-          </select>
-          <button
-            type="button"
-            class="px-3 py-1 rounded border border-(--default-border) text-xs disabled:opacity-50"
-            :disabled="verdictJudging"
-            data-testid="verdict-judge"
-            @click="judgeVerdict"
-          >
-            {{ verdictJudging ? "判定中…" : "判定面试结果" }}
-          </button>
-        </div>
+        <h2 class="text-sm font-medium">
+          面试结果判定
+          <!-- 判定对象 = **当前选中的那一轮**（轮次切换条就是选择器，不再另设下拉） -->
+          <span v-if="activeRound" class="text-g-600 text-xs">· 第 {{ activeRound.round_no }} 轮</span>
+        </h2>
+        <button
+          type="button"
+          class="px-3 py-1 rounded border border-(--default-border) text-xs disabled:opacity-50"
+          :disabled="verdictJudging"
+          data-testid="verdict-judge"
+          @click="judgeVerdict"
+        >
+          {{ verdictJudging ? "判定中…" : "判定面试结果" }}
+        </button>
       </div>
       <p class="text-xs text-g-600 mt-1">
         AI 只给建议，不落库；结论需顾问确认后才写入轮次小结并流转阶段。
+      </p>
+      <p v-if="activeRound && !roundCommunications.length" class="text-xs text-g-600 mt-1">
+        这一轮还没有沟通记录 —— 先录入沟通记录再判定。
       </p>
 
       <div
@@ -667,6 +753,7 @@
 
     <!-- ⑤ 推进区：阶段流转 -->
     <section
+      v-if="view === 'stage'"
       class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
       data-testid="case-stage-section"
     >
@@ -693,7 +780,10 @@
     </section>
 
     <!-- ⑥ 事件时间轴 -->
-    <section class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)">
+    <section
+      v-if="view === 'stage'"
+      class="p-4 rounded-lg bg-(--default-box-color) border border-(--default-border)"
+    >
       <h2 class="text-sm font-medium mb-2">事件时间轴</h2>
       <table class="w-full text-xs" data-testid="case-timeline">
         <thead>
@@ -752,7 +842,7 @@ import CaseProgressFlow from "./components/CaseProgressFlow.vue";
 const STAGE_TEXT: string[] = ["待筛", "待沟通", "辅导中", "已面试", "已成交", "已流失"];
 
 /** 沟通轮次状态（与后端 coach_case_round.status 注释一致） */
-const ROUND_STATUS_TEXT: string[] = ["准备中", "沟通中", "已复盘", "已放弃"];
+const ROUND_STATUS_TEXT: string[] = ["准备中", "沟通中", "已复盘", "已放弃", "已结束"];
 
 /** 轮次状态下拉项（值 = 后端 status 口径） */
 const ROUND_STATUS_OPTIONS: { value: number; label: string }[] = [
@@ -760,6 +850,7 @@ const ROUND_STATUS_OPTIONS: { value: number; label: string }[] = [
   { value: 1, label: "沟通中" },
   { value: 2, label: "已复盘" },
   { value: 3, label: "已放弃" },
+  { value: 4, label: "已结束" },
 ];
 
 /** 意向强度选项（值 = 后端 intention 口径） */
@@ -824,9 +915,60 @@ const rounds = ref<CaseRound[]>([]);
 const communications = ref<CaseCommunication[]>([]);
 const resumes = ref<ResumeTable[]>([]);
 const recordings = ref<RecordingTable[]>([]);
+
+/* ── 一级视图（用户 2026-12-01 决策）────────────────────────────────────────
+ *
+ * **为什么拆成视图**：原来整页是一条**竖直长卷** —— 档案信息（11 个字段）
+ * + 材料表格 + AI 提取区 + 三轮沟通 + 录音材料 + 判定 + 阶段 + 时间轴全堆在一起，
+ * 「看第 1 轮聊了什么」要往下滚两屏，滚过了都看不见。
+ *
+ * 现在是**四个同级视图**：阶段 / 沟通轮次 / 档案信息 / 材料（简历）。
+ * 跨轮次的东西（阶段推进、事件时间轴、档案信息、简历材料）各自独立；
+ * 属于某一轮的东西（这一轮的沟通记录 / 录音材料 / 提纲 / 判定）
+ * **只出现在选中的那一轮里**。
+ * ------------------------------------------------------------------------ */
+type CaseView = "stage" | "rounds" | "profile" | "materials";
+
+const VIEW_TABS: { key: CaseView; label: string }[] = [
+  { key: "stage", label: "阶段" },
+  { key: "rounds", label: "沟通轮次" },
+  { key: "profile", label: "档案信息" },
+  { key: "materials", label: "材料（简历）" },
+];
+
+/** 当前视图（默认「沟通轮次」—— 顾问最常做的事是看这一轮聊了什么） */
+const view = ref<CaseView>("rounds");
+/** 沟通轮次视图里当前看哪一轮（默认最新一轮 = 案件当前所在的位置） */
+const activeRoundId = ref<number | null>(null);
+
+function selectView(next: CaseView): void {
+  view.value = next;
+}
+
+/** 切到某一轮：页面下方的沟通记录 / 录音材料 / 提纲 / 判定**全是这一轮的** */
+function selectRound(round: CaseRound): void {
+  activeRoundId.value = round.id ?? null;
+  view.value = "rounds";
+  // 录入 / 上传表单的默认归属跟着当前轮走（用户仍可改）
+  communicationRoundId.value = round.id ?? null;
+  recordingRoundId.value = round.id ?? null;
+}
 const loading = ref(false);
 const errorMsg = ref("");
 const callPrep = ref<CallPrep | null>(null);
+/**
+ * **当前轮**的沟通提纲。
+ *
+ * 提纲**绑轮次**（后端 `callprep` 按轮次生成）→ 换到别的轮次时，
+ * 不该还挂着上一轮的提纲（顾问会照着上一轮的话术打这一轮的电话）。
+ */
+const activeCallPrep = computed<CallPrep | null>(() => {
+  const prep = callPrep.value;
+  if (!prep) return null;
+  const roundId = prep.round_id;
+  if (roundId === undefined || roundId === null) return prep;
+  return roundId === activeRoundId.value ? prep : null;
+});
 const prepLoading = ref(false);
 const prepError = ref("");
 
@@ -926,12 +1068,6 @@ function recordingStatusText(status?: number): string {
   return RECORDING_STATUS_TEXT[status ?? 0] ?? "未知";
 }
 
-/** 挂在某一轮上的沟通记录 */
-function communicationsOf(roundId?: number): CaseCommunication[] {
-  if (roundId === undefined || roundId === null) return [];
-  return communications.value.filter((item) => item.round_id === roundId);
-}
-
 /* ── 沟通记录归属哪一轮（实测缺陷：不归属 → 档案页每轮下面都是空的）────────── */
 
 /**
@@ -951,9 +1087,29 @@ const roundOptions = computed(() =>
 /** 最新一轮（轮次序号最大的那轮）—— 默认归属 */
 const latestRound = computed(() => rounds.value[rounds.value.length - 1] ?? null);
 
-/** 录入沟通记录时归属哪一轮（默认最新一轮；null = 未归轮次） */
+/** 当前选中的那一轮（沟通轮次视图的主体内容都是它的） */
+const activeRound = computed<CaseRound | null>(
+  () => rounds.value.find((round) => round.id === activeRoundId.value) ?? null,
+);
+
+/** 当前轮的沟通记录（**只显示这一轮的** —— 点哪轮看哪轮） */
+const roundCommunications = computed<CaseCommunication[]>(() =>
+  communications.value.filter((item) => item.round_id === activeRoundId.value),
+);
+
+/** 当前轮的聊天记录材料（录音 / 文字） */
+const roundRecordings = computed<RecordingTable[]>(() =>
+  recordings.value.filter((item) => (item.round_id ?? null) === activeRoundId.value),
+);
+
+/** 没归到任何一轮的聊天记录材料（历史遗留，不藏起来） */
+const looseRecordings = computed<RecordingTable[]>(() =>
+  recordings.value.filter((item) => !item.round_id),
+);
+
+/** 录入沟通记录时归属哪一轮（默认当前轮；null = 未归轮次） */
 const communicationRoundId = ref<number | null>(null);
-/** 上传聊天记录材料时归属哪一轮（默认最新一轮；null = 未归轮次） */
+/** 上传聊天记录材料时归属哪一轮（默认当前轮；null = 未归轮次） */
 const recordingRoundId = ref<number | null>(null);
 
 /**
@@ -962,12 +1118,19 @@ const recordingRoundId = ref<number | null>(null);
  * **保留用户已选的那一轮**（轮次状态流转等操作会重跑 loadDetail，
  * 不能把用户选好的「第 1 轮」重置回最新一轮）；选的那一轮要是没了
  * （被删/换案件）→ 回到最新一轮。
+ *
+ * 录入 / 上传表单的默认归属**跟着当前轮走** —— 页面已经让人明确选了
+ * 「现在看第几轮」，表单再默认挂到别的轮次上就会录错地方。
  */
 function syncRoundSelection(): void {
   const latestId = latestRound.value?.id ?? null;
+  if (activeRoundId.value === null || !rounds.value.some((round) => round.id === activeRoundId.value)) {
+    activeRoundId.value = latestId;
+  }
+  const activeId = activeRoundId.value;
   const exists = (id: number | null): boolean => id !== null && rounds.value.some((round) => round.id === id);
-  if (!exists(communicationRoundId.value)) communicationRoundId.value = latestId;
-  if (!exists(recordingRoundId.value)) recordingRoundId.value = latestId;
+  if (!exists(communicationRoundId.value)) communicationRoundId.value = activeId;
+  if (!exists(recordingRoundId.value)) recordingRoundId.value = activeId;
 }
 
 /** 没归到任何一轮的沟通（不藏起来 —— 单列一栏） */
@@ -985,25 +1148,15 @@ const verdictSuggestion = ref<VerdictTable | null>(null);
 const verdictValue = ref<VerdictValue>("uncertain");
 /** 顾问的确认理由（必填，默认带 AI 的理由） */
 const verdictReason = ref("");
-/** 顾问显式选中的轮次（null = 取最新一轮有沟通记录的轮次） */
-const verdictRoundId = ref<number | null>(null);
-
-/** 可判定的轮次：**有沟通记录**的轮次（没沟通记录判不了） */
-const verdictRoundOptions = computed(() =>
-  rounds.value.filter((round) => communicationsOf(round.id).length > 0),
-);
 
 /**
- * 实际用于判定的轮次。
+ * 实际用于判定的轮次 = **当前选中的那一轮**。
  *
- * 默认「**最新一轮有沟通记录的轮次**」—— 与后端 `resolve_round_communications()`
- * 同一口径（不给 round_id 时取最新一轮），否则前端与后端会判到不同的轮次。
+ * 判定问的是「**这一轮**结果怎么样」→ 就该判用户正在看的那一轮；
+ * 页面上已经有轮次切换条 = 判定对象的选择器，不再另设一个下拉
+ * （两个「选哪一轮」的控件会打架，顾问会判到跟自己眼前不是一轮的记录上）。
  */
-const effectiveVerdictRoundId = computed<number | null>(() => {
-  if (verdictRoundId.value !== null) return verdictRoundId.value;
-  const options = verdictRoundOptions.value;
-  return options.length ? (options[options.length - 1]?.id ?? null) : null;
-});
+const effectiveVerdictRoundId = computed<number | null>(() => activeRoundId.value);
 
 /**
  * 待确认的 AI 抽取结果（取第一份有结构的简历）
@@ -1411,13 +1564,6 @@ async function confirmVerdict(): Promise<void> {
   }
 }
 
-/** 选判定针对哪一轮（默认「最新一轮有沟通记录的轮次」） */
-function selectVerdictRound(event: Event): void {
-  const target = event.target as HTMLSelectElement;
-  const parsed = Number(target.value);
-  verdictRoundId.value = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 /** 新建一轮沟通 */
 async function createRound(): Promise<void> {
   const id = caseId.value;
@@ -1523,7 +1669,11 @@ async function generateCallPrep(): Promise<void> {
   prepLoading.value = true;
   prepError.value = "";
   try {
-    const resp = await CaseAPI.generateCallPrep({ case_id: id });
+    // 提纲**按轮次生成** → 传当前选中的那一轮（不给 = 后端自己挑最新一轮）
+    const resp = await CaseAPI.generateCallPrep({
+      case_id: id,
+      round_id: activeRoundId.value ?? undefined,
+    });
     callPrep.value = resp.data.data;
     await loadDetail();
   } catch (err) {

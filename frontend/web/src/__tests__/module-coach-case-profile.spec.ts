@@ -137,6 +137,18 @@ async function mountPage() {
   return wrapper;
 }
 
+/**
+ * 切到某个一级视图（阶段 / 沟通轮次 / 档案信息 / 材料）——
+ * 档案页是**四个同级视图**，各自的内容在自己的视图里。
+ */
+async function switchView(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  key: "stage" | "rounds" | "profile" | "materials",
+): Promise<void> {
+  await wrapper.find(`[data-testid="case-view-tab-${key}"]`).trigger("click");
+  await flushPromises();
+}
+
 describe("coach 档案页 —— 档案信息可编辑（Task 3）", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -151,6 +163,7 @@ describe("coach 档案页 —— 档案信息可编辑（Task 3）", () => {
 
   it("档案信息区块展示客户信息字段", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "profile");
 
     const profile = wrapper.find('[data-testid="case-profile-section"]');
     expect(profile.exists()).toBe(true);
@@ -163,6 +176,7 @@ describe("coach 档案页 —— 档案信息可编辑（Task 3）", () => {
 
   it("改档案后按后端契约提交（PUT update）", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "profile");
 
     const phoneInput = wrapper.find('[data-testid="profile-phone"]');
     await phoneInput.setValue("13700002222");
@@ -193,6 +207,7 @@ describe("coach 档案页 —— 材料区与 AI 待确认（Task 3）", () => {
 
   it("材料区列出简历并展示 AI 提取到的内容", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "materials");
 
     const material = wrapper.find('[data-testid="case-material-section"]');
     expect(material.exists()).toBe(true);
@@ -204,6 +219,7 @@ describe("coach 档案页 —— 材料区与 AI 待确认（Task 3）", () => {
 
   it("点「应用到档案」调用 apply-profile（不直接改档案字段）", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "materials");
 
     const applyBtn = wrapper.find('[data-testid="profile-apply"]');
     expect(applyBtn.exists()).toBe(true);
@@ -236,6 +252,7 @@ describe("coach 档案页 —— 材料区与 AI 待确认（Task 3）", () => {
     });
 
     const wrapper = await mountPage();
+    await switchView(wrapper, "materials");
 
     expect(wrapper.text()).toContain("LLM 网关不可达");
     expect(wrapper.find('[data-testid="resume-reextract"]').exists()).toBe(true);
@@ -284,6 +301,7 @@ describe("coach 档案页 —— 沟通区与推进区（Task 3）", () => {
 
   it("可以推进阶段，且只提交后端给的合法去向", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "stage");
 
     const select = wrapper.find('[data-testid="case-stage-select"]');
     expect(select.exists()).toBe(true);

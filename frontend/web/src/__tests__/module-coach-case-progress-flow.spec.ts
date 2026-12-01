@@ -164,6 +164,35 @@ describe("案件流程图 —— 轮次链", () => {
     const states = roundNodes(wrapper).map((node) => node.attributes("data-state"));
     expect(states).toEqual(["pending", "active", "done", "dropped"]);
   });
+
+  it("status=4 显示「已结束」（被下一轮接替的那一轮）", () => {
+    const wrapper = mount(CaseProgressFlow, {
+      props: {
+        stage: 2,
+        rounds: [
+          { id: 11, round_no: 1, status: 4 },
+          { id: 12, round_no: 2, status: 1 },
+        ],
+      },
+    });
+
+    expect(roundNodes(wrapper)[0]?.text()).toContain("已结束");
+  });
+
+  it("「已结束」画成 done（这一轮过去了），不是 dropped（不是被放弃）", () => {
+    const wrapper = mount(CaseProgressFlow, {
+      props: {
+        stage: 2,
+        rounds: [
+          { id: 11, round_no: 1, status: 4 },
+          { id: 12, round_no: 2, status: 1 },
+        ],
+      },
+    });
+
+    const states = roundNodes(wrapper).map((node) => node.attributes("data-state"));
+    expect(states).toEqual(["done", "active"]);
+  });
 });
 
 describe("案件流程图 —— 一句话结论与空态", () => {

@@ -30,7 +30,7 @@ from .communication_model import CoachCommunicationModel
 from .communication_schema import CommunicationCreateSchema
 from .event_service import EVENT_COMMUNICATION_CREATED, CaseEventService
 from .round_model import CoachCaseRoundModel
-from .round_service import CoachCaseRoundCRUD
+from .round_service import CaseRoundService, CoachCaseRoundCRUD
 from .scope import ensure_case_visible
 from .scoped_crud import CaseDownstreamCRUD
 
@@ -241,6 +241,10 @@ class CommunicationService:
             event_type=EVENT_COMMUNICATION_CREATED,
             payload={"round_id": round_id},
         )
+        # 轮次状态跟着事实走：该轮若还挂「准备中」→ 自动「沟通中」
+        # （顾问自己录了 = 这一轮已经聊了；已复盘/已放弃/已结束的轮次不动）
+        if round_id is not None:
+            await CaseRoundService(self.auth, self.db).mark_started_if_preparing(round_id)
         return obj
 
     async def _latest_round_id(self, case_id: int) -> int | None:

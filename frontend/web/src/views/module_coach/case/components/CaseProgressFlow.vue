@@ -13,8 +13,9 @@
  *    与详情页已有的常量同源同字面；「已流失」是**任意阶段可达**的终态，
  *    所以它画成**分支**（虚线）而不是主链上的最后一环。
  * 2. **轮次状态**口径与后端 `coach_case_round.status` 一致：0 准备中 / 1 沟通中 /
- *    2 已复盘 / 3 已放弃。**当前轮** = 最后一个**没结束**的轮次（准备中/沟通中）；
- *    全部结束（已复盘/已放弃）时 = 最后一轮。
+ *    2 已复盘 / 3 已放弃 / 4 已结束（「已结束」= 这一轮被下一轮接替了，
+ *    不代表顾问复盘过 —— 复盘是顾问的判断，系统不替他说）。
+ *    **当前轮** = 轮次**序号最大**的那一轮（见下方 `currentRoundNo` 的说明）。
  */
 import { computed } from "vue";
 
@@ -34,7 +35,7 @@ const props = withDefaults(
 const STAGE_TEXT: string[] = ["待筛", "待沟通", "辅导中", "已面试", "已成交", "已流失"];
 
 /** 轮次状态中文名（与后端 coach_case_round.status 注释一致） */
-const ROUND_STATUS_TEXT: string[] = ["准备中", "沟通中", "已复盘", "已放弃"];
+const ROUND_STATUS_TEXT: string[] = ["准备中", "沟通中", "已复盘", "已放弃", "已结束"];
 
 /** 主链阶段（已成交为止）；「已流失」是分支，单独画 */
 const MAIN_STAGES = [0, 1, 2, 3, 4];
@@ -127,7 +128,9 @@ const currentRoundNo = computed<number | undefined>(() => {
 const roundNodes = computed<RoundNode[]>(() =>
   orderedRounds.value.map((round, index) => {
     const status = round.status ?? 0;
-    const state: RoundState = status === 0 ? "pending" : status === 1 ? "active" : status === 2 ? "done" : "dropped";
+    // 「已结束」(4) = 这一轮被下一轮接替了 → 画成 done（走过的），不是 dropped（被放弃）
+    const state: RoundState =
+      status === 0 ? "pending" : status === 1 ? "active" : status === 3 ? "dropped" : "done";
     const roundNo = round.round_no ?? index + 1;
     return {
       key: round.id ?? index,

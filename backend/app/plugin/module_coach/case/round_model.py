@@ -10,7 +10,7 @@
   一个案件的多轮迭代才是「同一个候选人的同一段辅导过程」，
   跨案件比较轮次序号没有意义。``(case_id, round_no)`` 唯一。
 - **``status`` 的语义与底座其它表不同**：本表是
-  ``0 准备中 / 1 沟通中 / 2 已复盘 / 3 已放弃``（轮次生命周期），
+  ``0 准备中 / 1 沟通中 / 2 已复盘 / 3 已放弃 / 4 已结束``（轮次生命周期），
   **不是**底座常见的「1 生效 / 0 历史」（那条语义用于方法论版本等表）。
   两者混用会让「轮次状态」读成「是否生效」→ 显式写死注释，避免误用。
 - **必须继承 ``ModelMixin``（软删除 + 审计时间）与 ``UserMixin``（``created_id``）**：
@@ -38,7 +38,7 @@ class CoachCaseRoundModel(ModelMixin, UserMixin):
     字段说明：
     - ``case_id``：所属案件（**可见性维度** —— 轮次的可见性随案件走）；
     - ``round_no``：轮次序号（**案件内**递增，从 1 开始；与 ``case_id`` 组成唯一约束）；
-    - ``status``：轮次状态（0 准备中 / 1 沟通中 / 2 已复盘 / 3 已放弃）；
+    - ``status``：轮次状态（0 准备中 / 1 沟通中 / 2 已复盘 / 3 已放弃 / 4 已结束）；
     - ``goal``：本轮目标（这轮要解决什么）；
     - ``started_at`` / ``ended_at``：沟通开始 / 结束时间（可空）；
     - ``summary``：本轮小结（复盘时写）。
@@ -58,7 +58,7 @@ class CoachCaseRoundModel(ModelMixin, UserMixin):
         default=0,
         nullable=False,
         index=True,
-        comment="轮次状态(0准备中 1沟通中 2已复盘 3已放弃)",
+        comment="轮次状态(0准备中 1沟通中 2已复盘 3已放弃 4已结束)",
     )
     goal: Mapped[str | None] = mapped_column(Text, default=None, nullable=True, comment="本轮目标")
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None, nullable=True, comment="沟通开始时间")

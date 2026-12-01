@@ -169,6 +169,20 @@ async function mountPage() {
   return wrapper;
 }
 
+/**
+ * 切到某个一级视图（阶段 / 沟通轮次 / 档案信息 / 材料）。
+ *
+ * 档案页现在是**四个同级视图**（用户 2026-12-01 决策）——
+ * 跨轮次的东西各自独立成视图，属于某一轮的东西只在选中的那一轮里。
+ */
+async function switchView(
+  wrapper: Awaited<ReturnType<typeof mountPage>>,
+  key: "stage" | "rounds" | "profile" | "materials",
+): Promise<void> {
+  await wrapper.find(`[data-testid="case-view-tab-${key}"]`).trigger("click");
+  await flushPromises();
+}
+
 async function mountList() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -197,6 +211,7 @@ describe("coach 案件详情（时间轴）", () => {
 
   it("按案件 ID 拉时间轴并渲染事件行", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "stage");
 
     expect(mocks.timeline).toHaveBeenCalledWith(7);
     expect(mocks.detailCase).toHaveBeenCalledWith(7);
@@ -209,6 +224,7 @@ describe("coach 案件详情（时间轴）", () => {
 
   it("事件行显示发生时间与可读的 payload 摘要", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "stage");
 
     const texts = wrapper.findAll('[data-testid="case-event-row"]').map((row) => row.text());
     expect(texts[0] ?? "").toContain("2026-11-26 10:00:00");
@@ -223,6 +239,7 @@ describe("coach 案件详情（时间轴）", () => {
     mocks.timeline.mockResolvedValue({ data: { data: [] } });
 
     const wrapper = await mountPage();
+    await switchView(wrapper, "stage");
 
     expect(wrapper.find('[data-testid="case-timeline-empty"]').exists()).toBe(true);
     expect(wrapper.findAll('[data-testid="case-event-row"]')).toHaveLength(0);
@@ -241,6 +258,7 @@ describe("coach 案件详情 —— 案件流程图（两行流程链）", () =>
 
   it("页面顶部有流程图：阶段链 + 轮次链，一句话说清当前阶段与当前轮次", async () => {
     const wrapper = await mountPage();
+    await switchView(wrapper, "stage");
 
     const flow = wrapper.find('[data-testid="case-progress-flow"]');
     expect(flow.exists()).toBe(true);
@@ -269,6 +287,7 @@ describe("coach 案件详情 —— 案件流程图（两行流程链）", () =>
     mocks.detailCase.mockReturnValue(new Promise(() => {}));
 
     const wrapper = await mountPage();
+    await switchView(wrapper, "stage");
     expect(wrapper.find('[data-testid="case-progress-flow"]').exists()).toBe(false);
   });
 
@@ -277,6 +296,7 @@ describe("coach 案件详情 —— 案件流程图（两行流程链）", () =>
     mocks.listCommunications.mockResolvedValue({ data: { data: [] } });
 
     const wrapper = await mountPage();
+    await switchView(wrapper, "stage");
     const flow = wrapper.find('[data-testid="case-progress-flow"]');
 
     expect(flow.find('[data-testid="case-flow-rounds-empty"]').exists()).toBe(true);
@@ -297,7 +317,10 @@ describe("coach 案件详情 —— 轮次目标与记录目标重复", () => {
   it("轮次目标与该轮记录目标重复时，只显示一次（保留轮次目标）", async () => {
     // 夹具里第 1 轮的 goal 与它那条沟通记录的 goal 是同一句「对齐岗位画像」
     const wrapper = await mountPage();
-    const round = wrapper.findAll('[data-testid="case-round-item"]')[0];
+    await wrapper.find('[data-testid="case-round-tab-1"]').trigger("click");
+    await flushPromises();
+
+    const round = wrapper.find('[data-testid="case-active-round"]');
     const text = round?.text() ?? "";
 
     const occurrences = text.split("目标：").length - 1;
@@ -309,7 +332,7 @@ describe("coach 案件详情 —— 轮次目标与记录目标重复", () => {
     mocks.listRounds.mockResolvedValue({ data: { data: [{ ...ROUNDS[0], goal: null }] } });
 
     const wrapper = await mountPage();
-    const round = wrapper.findAll('[data-testid="case-round-item"]')[0];
+    const round = wrapper.find('[data-testid="case-active-round"]');
 
     expect(round?.text()).toContain("目标：对齐岗位画像");
   });
@@ -325,26 +348,43 @@ describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
     mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
   });
 
-  it("按案件 ID 拉轮次与沟通记录，每轮显示目标、状态与该轮沟通内容", async () => {
+  it("按案件 ID 拉轮次与沟通记录；当前轮显示自己的目标、状态与沟通内容", async () => {
     const wrapper = await mountPage();
 
     expect(mocks.listRounds).toHaveBeenCalledWith(7);
     expect(mocks.listCommunications).toHaveBeenCalledWith(7);
 
-    const items = wrapper.findAll('[data-testid="case-round-item"]');
-    expect(items).toHaveLength(2);
+    // 轮次切换条：一轮一个入口
+    const tabs = wrapper.findAll('[data-testid="case-round-tab-1"], [data-testid="case-round-tab-2"]');
+    expect(tabs).toHaveLength(2);
 
-    // 第 1 轮：轮次序号、状态、目标 + 该轮的沟通记录
-    expect(items[0]?.text()).toContain("第 1 轮");
-    expect(items[0]?.text()).toContain("沟通中");
-    expect(items[0]?.text()).toContain("对齐岗位画像");
+    // 默认选中**最新一轮**（第 2 轮）—— 案件当前所在的位置
+    expect(wrapper.find('[data-testid="case-round-tab-2"]').attributes("data-active")).toBe("true");
+    const active = wrapper.find('[data-testid="case-active-round"]');
+    expect(active.text()).toContain("第 2 轮");
+    expect(active.text()).toContain("已复盘");
+    expect(active.text()).toContain("候选人认可改写方案");
+  });
+
+  it("点第 1 轮 → 只显示第 1 轮的内容（第 2 轮的不出现）", async () => {
+    const wrapper = await mountPage();
+
+    await wrapper.find('[data-testid="case-round-tab-1"]').trigger("click");
+    await flushPromises();
+
+    const active = wrapper.find('[data-testid="case-active-round"]');
+    expect(active.text()).toContain("第 1 轮");
+    expect(active.text()).toContain("沟通中");
+    expect(active.text()).toContain("对齐岗位画像");
+    expect(active.text()).toContain("候选人关注面试官提问方式");
+    expect(active.text()).toContain("担心项目深度不够");
+    // 第 2 轮的内容**不出现**（点哪轮看哪轮）
+    expect(active.text()).not.toContain("候选人认可改写方案");
+
+    // 沟通记录条目也只有这一轮的
+    const items = wrapper.findAll('[data-testid="case-communication-item"]');
+    expect(items).toHaveLength(1);
     expect(items[0]?.text()).toContain("候选人关注面试官提问方式");
-    expect(items[0]?.text()).toContain("担心项目深度不够");
-
-    // 第 2 轮：状态与小结
-    expect(items[1]?.text()).toContain("第 2 轮");
-    expect(items[1]?.text()).toContain("已复盘");
-    expect(items[1]?.text()).toContain("候选人认可改写方案");
   });
 
   it("没有轮次时给出明确提示，不留白屏", async () => {
@@ -354,7 +394,7 @@ describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
     const wrapper = await mountPage();
 
     expect(wrapper.find('[data-testid="case-rounds-empty"]').exists()).toBe(true);
-    expect(wrapper.findAll('[data-testid="case-round-item"]')).toHaveLength(0);
+    expect(wrapper.findAll('[data-testid="case-round-tab-1"]')).toHaveLength(0);
   });
 
   it("轮次数显式写出来：使用者一眼知道已经聊了几轮", async () => {
@@ -364,6 +404,84 @@ describe("coach 案件详情 —— 沟通轮次区块（Task 2）", () => {
     mocks.listRounds.mockResolvedValue({ data: { data: [] } });
     const empty = await mountPage();
     expect(empty.find('[data-testid="case-round-count"]').text()).toContain("0 轮");
+  });
+});
+
+/**
+ * 档案页的**一级视图**（用户 2026-12-01 决策）。
+ *
+ * 问题（实测）：整页是一条竖直长卷 —— 档案信息（11 个字段）+ 材料表格 +
+ * AI 提取区 + 三轮沟通 + 录音材料 + 判定 + 阶段 + 时间轴全堆在一起，
+ * 「看第 1 轮聊了什么」要往下滚两屏，滚过了都看不见。
+ *
+ * 口径：**阶段 / 沟通轮次 / 档案信息 / 材料（简历）四个同级视图**；
+ * 跨轮次的东西各自独立成视图，属于某一轮的东西（沟通记录 / 录音材料 / 提纲 / 判定）
+ * **只出现在选中的那一轮里**。
+ */
+describe("coach 案件详情 —— 一级视图（阶段 / 沟通轮次 / 档案信息 / 材料）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.detailCase.mockResolvedValue({ data: { data: CASE } });
+    mocks.timeline.mockResolvedValue({ data: { data: EVENTS } });
+    mocks.listRounds.mockResolvedValue({ data: { data: ROUNDS } });
+    mocks.listCommunications.mockResolvedValue({ data: { data: COMMUNICATIONS } });
+    mocks.listRecordings.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("默认落在「沟通轮次」视图：档案信息与简历材料不在这一屏", async () => {
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="case-communication-section"]').exists()).toBe(true);
+    // 跨轮次的东西**不跟轮次混在一屏**
+    expect(wrapper.find('[data-testid="case-profile-section"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="case-material-section"]').exists()).toBe(false);
+  });
+
+  it("四个视图各自只显示自己的内容（点哪开哪）", async () => {
+    const wrapper = await mountPage();
+
+    await switchView(wrapper, "profile");
+    expect(wrapper.find('[data-testid="case-profile-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-communication-section"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="case-material-section"]').exists()).toBe(false);
+
+    await switchView(wrapper, "materials");
+    expect(wrapper.find('[data-testid="case-material-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-profile-section"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="case-communication-section"]').exists()).toBe(false);
+
+    await switchView(wrapper, "stage");
+    expect(wrapper.find('[data-testid="case-stage-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-timeline"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-communication-section"]').exists()).toBe(false);
+
+    await switchView(wrapper, "rounds");
+    expect(wrapper.find('[data-testid="case-communication-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="case-stage-section"]').exists()).toBe(false);
+  });
+
+  it("切到别的轮次后，录入沟通记录的默认归属跟着走（不会录到别的轮次去）", async () => {
+    const wrapper = await mountPage();
+
+    // 默认 = 最新一轮（第 2 轮，id=12）
+    const select = wrapper.find('[data-testid="communication-round-select"]');
+    expect((select.element as HTMLSelectElement).value).toBe("12");
+
+    await wrapper.find('[data-testid="case-round-tab-1"]').trigger("click");
+    await flushPromises();
+
+    const after = wrapper.find('[data-testid="communication-round-select"]');
+    expect((after.element as HTMLSelectElement).value).toBe("11");
+  });
+
+  it("轮次状态 4 显示「已结束」（被下一轮接替的那一轮）", async () => {
+    mocks.listRounds.mockResolvedValue({
+      data: { data: [{ ...ROUNDS[0], status: 4 }, ROUNDS[1]] },
+    });
+
+    const wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="case-round-tab-1"]').text()).toContain("已结束");
   });
 });
 
@@ -515,16 +633,17 @@ describe("coach 案件详情 —— 聊天记录诊断与面试结果判定入�
     return { wrapper, router };
   }
 
-  it("每一轮都有「诊断本轮聊天记录」入口，诊断后跳到该报告的诊断工作台", async () => {
+  it("当前轮有「诊断本轮聊天记录」入口，诊断后跳到该报告的诊断工作台", async () => {
     const { wrapper, router } = await mountWithRouter();
 
+    // 诊断入口属于**当前选中的那一轮**（页面只显示一轮 → 入口就一个）
     const buttons = wrapper.findAll('[data-testid="round-chat-diagnose"]');
-    expect(buttons).toHaveLength(ROUNDS.length);
+    expect(buttons).toHaveLength(1);
 
     await buttons[0]?.trigger("click");
     await flushPromises();
 
-    expect(mocks.diagnoseChat).toHaveBeenCalledWith({ case_id: 7, round_id: 11 });
+    expect(mocks.diagnoseChat).toHaveBeenCalledWith({ case_id: 7, round_id: 12 });
     expect(router.currentRoute.value.path).toBe("/coach/diagnosis");
     expect(router.currentRoute.value.query.id).toBe("301");
   });
@@ -556,15 +675,20 @@ describe("coach 案件详情 —— 聊天记录诊断与面试结果判定入�
     expect(mocks.detailCase).toHaveBeenCalledWith(7);
   });
 
-  it("没有沟通记录的轮次不给「诊断本轮聊天记录」入口（点了必然被后端拒）", async () => {
-    // 第 2 轮换成一条**没有沟通记录**的轮次
+  it("当前轮没有沟通记录时不给「诊断本轮聊天记录」入口（点了必然被后端拒）", async () => {
+    // 第 2 轮换成一条**没有沟通记录**的轮次（id=99）
     mocks.listRounds.mockResolvedValue({ data: { data: [ROUNDS[0], { ...ROUNDS[1], id: 99 }] } });
     mocks.listCommunications.mockResolvedValue({ data: { data: [COMMUNICATIONS[0]] } });
 
     const { wrapper } = await mountWithRouter();
 
-    const buttons = wrapper.findAll('[data-testid="round-chat-diagnose"]');
-    expect(buttons).toHaveLength(1);
+    // 当前轮 = 最新一轮（id=99），它没有沟通记录 → 不给入口
+    expect(wrapper.findAll('[data-testid="round-chat-diagnose"]')).toHaveLength(0);
+
+    // 切到**有沟通记录**的第 1 轮 → 入口出现
+    await wrapper.find('[data-testid="case-round-tab-1"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll('[data-testid="round-chat-diagnose"]')).toHaveLength(1);
   });
 
   it("「判定面试结果」先只拿建议：显示判定中文名与理由，且**不**直接落库", async () => {
