@@ -119,6 +119,15 @@ _CALLPREP_MARKERS = ("沟通提纲", "must_ask", "talking_points")
 # 返回 {"findings": [...]} → VerdictLLMOut 校验失败 → 端点报错。
 _VERDICT_MARKERS = ("面试是否成功", "verdict")
 
+# 「首轮深度沟通（firstcall）要点」场景的标记。
+# ⚠️ **分流顺序排最前** —— 首轮提示词里带简历/材料正文，若先判抽取/诊断会被误认；
+# 它本身也不含任何其它场景标记。标记来自输出结构字段（firstcall/prompt.py 逐字一致）。
+_FIRSTCALL_MARKERS = ("candidate_snapshot", "entry_points", "structured_pitch")
+
+# 首轮提示词里的来源行与模板行（builder 按它们解析来源编号与 20+4 个 key）
+_FIRSTCALL_SOURCE_RE = re.compile(r"^\[(S\d+)\]\s*(.+?)\s*$", re.MULTILINE)
+_FIRSTCALL_KEY_RE = re.compile(r"^-\s*((?:M|R|C)\d+)\s*·\s*(.+?)\s*$", re.MULTILINE)
+
 # 判定场景里「判定为面试成功」的原话信号。
 # **判定必须跟着这一轮的原话走** —— 否则假网关对每一轮都给同一个结论，
 # 验收脚本就验不出「判定读的是哪一轮的材料」。
@@ -418,6 +427,108 @@ def build_call_prep_payload(user_message: str, dimension_keys: list[str]) -> dic
     }
 
 
+def build_first_call_payload(user_message: str) -> dict[str, Any]:
+    """构造「首轮深度沟通要点」场景的响应载荷（FirstCallBriefOut 形状）。
+
+    **来源编号与 20+4 个 key 从提示词解析（不回落硬编码）**：
+    - 来源行 ``[S{n}] 标题`` → facts 的 ``source_id``；
+    - 模板行 ``- M1 · 名称`` / ``- R1 · 名称`` / ``- C1 · 名称`` → 20 点与收尾四项。
+    解析不到就让返回空列表，服务端 ``align_brief`` 会以 502 暴露提示词漂移 ——
+    假网关不能替提示词兜底，否则「模板逐字写进提示词」的承诺就验不出来。
+
+    参数:
+    - user_message (str): user 角色的提示词全文。
+
+    返回:
+    - dict[str, Any]: 符合 FirstCallBriefOut 的 JSON 载荷。
+    """
+    sources = _FIRSTCALL_SOURCE_RE.findall(user_message)
+    key_pairs = _FIRSTCALL_KEY_RE.findall(user_message)
+    m_pairs = [(key, name.strip()) for key, name in key_pairs if key.startswith("M")]
+    r_pairs = [(key, name.strip()) for key, name in key_pairs if key.startswith("R")]
+    c_pairs = [(key, name.strip()) for key, name in key_pairs if key.startswith("C")]
+
+    facts: list[dict[str, Any]] = [
+        {
+            "id": f"F{index}",
+            "source_id": source_id,
+            "source_type": "",
+            "source_ref": "",
+            "content": f"[mock] 来自 {source_id} 的一条事实：{title}",
+            "value": "[mock] 对本次沟通的作用：核实该事实与求职动机的关系",
+            "credibility": "",
+        }
+        for index, (source_id, title) in enumerate(sources, start=1)
+    ]
+    basis = [facts[0]["id"]] if facts else []
+
+    def _point(key: str, name: str, is_motivation: bool) -> dict[str, Any]:
+        """构造一个动力点 / 阻力点（字段与模板逐条对应）。"""
+        return {
+            "key": key,
+            "name": name,
+            "prediction": f"[mock] {name} 的预判（依据见 basis_fact_ids）",
+            "basis_fact_ids": list(basis),
+            "light_question": f"[mock] 轻问：关于「{name}」您一般怎么权衡？",
+            "deep_question": "[mock] 深问：如果条件变化，您的底线是什么？",
+            "hit_signal": "[mock] 命中信号：主动给数字或明确表达",
+            "leverage": f"[mock] 可放大的抓手：{name}" if is_motivation else "",
+            "elimination": "" if is_motivation else "[mock] 消除方向：提供可验证事实与时间表",
+        }
+
+    entry_points = [
+        {
+            "priority": 1,
+            "type": "市场动态",
+            "basis_fact_ids": list(basis),
+            "script": "[mock] 切入点一：从市场动态切入，先聊行业再聊个人打算",
+        },
+        {
+            "priority": 2,
+            "type": "简历问题",
+            "basis_fact_ids": list(basis),
+            "script": "[mock] 切入点二：从简历里的经历切入，请对方补充细节",
+        },
+    ]
+    closing_checks = [
+        {
+            "key": key,
+            "name": name,
+            "question": f"[mock] 可以这么问：{name}",
+            "answer_hint": "[mock] 记录提示：没问到的标待确认，下一轮补",
+        }
+        for key, name in c_pairs
+    ]
+    return {
+        "candidate_snapshot": "[mock] 候选人速览：基于输入材料生成的占位预判（仅本地验收）",
+        "career_problem_type": "正常看机会",
+        "career_problem_reason": "[mock] 材料显示候选人处于正常看机会阶段",
+        "call_goal": "先建深度链接",
+        "goal_reason": "[mock] 首轮以建立信任、核实动机为主",
+        "facts": facts,
+        "entry_points": entry_points,
+        "motivations": [_point(key, name, True) for key, name in m_pairs],
+        "resistances": [_point(key, name, False) for key, name in r_pairs],
+        "closing_checks": closing_checks,
+        "notice_points": ["[mock] 注意点：先建立信任，不急于推岗位"],
+        "script": {
+            "opening_30s": "[mock] 开场 30 秒：不卖职位，先说明来意",
+            "entry": "[mock] 切入：引用材料里的具体事实",
+            "transition": "[mock] 过渡：今天主要想了解您现在的状态和打算",
+            "motivation_probes": ["[mock] 动力试探：最近两年您最想改变的是什么？"],
+            "resistance_reframes": ["[mock] 阻力消除：提供可验证的事实与时间表"],
+            "objection_handling": [
+                {
+                    "candidate_says": "我现在没打算换",
+                    "response": "[mock] 没关系，我不是来劝您跳的，先听听您的想法。",
+                }
+            ],
+            "closing_next_step": "[mock] 收尾：确认可入职时间点与下一步同步时间",
+            "structured_pitch": "[mock] 结构化推荐话术：先讲岗位亮点，再对照候选人诉求",
+        },
+    }
+
+
 def build_draft_payload(user_message: str) -> dict[str, Any]:
     """构造「沟通草稿抽取」场景的响应载荷（CommunicationDraft 形状）。
 
@@ -467,17 +578,20 @@ def build_verdict_payload(user_message: str) -> dict[str, Any]:
 def detect_scenario(messages: list[dict[str, Any]]) -> str:
     """判断本次请求属于哪个场景。
 
-    ⚠️ **分流顺序要紧**：判定 → 提纲 → 草稿 → 诊断 → 抽取。
-    判定与提纲的提示词里都含「评判维度」（= 诊断标记），
-    谁排在诊断之前谁先被认领。
+    ⚠️ **分流顺序要紧**：首轮 → 判定 → 提纲 → 草稿 → 诊断 → 抽取。
+    首轮提示词含简历/材料正文，判定与提纲的提示词里都含「评判维度」
+    （= 诊断标记），谁排在前面谁先被认领。
 
     参数:
     - messages (list[dict[str, Any]]): 请求里的 messages 数组。
 
     返回:
-    - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``draft`` / ``verdict`` / ``unknown``。
+    - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``draft`` / ``verdict`` / ``firstcall`` / ``unknown``。
     """
     text = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+    # 首轮深度沟通必须**最先判**：它的提示词含简历/材料正文，极易被误认成抽取/诊断
+    if any(marker in text for marker in _FIRSTCALL_MARKERS):
+        return "firstcall"
     # 面试判定必须**先判**：它的提示词含「评判维度」块（诊断标记）
     if any(marker in text for marker in _VERDICT_MARKERS):
         return "verdict"
@@ -543,6 +657,8 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
             content = build_extraction_payload(user_message)
         elif scenario == "callprep":
             content = build_call_prep_payload(user_message, self.dimension_keys)
+        elif scenario == "firstcall":
+            content = build_first_call_payload(user_message)
         elif scenario == "draft":
             content = build_draft_payload(user_message)
         elif scenario == "verdict":
@@ -570,7 +686,7 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
         }
         print(
             f"[mock-llm] POST {self.path} model={model} scenario={scenario} "
-            f"items={len(content.get('findings', content.get('must_ask', [])))}",
+            f"items={len(content.get('findings', content.get('must_ask', content.get('motivations', []))))}",
             file=sys.stderr,
             flush=True,
         )
