@@ -99,9 +99,16 @@ THIRD_PARTY_APPS = [
 LOCAL_APPS = [
     "hrp.accounts",
     "hrp.audit",
+    "hrp.rubric",
     "hrp.cases",
+    "hrp.diagnosis",
+    "hrp.callprep",
+    "hrp.recording",
+    "hrp.verdict",
+    "hrp.firstcall",
+    "hrp.feedback",
+    "hrp.integrations",
     "hrp.workbench",
-    # Your stuff: custom apps go here
 ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#installed-apps
 INSTALLED_APPS = ["unfold", *DJANGO_APPS, *THIRD_PARTY_APPS, *LOCAL_APPS]
