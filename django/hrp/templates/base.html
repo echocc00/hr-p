@@ -1,0 +1,18 @@
+{% load static i18n %}<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}HRP{% endblock title %}</title>
+  </head>
+  <body class="{% block bodyclass %}{% endblock bodyclass %}">
+    {% block body %}
+      <main id="main">
+        {% block main %}
+          {% block content %}{% endblock content %}
+        {% endblock main %}
+      </main>
+    {% endblock body %}
+    {% block inline_javascript %}{% endblock inline_javascript %}
+  </body>
+</html>

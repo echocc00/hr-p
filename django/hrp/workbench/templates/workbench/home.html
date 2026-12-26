@@ -1,0 +1,19 @@
+{% extends "workbench/base.html" %}
+{% block title %}工作台 · HRP{% endblock title %}
+{% block heading %}工作台{% endblock heading %}
+{% block content %}
+  <section class="panel" aria-labelledby="home-status-heading">
+    <h2 id="home-status-heading" class="panel__title">骨架已就绪</h2>
+    <p class="panel__text">
+      当前为新工程骨架阶段：案件、首轮沟通、rubric 与后续业务闭环将在后续阶段接入。
+    </p>
+    <dl class="meta-list">
+      <dt>当前用户</dt>
+      <dd>{{ request.user.username }}</dd>
+      <dt>所属团队</dt>
+      <dd>{% if request.user.team %}{{ request.user.team.name }}{% else %}未分配{% endif %}</dd>
+      <dt>数据范围</dt>
+      <dd>{{ request.user.get_data_scope_display }}</dd>
+    </dl>
+  </section>
+{% endblock content %}

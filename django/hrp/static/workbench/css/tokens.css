@@ -1,0 +1,85 @@
+/* HRP 工作台设计 tokens（三层：primitive → semantic → component 极少）
+   风格：enterprise-dense（Carbon/Polaris 家族）；所有组件样式必须读 token。 */
+:root {
+  /* primitive */
+  --palette-bg: #eeeeee;
+  --palette-surface: #ffffff;
+  --palette-surface-subtle: #f7f7f7;
+  --palette-text: #161616;
+  --palette-text-muted: #525252;
+  --palette-border: #c6c6c6;
+  --palette-border-strong: #8d8d8d;
+  --palette-accent: #0d57e0;
+  --palette-accent-hover: #0a46b8;
+  --palette-accent-soft: #e8f0fd;
+  --palette-danger: #b3261e;
+  --palette-success: #1a7f37;
+  --palette-on-accent: #ffffff;
+  --palette-surface-hover: #f2f2f2;
+  --palette-surface-active: #e6e6e6;
+
+  /* semantic color */
+  --color-bg: var(--palette-bg);
+  --color-surface: var(--palette-surface);
+  --color-surface-subtle: var(--palette-surface-subtle);
+  --color-surface-hover: var(--palette-surface-hover);
+  --color-surface-active: var(--palette-surface-active);
+  --color-text: var(--palette-text);
+  --color-text-muted: var(--palette-text-muted);
+  --color-border: var(--palette-border);
+  --color-border-strong: var(--palette-border-strong);
+  --color-border-focus: var(--palette-accent);
+  --color-accent: var(--palette-accent);
+  --color-accent-hover: var(--palette-accent-hover);
+  --color-accent-soft: var(--palette-accent-soft);
+  --color-on-accent: var(--palette-on-accent);
+  --color-danger: var(--palette-danger);
+  --color-success: var(--palette-success);
+
+  /* typography：偏离 plex-family，离线环境使用系统字体栈（见 DESIGN.md） */
+  --font-text: -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --line-tight: 1.25;
+  --line-normal: 1.45;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* space (4px 基准) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* radius */
+  --radius-none: 0;
+  --radius-sm: 2px;
+  --radius-pill: 999px;
+
+  /* motion */
+  --duration-instant: 0ms;
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* layout */
+  --rail-width: 13.75rem;
+  --content-max: 75rem;
+  --control-min-size: 2.75rem;
+  --border-width: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: var(--duration-instant);
+    --duration-base: var(--duration-instant);
+  }
+}

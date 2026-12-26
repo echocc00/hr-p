@@ -1,0 +1,51 @@
+{% load static %}<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>登录 · HRP 工作台</title>
+    <link rel="stylesheet" href="{% static 'workbench/css/tokens.css' %}" />
+    <link rel="stylesheet" href="{% static 'workbench/css/workbench.css' %}" />
+  </head>
+  <body class="wb wb--auth">
+    <main id="main" class="auth">
+      <section class="auth__card" aria-labelledby="login-heading">
+        <p class="auth__brand">HRP 工作台</p>
+        <h1 id="login-heading" class="auth__title">登录</h1>
+        {% if form.errors %}
+          <p class="form-errors" role="alert">用户名或密码不正确，请重试。</p>
+        {% endif %}
+        <form class="form" method="post" action="{% url 'workbench:login' %}" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}" />
+          <div class="field">
+            <label class="field__label" for="id_username">用户名</label>
+            <input
+              class="field__input"
+              type="text"
+              id="id_username"
+              name="username"
+              autocomplete="username"
+              autocapitalize="none"
+              value="{{ form.username.value|default:'' }}"
+              required
+              autofocus
+            />
+          </div>
+          <div class="field">
+            <label class="field__label" for="id_password">密码</label>
+            <input
+              class="field__input"
+              type="password"
+              id="id_password"
+              name="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button class="btn btn--primary btn--block" type="submit">登录</button>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>
