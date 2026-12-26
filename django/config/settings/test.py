@@ -19,6 +19,7 @@ if not os.getenv("DATABASE_URL"):
     }
 
 # GENERAL
+ALLOWED_HOSTS = ["testserver", "127.0.0.1", "localhost"]
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#secret-key
 SECRET_KEY = env(

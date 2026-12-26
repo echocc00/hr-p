@@ -2,8 +2,8 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>登录 · HRP 工作台</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>登录 - HRP 工作台</title>
     <link rel="stylesheet" href="{% static 'workbench/css/tokens.css' %}" />
     <link rel="stylesheet" href="{% static 'workbench/css/workbench.css' %}" />
   </head>
@@ -12,6 +12,7 @@
       <section class="auth__card" aria-labelledby="login-heading">
         <p class="auth__brand">HRP 工作台</p>
         <h1 id="login-heading" class="auth__title">登录</h1>
+        <p class="auth__hint">使用工作台账号登录。本地演示环境可先运行 <code>uv run python manage.py seed_demo</code> 创建三个演示账号。</p>
         {% if form.errors %}
           <p class="form-errors" role="alert">用户名或密码不正确，请重试。</p>
         {% endif %}
@@ -45,6 +46,7 @@
           </div>
           <button class="btn btn--primary btn--block" type="submit">登录</button>
         </form>
+        <p class="auth__foot">HRP 猎头 AI 辅导工作台(方案 A1 骨架阶段)</p>
       </section>
     </main>
   </body>

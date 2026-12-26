@@ -22,7 +22,7 @@
 | 颜色 primitive | `--palette-bg` / `--palette-surface` / `--palette-text` / `--palette-accent` / `--palette-border` | `#EEEEEE` / `#FFFFFF` / `#161616` / `#0D57E0` / `#C6C6C6` |
 | 语义色 | `--color-bg`、`--color-surface`、`--color-surface-hover/-active`、`--color-text(-muted)`、`--color-border(-strong/-focus)`、`--color-accent(-hover/-soft)`、`--color-danger`、`--color-success` | 引用 primitive |
 | 字体 | `--font-text` / `--font-mono` | `-apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif` / 等宽栈 |
-| 字号 | `--text-xs/sm/md/lg/xl` | `0.75 / 0.8125 / 0.875 / 1 / 1.25 rem`（基准 14px） |
+| 字号 | `--text-xs/sm/md/lg/xl` | `0.75 / 0.8125 / 0.875 / 1 / 1.125 rem`（基准 14px，18px 为首屏标题/数字档） |
 | 间距 | `--space-1..8` | 4px 基准（0.25 到 2rem） |
 | 圆角 | `--radius-none/sm/pill` | 0 / 2px / 999px |
 | 动效 | `--duration-instant/fast/base`、`--ease-standard` | 0 / 120 / 180ms、`cubic-bezier(0.2,0,0,1)`；`prefers-reduced-motion: reduce` 归零 |
