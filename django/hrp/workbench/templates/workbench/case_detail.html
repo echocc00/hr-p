@@ -1,0 +1,37 @@
+{% extends "workbench/base.html" %}
+{% block title %}{{ case.title }} · HRP{% endblock title %}
+{% block heading %}{{ case.title }}{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:case_list' %}">案件列表</a>
+    <span aria-hidden="true">/</span>
+    <span>{{ case.code }}</span>
+  </nav>
+  <section class="panel" aria-labelledby="step-rail-heading">
+    <div class="panel__head">
+      <h2 id="step-rail-heading" class="panel__title">案件进度</h2>
+      <a class="btn btn--ghost" href="{% url 'workbench:first_call' case.pk %}">首轮沟通</a>
+    </div>
+    <ol class="steps" aria-label="案件 6 步进度">
+      {% for step in steps %}
+        <li class="steps__item steps__item--{{ step.state }}" data-step="{{ step.key }}">
+          <a
+            class="steps__link"
+            href="{% url 'workbench:case_detail' case.pk %}?step={{ step.key }}"
+            hx-get="{% url 'workbench:step' case.pk step.key %}"
+            hx-target="#step-panel"
+            hx-swap="innerHTML"
+            {% if step.state == "current" %}aria-current="step"{% endif %}
+          >
+            <span class="steps__num" aria-hidden="true">{% if step.state == "done" %}✓{% else %}{{ step.index }}{% endif %}</span>
+            <span class="steps__label">{{ step.label }}</span>
+            {% if step.state == "current" %}<span class="steps__badge">当前</span>{% endif %}
+          </a>
+        </li>
+      {% endfor %}
+    </ol>
+  </section>
+  <section id="step-panel" class="panel step-panel" aria-live="polite" aria-label="步骤内容">
+    {% include "workbench/_step_panel.html" %}
+  </section>
+{% endblock content %}

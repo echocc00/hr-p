@@ -1,48 +1,71 @@
-# HRP
+# HRP 工作台（Django 新工程）
 
-HRP 猎头 AI 辅导工作台（Django）
+HRP 猎头 AI 辅导工作台的方案 A1 新工程骨架：Django 5.2 LTS + cookiecutter-django + Unfold 后台 + Django 模板 / HTMX / Alpine 顾问工作台页面骨架。本阶段只到「工具链就绪」（全蓝图模型 + 页面骨架），业务闭环留后续 phase。
 
-[![Built with Cookiecutter Django](https://img.shields.io/badge/built%20with-Cookiecutter%20Django-ff69b4.svg?logo=cookiecutter)](https://github.com/cookiecutter/cookiecutter-django/)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+## 快速开始（本地冷启动）
 
-## Settings
+要求：Python 3.14、[uv](https://docs.astral.sh/uv/)、无需 PostgreSQL（本地默认 SQLite）。
 
-Moved to [settings](https://cookiecutter-django.readthedocs.io/en/latest/1-getting-started/settings.html).
+```bash
+cd django
+uv sync
+uv run python manage.py migrate
+uv run python manage.py seed_demo
+uv run python manage.py runserver 8000
+```
 
-## Basic Commands
+浏览器打开 <http://127.0.0.1:8000/>，未登录会跳转到 `/login/`。
 
-### Setting Up Your Users
+### 演示账号（仅本地种子用）
 
-- To create a **normal user account**, just go to Sign Up and fill out the form. Once you submit it, you'll see a "Verify Your E-mail Address" page. Go to your console to see a simulated email verification message. Copy the link into your browser. Now the user's email should be verified and ready to go.
+`seed_demo` 幂等创建 2 个团队 / 3 个用户 / 2 个案件 / 1 个评分表版本：
 
-- To create a **superuser account**, use this command:
+| 用户名 | 数据范围 | 说明 |
+|---|---|---|
+| `demo_consultant` | 仅本人（scope=1） | 只见自己负责的案件 |
+| `demo_lead` | 本小组及以下（scope=2） | 见本组及子组案件 |
+| `demo_admin` | 全部（scope=3，staff + superuser） | 可进入 `/admin/` 管理后台 |
 
-      uv run python manage.py createsuperuser
+默认密码：`demo-pass-12345`（可用环境变量 `HRP_DEMO_PASSWORD` 覆盖）。**该密码仅用于本地演示种子，不得用于任何生产/共享环境。**
 
-For convenience, you can keep your normal user logged in on Chrome and your superuser logged in on Firefox (or similar), so that you can see how the site behaves for both kinds of users.
+## 页面与路由
 
-### Type checks
+| 路径 | 说明 |
+|---|---|
+| `/login/`、`/logout/` | 登录 / 登出（Django auth） |
+| `/` | 工作台首页（可见案件数、评分表版本数） |
+| `/cases/` | 按 `data_scope` 过滤的案件列表 |
+| `/cases/<id>/` | 案件详情：6 步进度轨（`data-step` ×6、当前步 `aria-current="step"`）+ HTMX 步骤面板 |
+| `/htmx/cases/<id>/step/<step>/` | HTMX 局部片段（步骤面板） |
+| `/cases/<id>/first-call/` | 首轮沟通骨架（占位，后续 phase 实现） |
+| `/rubric/` | 评分表版本列表 |
+| `/admin/` | Unfold 管理后台（仅 staff；审计日志只读） |
+| `/accounts/` | django-allauth 路由（保留，与 `/login/` 不冲突） |
 
-Running type checks with mypy:
+## 测试与检查
 
-    uv run mypy hrp
+```bash
+cd django
+uv run pytest -q
+uv run ruff check --no-fix .
+DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
+DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigrations --check --dry-run
+```
 
-### Test coverage
+验收脚本（在仓库根目录执行）：
 
-To run the tests, check your test coverage, and generate an HTML coverage report:
+```bash
+bash scripts/verify_django_skeleton_flow.sh      # 隔离 SQLite + 种子 + 金路径 curl 检查
+bash scripts/verify_django_ui_audit.sh all       # 三把 UI 审计 + 快照
+```
 
-    uv run coverage run -m pytest
-    uv run coverage html
-    uv run open htmlcov/index.html
+## 配置说明
 
-#### Running tests with pytest
+- `config/settings/local.py`：本地默认 SQLite（`django/db.sqlite3`），设置 `DATABASE_URL` 可切到其他库。
+- `config/settings/test.py`：未设 `DATABASE_URL` 时默认内存 SQLite，测试不依赖外部 PostgreSQL。
+- `config/settings/production.py`：PostgreSQL + Redis，必须提供 `DJANGO_SECRET_KEY` 与 `DATABASE_URL`（或 `POSTGRES_DB` 等），缺失即启动报错。
+- 敏感配置不提交；不提供 Dockerfile / Celery / 前端构建链（本轮非目标）。
 
-    uv run pytest
+## 设计 tokens 与 UI 契约
 
-### Live reloading and Sass CSS compilation
-
-Moved to [Live reloading and SASS compilation](https://cookiecutter-django.readthedocs.io/en/latest/2-local-development/developing-locally.html#using-webpack-or-gulp).
-
-## Deployment
-
-The following details how to deploy this application.
+见 `django/DESIGN.md`（enterprise-dense、6 步进度轨 signature、tokens 唯一来源 `hrp/static/workbench/css/tokens.css`）。

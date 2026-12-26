@@ -3,9 +3,12 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import admin as auth_admin
 from django.utils.translation import gettext_lazy as _
+from unfold.admin import ModelAdmin
 
 from .forms import UserAdminChangeForm
 from .forms import UserAdminCreationForm
+from .models import Role
+from .models import Team
 from .models import User
 
 if settings.DJANGO_ADMIN_FORCE_ALLAUTH:
@@ -16,12 +19,15 @@ if settings.DJANGO_ADMIN_FORCE_ALLAUTH:
 
 
 @admin.register(User)
-class UserAdmin(auth_admin.UserAdmin):
+class UserAdmin(auth_admin.UserAdmin, ModelAdmin):
     form = UserAdminChangeForm
     add_form = UserAdminCreationForm
     fieldsets = (
         (None, {"fields": ("username", "password")}),
-        (_("Personal info"), {"fields": ("name", "email")}),
+        (
+            _("Personal info"),
+            {"fields": ("name", "email", "team", "role", "data_scope")},
+        ),
         (
             _("Permissions"),
             {
@@ -36,5 +42,28 @@ class UserAdmin(auth_admin.UserAdmin):
         ),
         (_("Important dates"), {"fields": ("last_login", "date_joined")}),
     )
-    list_display = ["username", "name", "is_superuser"]
-    search_fields = ["name"]
+    list_display = [
+        "username",
+        "name",
+        "team",
+        "role",
+        "data_scope",
+        "is_staff",
+        "is_superuser",
+    ]
+    list_filter = ["is_staff", "is_superuser", "data_scope", "team"]
+    search_fields = ["name", "username"]
+
+
+@admin.register(Team)
+class TeamAdmin(ModelAdmin):
+    list_display = ["code", "name", "city", "parent", "is_active"]
+    list_filter = ["is_active"]
+    search_fields = ["code", "name"]
+
+
+@admin.register(Role)
+class RoleAdmin(ModelAdmin):
+    list_display = ["code", "name", "data_scope"]
+    list_filter = ["data_scope"]
+    search_fields = ["code", "name"]

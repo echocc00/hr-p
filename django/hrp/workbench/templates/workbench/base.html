@@ -20,6 +20,11 @@
         </div>
         <nav id="rail-nav" class="rail__nav" aria-label="主导航" x-bind:data-open="navOpen ? 'true' : null">
           <a class="rail__link" href="{% url 'workbench:home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>工作台</a>
+          <a class="rail__link" href="{% url 'workbench:case_list' %}"{% if request.resolver_match.url_name == 'case_list' or request.resolver_match.url_name == 'case_detail' or request.resolver_match.url_name == 'first_call' %} aria-current="page"{% endif %}>案件</a>
+          <a class="rail__link" href="{% url 'workbench:rubric_list' %}"{% if request.resolver_match.url_name == 'rubric_list' %} aria-current="page"{% endif %}>评分表</a>
+          {% if request.user.is_staff %}
+            <a class="rail__link" href="{% url 'admin:index' %}">管理后台</a>
+          {% endif %}
           {% if request.user.is_authenticated %}
             <form class="rail__logout" method="post" action="{% url 'workbench:logout' %}">
               {% csrf_token %}
@@ -37,6 +42,7 @@
             <p class="topbar__user">
               <span class="topbar__username">{{ request.user.username }}</span>
               {% if request.user.team %}<span class="topbar__team">{{ request.user.team.name }}</span>{% endif %}
+              <span class="topbar__scope">{{ request.user.get_data_scope_display }}</span>
             </p>
           {% endif %}
         </header>

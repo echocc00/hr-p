@@ -1,0 +1,39 @@
+{% extends "workbench/base.html" %}
+{% block title %}案件 · HRP{% endblock title %}
+{% block heading %}案件{% endblock heading %}
+{% block content %}
+  {% if cases %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <caption class="visually-hidden">可见案件列表</caption>
+        <thead>
+          <tr>
+            <th scope="col">编号</th>
+            <th scope="col">案件名称</th>
+            <th scope="col">阶段</th>
+            <th scope="col">负责人</th>
+            <th scope="col">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for case in cases %}
+            <tr>
+              <td>{{ case.code }}</td>
+              <td>{{ case.title }}</td>
+              <td>{{ case.get_stage_display }}</td>
+              <td>{% if case.owner %}{{ case.owner.username }}{% else %}未分配{% endif %}</td>
+              <td><a class="link-action" href="{% url 'workbench:case_detail' case.pk %}">打开案件</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <section class="empty-state" aria-labelledby="empty-case-heading">
+      <h2 id="empty-case-heading" class="empty-state__title">还没有案件</h2>
+      <p class="empty-state__text">
+        先运行种子命令 <code>uv run python manage.py migrate</code> 与 <code>uv run python manage.py seed_demo</code>，或在管理后台创建案件后再回来。
+      </p>
+    </section>
+  {% endif %}
+{% endblock content %}

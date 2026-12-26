@@ -1,0 +1,19 @@
+{% extends "workbench/base.html" %}
+{% block title %}首轮沟通 · {{ case.title }}{% endblock title %}
+{% block heading %}首轮沟通{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:case_list' %}">案件列表</a>
+    <span aria-hidden="true">/</span>
+    <a href="{% url 'workbench:case_detail' case.pk %}">{{ case.code }}</a>
+    <span aria-hidden="true">/</span>
+    <span>首轮沟通</span>
+  </nav>
+  <section class="panel" aria-labelledby="firstcall-heading">
+    <h2 id="firstcall-heading" class="panel__title">首轮沟通骨架</h2>
+    <p class="panel__text">案件 {{ case.code }} · {{ case.title }}</p>
+    <div class="placeholder-note" role="status">
+      首轮要点生成与对齐将在后续 phase 实现，当前仅保留页面骨架。
+    </div>
+  </section>
+{% endblock content %}

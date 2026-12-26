@@ -1,0 +1,37 @@
+{% extends "workbench/base.html" %}
+{% block title %}评分表 · HRP{% endblock title %}
+{% block heading %}评分表{% endblock heading %}
+{% block content %}
+  {% if rubric_versions %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <caption class="visually-hidden">评分表版本列表</caption>
+        <thead>
+          <tr>
+            <th scope="col">名称</th>
+            <th scope="col">版本</th>
+            <th scope="col">状态</th>
+            <th scope="col">维度数</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rubric_version in rubric_versions %}
+            <tr>
+              <td>{{ rubric_version.name }}</td>
+              <td>{{ rubric_version.version }}</td>
+              <td>{{ rubric_version.get_status_display }}</td>
+              <td>{{ rubric_version.criteria.all|length }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <section class="empty-state" aria-labelledby="empty-rubric-heading">
+      <h2 id="empty-rubric-heading" class="empty-state__title">还没有评分表</h2>
+      <p class="empty-state__text">
+        先运行种子命令 <code>uv run python manage.py seed_demo</code>，或在管理后台创建评分表版本后再回来。
+      </p>
+    </section>
+  {% endif %}
+{% endblock content %}

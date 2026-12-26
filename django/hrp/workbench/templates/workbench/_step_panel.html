@@ -1,0 +1,12 @@
+<div class="step-panel__head">
+  <h2 class="step-panel__title">{{ active_step_label }}</h2>
+  <span class="badge">{{ case.code }}</span>
+</div>
+<p class="step-panel__hint">{{ step_hint }}</p>
+<div class="placeholder-note" role="status">
+  本步骤的业务闭环将在后续阶段实现，当前仅保留页面骨架。
+</div>
+<div class="field">
+  <label class="field__label" for="step-note-{{ active_step }}">步骤记录</label>
+  <textarea class="field__textarea" id="step-note-{{ active_step }}" rows="3" disabled>后续阶段开放编辑</textarea>
+</div>
