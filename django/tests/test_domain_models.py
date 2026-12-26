@@ -15,6 +15,7 @@ from hrp.diagnosis.models import DiagnosisItem
 from hrp.feedback.models import Feedback
 from hrp.firstcall.models import FirstCallBrief
 from hrp.firstcall.models import FirstCallMaterial
+from hrp.firstcall.models import FirstCallNode
 from hrp.firstcall.models import FirstCallPoint
 from hrp.integrations.models import IntegrationConfig
 from hrp.recording.models import Recording
@@ -120,10 +121,18 @@ def test_all_domain_models_have_labels_and_can_be_created(base):
     )
     material = FirstCallMaterial.objects.create(
         case=case,
-        source_type=FirstCallMaterial.SourceType.JD,
+        source_type=FirstCallMaterial.SourceType.WEB_PERSON,
         title="岗位 JD",
         content="JD 正文",
         url="https://example.com/jd",
+        created_by=owner,
+    )
+    node = FirstCallNode.objects.create(
+        case=case,
+        node=FirstCallNode.NodeKey.RESUME_ANALYSIS,
+        version=1,
+        input_payload={"resume_text": "简历文本"},
+        output_payload={"candidate_snapshot": "候选人速览"},
         created_by=owner,
     )
     brief = FirstCallBrief.objects.create(
@@ -173,6 +182,7 @@ def test_all_domain_models_have_labels_and_can_be_created(base):
         (transcript, "recording.Transcript"),
         (verdict, "verdict.Verdict"),
         (material, "firstcall.FirstCallMaterial"),
+        (node, "firstcall.FirstCallNode"),
         (brief, "firstcall.FirstCallBrief"),
         (point, "firstcall.FirstCallPoint"),
         (feedback, "feedback.Feedback"),
@@ -227,4 +237,43 @@ def test_first_call_point_unique_brief_kind_key(base):
             kind=FirstCallPoint.Kind.MOTIVATION,
             key="growth",
             name="成长空间",
+        )
+
+
+def test_first_call_material_source_choices_and_credibility_default(base):
+    case = base["case"]
+    material = FirstCallMaterial.objects.create(
+        case=case,
+        source_type=FirstCallMaterial.SourceType.INTERNAL,
+        title="内线消息",
+        content="团队近期有调整",
+    )
+    assert material.credibility == "中"
+    assert [c[0] for c in FirstCallMaterial.SourceType.choices] == [
+        "web_person",
+        "web_company",
+        "market",
+        "internal",
+        "other",
+    ]
+    credibility_field = FirstCallMaterial._meta.get_field("credibility")  # noqa: SLF001
+    assert [c[0] for c in credibility_field.choices] == [
+        "高",
+        "中",
+        "低",
+    ]
+
+
+def test_first_call_node_unique_case_node_version(base):
+    case = base["case"]
+    FirstCallNode.objects.create(
+        case=case,
+        node=FirstCallNode.NodeKey.RESUME_ANALYSIS,
+        version=1,
+    )
+    with pytest.raises(IntegrityError):
+        FirstCallNode.objects.create(
+            case=case,
+            node=FirstCallNode.NodeKey.RESUME_ANALYSIS,
+            version=1,
         )

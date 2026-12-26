@@ -1,0 +1,137 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2026-12-26T16:20:00.000Z",
+  "subject": "HRP 工作台首轮深度沟通转化 5 节点链路（案件详情主流程 + 最终结果区）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "mobile-360.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/case_detail/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/case_detail/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/case_detail/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "laptop-1024.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/case_detail/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/case_detail/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/case_detail/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/first_call/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-26-firstcall-chain-ui/first_call/mobile-390.png",
+      "viewport": 390
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 4,
+      "evidence": "页面围绕「5 个节点逐级输入输出、下游自动消费上游、上游更新下游过期」组织：概览条给全局状态，最终结果区置顶汇总，节点区输入/输出双列；首页与列表仍是通用统计/表格壳。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 4,
+      "evidence": "1440 首屏落点是案件标题→5 节点链路条（当前节点高亮）→最终结果双列（沟通要点摘要/结构化话术）；390 顺序不变、链路条竖排 5 行；页面较长且最终结果与节点 5 同内容重复一次。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 4,
+      "evidence": "hairline 面板、双列网格（节点 4 判定表在桌面独占整行）与间距一致，无横向滚动；判定表控件 44px 高且 1280 下完整显示；残留 low：字号阶梯 14→16→18 跳级、1440 下正文行宽约 49.6 中文字/行。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 5,
+      "evidence": "结构与文案只能属于本产品：5 个节点名、M1–M10/R1–R10 预判表、C1–C4 收尾四问、开场 30 秒不推职位的约束直接长在版式与字段里。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 4,
+      "evidence": "单 accent 只用于当前节点与主生成按钮，无渐变无阴影；状态徽标绿色描边在链路条/节点头/最终区各出现一次（共 11 处），略重复但承担扫读状态功能。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 4,
+      "evidence": "形状有变化：状态 chip 条、最终结果双列摘要+话术、节点 1 表单、节点 2 材料列表+表格、节点 3 宽表、节点 4 判定表单（20×3 控件，桌面独占整行）、空态说明块；5 个节点仍共用同一 shell。"
+    }
+  ],
+  "verdict": "保留 5 节点链路条与输入/输出双列为签名；后续可折叠节点输出以缩短页面、消除最终结果与节点 5 的重复展示。",
+  "notes": "评审截图来自 design-audit（6 视口全页）与 mobile-audit（安全区/键盘/200% 字号）；人工验收独立性由用户在本机浏览器完成。",
+  "coverage": {
+    "shotsFound": 8,
+    "shotsDir": "docs/reviews/2026-12-26-firstcall-chain-ui",
+    "axes": 6,
+    "note": "Every screenshot below has to be looked at before the sheet is filled in."
+  }
+}

@@ -9,9 +9,17 @@
 - 视觉风格：`enterprise-dense`（Carbon/Polaris 家族）—— 浅灰底、白面、hairline 边、紧凑行、几乎无阴影；radius 0/2px。
 - 配对字体：`plex-family` 目标，**偏离**为系统字体栈（离线环境不下载外网字体；见下 tokens `--font-text`）。
 
-## Signature：案件 6 步进度轨
+## Signature：首轮深度沟通转化 5 节点链路（案件主流程）
 
-- 案件详情页常显 6 个步骤节点：`建档 → 诊断 → 提纲 → 沟通 → 判定 → 反馈`（`data-step` ×6）。
+- 案件详情页 `/cases/<pk>/` 第一屏：链路总览横条（5 个节点 chip：`简历分析 → 网搜事实 → 动力/阻力分析 → 沟通要点 → 结构化话术`，`aria-current="step"` 标当前可做节点，状态徽标文字：未生成/待生成/已生成/已过期）→ 最终结果区 `data-final-result`（沟通要点摘要 + 结构化话术；未生成时为空态引导）→ 5 个节点面板。
+- 每个节点面板：`data-node="<key>"`、`data-node-status="missing|ready|generated|stale"`；桌面两栏（左输入 `data-node-input` / 右输出 `data-node-output`），≤960px 单列堆叠；节点 4 沟通要点在桌面也用单列，让 7 列判定表独占整行宽度；上游来源版本列表 `data-upstream="<node>"`；过期提示条 + 重新生成按钮；输出含模板 M1–M10 / R1–R10 / C1–C4 结构化表格。
+- 动作：`POST + CSRF + PRG`（成功重定向回归属页面 `#node-<key>`；失败按 400/404/502 重渲染错误横幅 `.form-errors`）；材料录入/删除、沟通要点判定回填（每点 3 个带 label 的控件：判定/强度/原话证据；`.chain-points` 控件高 44px，下拉最小宽 5.5rem、证据输入最小宽 16rem）。
+- 次级入口：原 6 步面试流程移入 `/cases/<pk>/interview/`，卡片头保留「面试流程（6 步）」链接；`/cases/<pk>/first-call/` 复用同一链路聚焦页。
+- 量测：1440 下 5 个节点 chip 同排可见且不重叠；1280 下节点 4 判定表与容器等宽、无表内横向滚动，判定/强度/证据三列控件完整显示；390 下页面 `scrollWidth ≤ innerWidth + 1`（宽表格包 `.table-wrap` 内滚）；每个节点区块同时含输入/输出区与动作按钮；ui-source-audit floor 0 high / 0 blocker；mobile-audit 0 high/critical/blocker。
+
+## Signature：案件 6 步进度轨（次级入口）
+
+- `/cases/<pk>/interview/` 常显 6 个步骤节点：`建档 → 诊断 → 提纲 → 沟通 → 判定 → 反馈`（`data-step` ×6）。
 - 当前步：`aria-current="step"` + accent 左边条 + semibold + 文字「当前」；已完成步 muted 且带 ✓；未来步淡灰。
 - 量测：1440 一屏 6 步同排可见；390 换行或横向内滚但**页面本身** `scrollWidth ≤ innerWidth + 1`。
 
@@ -40,5 +48,5 @@
 
 ## 验收方式
 
-- `bash scripts/verify_django_ui_audit.sh all`：`ui-source-audit`（源码扫描）+ `design-audit`（6 视口截图）+ `mobile-audit`，报告落 `docs/reviews/2026-12-26-django-rebuild-ui-*`。
-- 人工视觉评审落 `docs/reviews/2026-12-26-django-rebuild-ui-review.md`（六轴评分、首屏落点、accent 数量、是否通用、遗留问题），由 `review` 子命令校验必需章节。
+- `UI_AUDIT_PREFIX=2026-12-26-firstcall-chain UI_AUDIT_PAGES="login home case_list case_detail first_call" UI_SNAPSHOT_WITH_CHAIN=1 bash scripts/verify_django_ui_audit.sh all`：`ui-source-audit`（源码扫描）+ `design-audit`（6 视口截图）+ `mobile-audit`，报告落 `docs/reviews/2026-12-26-firstcall-chain-*`。
+- 人工视觉评审落 `docs/reviews/2026-12-26-firstcall-chain-ui-review.md`（六轴评分、首屏落点、accent 数量、是否通用、遗留问题），由 `review` 子命令校验必需章节。

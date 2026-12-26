@@ -119,6 +119,10 @@ _CALLPREP_MARKERS = ("沟通提纲", "must_ask", "talking_points")
 # 返回 {"findings": [...]} → VerdictLLMOut 校验失败 → 端点报错。
 _VERDICT_MARKERS = ("面试是否成功", "verdict")
 
+# 「首轮 5 节点链路（chain）」场景的标记：Django 适配器的固定标记行。
+# ⚠️ 排最前：链路的输入快照 JSON 里含简历/材料正文与模板字段名，必须先认领。
+_CHAIN_MARKERS = ("NODE_KEY:", "INPUT_JSON:")
+
 # 「首轮深度沟通（firstcall）要点」场景的标记。
 # ⚠️ **分流顺序排最前** —— 首轮提示词里带简历/材料正文，若先判抽取/诊断会被误认；
 # 它本身也不含任何其它场景标记。标记来自输出结构字段（firstcall/prompt.py 逐字一致）。
@@ -529,6 +533,206 @@ def build_first_call_payload(user_message: str) -> dict[str, Any]:
     }
 
 
+def _chain_parse(user_message: str) -> tuple[str, dict[str, Any]]:
+    """从链路提示词解析 ``NODE_KEY:`` 与 ``INPUT_JSON:``。"""
+    node = ""
+    raw = ""
+    for line in user_message.splitlines():
+        if line.startswith("NODE_KEY:"):
+            node = line.split(":", 1)[1].strip()
+        elif line.startswith("INPUT_JSON:"):
+            raw = line.split(":", 1)[1].strip()
+    try:
+        payload = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        payload = {}
+    return node, payload if isinstance(payload, dict) else {}
+
+
+def build_chain_payload(user_message: str) -> dict[str, Any]:
+    """构造「首轮 5 节点链路」各节点的合法 JSON（含 1 条非法来源与未知 key 供对齐验证）。"""
+    node, payload = _chain_parse(user_message)
+    key_pairs = _FIRSTCALL_KEY_RE.findall(user_message)
+    # system 与 user 都带模板清单 -> 按 key 去重保序，避免同 key 重复导致对齐失败
+    unique_pairs: list[tuple[str, str]] = []
+    seen_keys: set[str] = set()
+    for key, raw_name in key_pairs:
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        unique_pairs.append((key, raw_name.strip()))
+    m_pairs = [(key, name) for key, name in unique_pairs if key.startswith("M")]
+    r_pairs = [(key, name) for key, name in unique_pairs if key.startswith("R")]
+    c_pairs = [(key, name) for key, name in unique_pairs if key.startswith("C")]
+
+    candidate = payload.get("candidate") or {}
+    name = str(candidate.get("name") or "候选人")
+    company = str(candidate.get("company") or "当前公司")
+    position = str(candidate.get("position") or "当前职位")
+
+    if node == "resume_analysis":
+        resume_text = str(payload.get("resume_text") or "")
+        lines = [line.strip() for line in resume_text.splitlines() if line.strip()]
+        if not lines:
+            lines = ["候选人提供了简历文本"]
+        facts = [
+            {
+                "id": f"F{index}",
+                "content": f"[mock] 简历事实：{line[:80]}",
+                "value": "[mock] 用于首轮预判",
+            }
+            for index, line in enumerate(lines[:4], start=1)
+        ]
+        return {
+            "candidate_snapshot": f"[mock] {name}，现任{company}{position}",
+            "career_problem_type": "正常看机会",
+            "career_problem_reason": "[mock] 材料显示处于正常看机会阶段",
+            "call_goal": "先建深度链接",
+            "goal_reason": "[mock] 首轮先建立信任",
+            "facts": facts,
+            "notice_points": ["[mock] 先听再问，不开口推职位"],
+        }
+
+    if node == "web_research":
+        facts = []
+        materials = payload.get("materials") or []
+        for index, material in enumerate(materials, start=1):
+            if not isinstance(material, dict):
+                continue
+            content = str(material.get("content") or material.get("title") or "")
+            facts.append(
+                {
+                    "id": f"F{index}",
+                    "source_id": material.get("source_id", ""),
+                    "content": f"[mock] 网搜/内线事实：{content[:120]}",
+                    "value": "[mock] 用于切入与判断",
+                }
+            )
+        # 故意附带一条非法来源（S99）—— 服务端对齐应丢弃它
+        facts.append(
+            {
+                "id": "F99",
+                "source_id": "S99",
+                "content": "[mock] 无来源臆测（应被丢弃）",
+                "value": "[mock] 非法来源",
+            }
+        )
+        return {"facts": facts}
+
+    if node == "analysis":
+        first_fact = ""
+        ids = payload.get("valid_fact_ids") or []
+        if ids:
+            first_fact = str(ids[0])
+        basis = [first_fact] if first_fact else []
+
+        def _point(key: str, point_name: str, is_motivation: bool) -> dict[str, Any]:
+            return {
+                "key": key,
+                "name": point_name,
+                "prediction": f"[mock] {point_name} 预判（待电话核实）",
+                "basis_fact_ids": list(basis),
+                "light_question": f"[mock] 关于「{point_name}」您一般怎么考虑？",
+                "deep_question": "[mock] 如果外部机会在这点上有差异，您会怎么权衡？",
+                "hit_signal": "[mock] 主动给出具体事实或数字",
+                "leverage": f"[mock] 放大抓手：{point_name}" if is_motivation else "",
+                "elimination": "" if is_motivation else "[mock] 用可验证事实消除顾虑",
+                "verdict": "命中",
+                "strength": "强",
+                "evidence": "[mock] 模型臆测（应被服务端重置）",
+            }
+
+        return {
+            "entry_points": [
+                {
+                    "priority": 1,
+                    "type": "个人成果",
+                    "basis_fact_ids": list(basis),
+                    "script": "[mock] 切入点：看到您的经历，想先请教下您最看重的方向",
+                }
+            ],
+            "motivations": [_point(k, n, True) for k, n in m_pairs],
+            "resistances": [_point(k, n, False) for k, n in r_pairs],
+            "notice_points": ["[mock] 依据不足的点标待核实"],
+        }
+
+    if node == "talking_points":
+        upstream = payload.get("upstream") or {}
+        resume_out = upstream.get("resume_analysis") or {}
+        analysis = upstream.get("analysis") or {}
+
+        def _point_copy(item: dict[str, Any]) -> dict[str, Any]:
+            copied = dict(item)
+            copied.update({"verdict": "命中", "strength": "强", "evidence": "[mock] 模型臆测"})
+            return copied
+
+        return {
+            "candidate_snapshot": resume_out.get("candidate_snapshot")
+            or "[mock] 候选人速览",
+            "career_problem_type": resume_out.get("career_problem_type") or "正常看机会",
+            "career_problem_reason": resume_out.get("career_problem_reason") or "",
+            "call_goal": resume_out.get("call_goal") or "先建深度链接",
+            "goal_reason": resume_out.get("goal_reason") or "",
+            "entry_points": analysis.get("entry_points") or [],
+            "motivations": [_point_copy(p) for p in analysis.get("motivations") or [] if isinstance(p, dict)],
+            "resistances": [_point_copy(p) for p in analysis.get("resistances") or [] if isinstance(p, dict)],
+            "closing_checks": [
+                {
+                    "key": key,
+                    "name": point_name,
+                    "question": f"[mock] 可以这么问：{point_name}",
+                    "answer_hint": "[mock] 记录候选人原话",
+                }
+                for key, point_name in c_pairs
+            ],
+            "notice_points": ["[mock] 先听再问，不开口推职位"],
+        }
+
+    if node == "script":
+        upstream = payload.get("upstream") or {}
+        points_out = upstream.get("talking_points") or {}
+        entry_points = points_out.get("entry_points") or []
+        entry = ""
+        if entry_points and isinstance(entry_points[0], dict):
+            entry = str(entry_points[0].get("script") or "")
+        motivations = [p for p in points_out.get("motivations") or [] if isinstance(p, dict)]
+        resistances = [p for p in points_out.get("resistances") or [] if isinstance(p, dict)]
+        probes = [
+            {"key": str(p.get("key", "")), "probe": str(p.get("light_question", ""))}
+            for p in motivations[:3]
+        ]
+        probes.append({"key": "M99", "probe": "[mock] 未知 key（应被丢弃）"})
+        reframes = [
+            {
+                "key": str(p.get("key", "")),
+                "reframe": str(p.get("elimination") or p.get("prediction") or ""),
+            }
+            for p in resistances[:3]
+        ]
+        reframes.append({"key": "R99", "reframe": "[mock] 未知 key（应被丢弃）"})
+        return {
+            "opening_30s": "[mock] 开场 30 秒：X 老师您好，今天主要想了解您的状态和想法，不推职位",
+            "entry": entry or "[mock] 切入：看到您的经历，想先请教您目前最看重的方向",
+            "transition": "[mock] 过渡：今天主要想先了解您现在的工作状态和近两年打算",
+            "motivation_probes": probes,
+            "resistance_reframes": reframes,
+            "objection_handling": [
+                {
+                    "candidate_says": "我现在没打算换，只是看看",
+                    "response": "[mock] 没关系，不是来劝您跳的，先听听您的想法",
+                },
+                {
+                    "candidate_says": "你先把职位发我看看",
+                    "response": "[mock] 可以，发之前先花两分钟了解下您的方向",
+                },
+            ],
+            "closing_next_step": "[mock] 收尾：核对岗位细节并约定同步时间，确认可入职时间点",
+            "structured_pitch": "[mock] 结构化岗位推荐话术（开场不使用）",
+        }
+
+    return {}
+
+
 def build_draft_payload(user_message: str) -> dict[str, Any]:
     """构造「沟通草稿抽取」场景的响应载荷（CommunicationDraft 形状）。
 
@@ -589,6 +793,9 @@ def detect_scenario(messages: list[dict[str, Any]]) -> str:
     - str: ``extraction`` / ``diagnosis`` / ``callprep`` / ``draft`` / ``verdict`` / ``firstcall`` / ``unknown``。
     """
     text = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+    # 首轮 5 节点链路必须**最先判**：输入快照含简历/材料正文与模板字段名
+    if all(marker in text for marker in _CHAIN_MARKERS):
+        return "chain"
     # 首轮深度沟通必须**最先判**：它的提示词含简历/材料正文，极易被误认成抽取/诊断
     if any(marker in text for marker in _FIRSTCALL_MARKERS):
         return "firstcall"
@@ -651,7 +858,9 @@ class MockGatewayHandler(BaseHTTPRequestHandler):
         scenario = detect_scenario(messages)
         user_message = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
 
-        if scenario == "diagnosis":
+        if scenario == "chain":
+            content = build_chain_payload(user_message)
+        elif scenario == "diagnosis":
             content = build_diagnosis_payload(user_message, self.dimension_keys)
         elif scenario == "extraction":
             content = build_extraction_payload(user_message)

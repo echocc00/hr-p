@@ -509,6 +509,7 @@ code {
 
 .table-wrap {
   overflow-x: auto;
+  contain: paint;
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -743,4 +744,221 @@ code {
   .rail__toggle {
     display: none;
   }
+}
+
+/* Signature: 首轮深度沟通 5 节点链路 */
+.chain-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chain-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.chain-strip__item {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+}
+
+.chain-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--control-min-size);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  text-decoration: none;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.chain-chip:hover {
+  background: var(--color-surface-hover);
+}
+
+.chain-chip:active {
+  background: var(--color-surface-active);
+}
+
+.chain-chip[aria-current="step"] {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+}
+
+.chain-chip__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-pill);
+}
+
+.chain-chip__label {
+  overflow-wrap: anywhere;
+}
+
+.chain-chip .badge {
+  margin-inline-start: auto;
+}
+
+.badge--generated {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.badge--ready {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.badge--stale {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+.badge--missing {
+  color: var(--color-text-muted);
+}
+
+.chain-final,
+.chain-node {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chain-final__grid,
+.chain-node__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.chain-final__block,
+.chain-node__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.chain-node {
+  scroll-margin-top: var(--space-6);
+}
+
+.chain-node--stale {
+  border-inline-start: 3px solid var(--color-danger);
+}
+
+.chain-node__meta {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.chain-col__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.chain-subtitle {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.chain-list,
+.chain-facts,
+.chain-materials,
+.chain-refs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.chain-fact,
+.chain-material,
+.chain-refs li {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-subtle);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.chain-material {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.chain-refs li {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.chain-muted {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.chain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chain-points .field__select,
+.chain-points .field__input {
+  min-block-size: var(--control-min-size);
+}
+
+.chain-points .field__select {
+  min-inline-size: 5.5rem;
+}
+
+.chain-points .field__input {
+  min-inline-size: 16rem;
+}
+
+@media (min-width: 60em) {
+  .chain-final__grid,
+  .chain-node__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+}
+
+/* 判定表含 7 列可编辑控件，节点 4 独占整行宽度，避免 1280 视口下表内横向滚动 */
+section[data-node="talking_points"] .chain-node__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chain-points th:nth-child(4),
+.chain-points td:nth-child(4) {
+  white-space: nowrap;
 }

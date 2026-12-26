@@ -18,6 +18,31 @@ if TYPE_CHECKING:
     from .models import User
 
 
+class AccessDeniedError(PermissionDenied):
+    """``PermissionDenied`` carrying the audit context of a denied access.
+
+    ``assert_can_access`` logs the denial eagerly, but under
+    ``ATOMIC_REQUESTS`` the request transaction rolls back when this
+    exception escapes the view, discarding that row. The audit middleware
+    re-creates it from these fields once the original row is gone.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        actor: Any,
+        obj: Model,
+        action: str,
+        audit_id: int | None,
+    ) -> None:
+        super().__init__(message)
+        self.actor = actor
+        self.obj = obj
+        self.action = action
+        self.audit_id = audit_id
+
+
 def can_access(user: User | AbstractBaseUser | Any, obj: Model) -> bool:
     """Whether ``user`` may read/write ``obj`` under row-level data scope."""
     if not getattr(user, "is_authenticated", False):
@@ -45,7 +70,7 @@ def assert_can_access(
     if can_access(user, obj):
         return True
     actor = user if getattr(user, "is_authenticated", False) else None
-    log_event(
+    audit = log_event(
         actor=actor,
         action="permission_denied",
         obj=obj,
@@ -53,7 +78,13 @@ def assert_can_access(
     )
     label = obj._meta.label  # noqa: SLF001
     msg = f"Permission denied for {label} action={action}"
-    raise PermissionDenied(msg)
+    raise AccessDeniedError(
+        msg,
+        actor=actor,
+        obj=obj,
+        action=action,
+        audit_id=audit.pk,
+    )
 
 
 def _scoped_queryset(user: Any, model: type[Model]) -> QuerySet:

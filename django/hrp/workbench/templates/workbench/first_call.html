@@ -9,11 +9,5 @@
     <span aria-hidden="true">/</span>
     <span>首轮沟通</span>
   </nav>
-  <section class="panel" aria-labelledby="firstcall-heading">
-    <h2 id="firstcall-heading" class="panel__title">首轮沟通骨架</h2>
-    <p class="panel__text">案件 {{ case.code }} - {{ case.title }}</p>
-    <div class="placeholder-note" role="status">
-      首轮要点生成与对齐将在后续 phase 实现，当前仅保留页面骨架。
-    </div>
-  </section>
+  {% include "workbench/_firstcall_chain.html" %}
 {% endblock content %}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from http import HTTPStatus
+
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied
@@ -145,6 +147,22 @@ def test_assert_can_access_denies_and_audits(org):
     own_case = org["cases"]["self"]
     assert assert_can_access(u, own_case) is True
     assert AuditLog.objects.filter(action="permission_denied").count() == 1
+
+
+def test_forbidden_request_persists_permission_denied_audit(client, org):
+    """Regression: ATOMIC_REQUESTS rollback must not discard the denial audit."""
+    user = org["users"]["self"]
+    other_case = org["cases"]["other"]
+    client.force_login(user)
+
+    r = client.get(f"/cases/{other_case.pk}/")
+
+    assert r.status_code == HTTPStatus.FORBIDDEN
+    log = AuditLog.objects.get(action="permission_denied")
+    assert log.actor_id == user.pk
+    assert log.object_type == "cases.Case"
+    assert log.object_id == str(other_case.pk)
+    assert log.after == {"action": "view"}
 
 
 def test_bulk_update_only_touches_visible_rows(org):

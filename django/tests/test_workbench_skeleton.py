@@ -56,6 +56,7 @@ def test_anonymous_redirected_to_login(client, org):
         "/cases/",
         f"/cases/{org['own_case'].pk}/",
         f"/cases/{org['own_case'].pk}/first-call/",
+        f"/cases/{org['own_case'].pk}/interview/",
         "/rubric/",
         f"/htmx/cases/{org['own_case'].pk}/step/diagnosis/",
     ]:
@@ -86,10 +87,10 @@ def test_case_list_only_shows_visible_cases(client, org):
     assert "他组案件" not in body
 
 
-def test_case_detail_has_six_step_skeleton_and_htmx(client, org):
+def test_interview_page_has_six_step_skeleton_and_htmx(client, org):
     client.force_login(org["user"])
     case = org["own_case"]
-    r = client.get(f"/cases/{case.pk}/")
+    r = client.get(f"/cases/{case.pk}/interview/")
     assert r.status_code == HTTPStatus.OK
     body = r.content.decode()
     for key in STEP_KEYS:
@@ -132,13 +133,14 @@ def test_htmx_step_returns_partial(client, org):
     assert r.status_code == HTTPStatus.FORBIDDEN
 
 
-def test_first_call_placeholder_page(client, org):
+def test_first_call_page_shows_five_node_chain(client, org):
     client.force_login(org["user"])
     r = client.get(f"/cases/{org['own_case'].pk}/first-call/")
     assert r.status_code == HTTPStatus.OK
     body = r.content.decode()
     assert "首轮沟通" in body
-    assert "后续 phase 实现" in body
+    assert 'data-node="resume_analysis"' in body
+    assert "后续 phase 实现" not in body
 
 
 def test_rubric_list_empty_and_with_data(client, org):

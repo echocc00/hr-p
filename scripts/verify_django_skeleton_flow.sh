@@ -138,16 +138,26 @@ fi
 CASE_ID="$(grep -o '/cases/[0-9][0-9]*/' "$WORK_DIR/body" | head -n 1 | tr -dc '0-9')"
 [ -n "$CASE_ID" ] || fail "案件列表未找到 /cases/<id>/ 链接"
 
-assert_get "/cases/$CASE_ID/" "data-step=" -b "$WORK_DIR/jar"
+assert_get "/cases/$CASE_ID/" "data-node=" -b "$WORK_DIR/jar"
+for node in resume_analysis web_research analysis talking_points script; do
+  grep -q "data-node=\"$node\"" "$WORK_DIR/body" || fail "案件主流程缺少 data-node=\"$node\""
+done
+NODE_COUNT="$(grep -o 'data-node=' "$WORK_DIR/body" | wc -l | tr -d ' ')"
+[ "$NODE_COUNT" = "5" ] || fail "案件主流程 data-node 数期望 5，实际 $NODE_COUNT"
+grep -q 'data-final-result' "$WORK_DIR/body" || fail "案件主流程缺少 data-final-result"
+grep -q "面试流程（6 步）" "$WORK_DIR/body" || fail "案件主流程缺少 6 步次级入口"
+ok "案件主流程 200（5 节点链路 + 最终结果区 + 6 步次级入口）"
+
+assert_get "/cases/$CASE_ID/interview/" "data-step=" -b "$WORK_DIR/jar"
 for step in profile diagnosis callprep communication verdict feedback; do
-  grep -q "data-step=\"$step\"" "$WORK_DIR/body" || fail "案件详情缺少 data-step=\"$step\""
+  grep -q "data-step=\"$step\"" "$WORK_DIR/body" || fail "面试流程页缺少 data-step=\"$step\""
 done
 STEP_COUNT="$(grep -o 'data-step=' "$WORK_DIR/body" | wc -l | tr -d ' ')"
-[ "$STEP_COUNT" = "6" ] || fail "案件详情 data-step 数期望 6，实际 $STEP_COUNT"
-grep -q 'aria-current="step"' "$WORK_DIR/body" || fail "案件详情当前步缺少 aria-current=\"step\""
-grep -q 'hx-get=' "$WORK_DIR/body" || fail "案件详情缺少 hx-get"
-grep -q 'hx-target="#step-panel"' "$WORK_DIR/body" || fail "案件详情缺少 hx-target"
-ok "案件详情 200（6 步进度轨 + aria-current + hx-get/hx-target）"
+[ "$STEP_COUNT" = "6" ] || fail "面试流程页 data-step 数期望 6，实际 $STEP_COUNT"
+grep -q 'aria-current="step"' "$WORK_DIR/body" || fail "面试流程页当前步缺少 aria-current=\"step\""
+grep -q 'hx-get=' "$WORK_DIR/body" || fail "面试流程页缺少 hx-get"
+grep -q 'hx-target="#step-panel"' "$WORK_DIR/body" || fail "面试流程页缺少 hx-target"
+ok "面试流程页 200（6 步进度轨 + aria-current + hx-get/hx-target）"
 
 assert_get "/htmx/cases/$CASE_ID/step/diagnosis/" "后续阶段" -b "$WORK_DIR/jar"
 if grep -q "<html" "$WORK_DIR/body"; then
@@ -155,7 +165,9 @@ if grep -q "<html" "$WORK_DIR/body"; then
 fi
 ok "HTMX 片段不含 <html>"
 
-assert_get "/cases/$CASE_ID/first-call/" "后续 phase 实现" -b "$WORK_DIR/jar"
+assert_get "/cases/$CASE_ID/first-call/" 'data-node="resume_analysis"' -b "$WORK_DIR/jar"
+grep -q 'data-final-result' "$WORK_DIR/body" || fail "首轮沟通页缺少 data-final-result"
+ok "首轮沟通页 200（复用 5 节点链路）"
 assert_get "/rubric/" "猎头辅导评分表" -b "$WORK_DIR/jar"
 
 MISSING_CODE="$(curl -sS -o /dev/null -w '%{http_code}' -b "$WORK_DIR/jar" "$BASE/cases/999999/")"

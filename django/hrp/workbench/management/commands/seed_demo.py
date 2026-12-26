@@ -11,6 +11,7 @@ from hrp.accounts.models import Team
 from hrp.accounts.models import User
 from hrp.cases.models import Candidate
 from hrp.cases.models import Case
+from hrp.cases.models import Resume
 from hrp.rubric.models import RubricCriterion
 from hrp.rubric.models import RubricVersion
 
@@ -96,9 +97,21 @@ class Command(BaseCommand):
                 "stage": Case.Stage.CALLPREP,
             },
         )
-        Candidate.objects.get_or_create(
+        candidate_one, _ = Candidate.objects.get_or_create(
             case=case_one,
             defaults={"name": "张三", "company": "某科技", "position": "后端工程师"},
+        )
+        Resume.objects.get_or_create(
+            candidate=candidate_one,
+            file_name="demo-resume.txt",
+            defaults={
+                "raw_text": (
+                    "张三\n某科技 后端工程师\n"
+                    "五年后端经验, 负责支付核心服务设计与重构.\n"
+                    "主导过核心系统重构与稳定性治理."
+                ),
+                "is_primary": True,
+            },
         )
         Candidate.objects.get_or_create(
             case=case_two,

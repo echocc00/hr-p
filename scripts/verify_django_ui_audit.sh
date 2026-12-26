@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # UI 审计包装脚本（AC-6/7/8/9）
 # 子命令：source | design | mobile | review | all
-# 环境变量覆盖：UI_DESIGN_DIR、NODE_PATH、UI_REVIEW_FILE、UI_REVIEW_RUBRIC、UI_SNAPSHOT_USER
+# 环境变量覆盖：UI_DESIGN_DIR、NODE_PATH、UI_REVIEW_FILE、UI_REVIEW_RUBRIC、UI_SNAPSHOT_USER、
+#               UI_AUDIT_PREFIX、UI_AUDIT_PAGES、UI_SNAPSHOT_WITH_CHAIN
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,7 +10,7 @@ DJANGO_DIR="$ROOT/django"
 UI_DESIGN_DIR="${UI_DESIGN_DIR:-/Users/mac/doc/Obsidian/nas/nas/_ai/skills/quality/ui-design}"
 NODE_PATH="${NODE_PATH:-/Users/mac/.local/lib/node_modules}"
 REVIEWS_DIR="$ROOT/docs/reviews"
-PREFIX="2026-12-26-django-rebuild"
+PREFIX="${UI_AUDIT_PREFIX:-2026-12-26-django-rebuild}"
 SOURCE_MD="$REVIEWS_DIR/$PREFIX-ui-source.md"
 SOURCE_JSON="$REVIEWS_DIR/$PREFIX-ui-source.json"
 DESIGN_OUT="$REVIEWS_DIR/$PREFIX-ui"
@@ -17,7 +18,7 @@ MOBILE_OUT="$REVIEWS_DIR/$PREFIX-mobile"
 REVIEW_FILE="${UI_REVIEW_FILE:-$REVIEWS_DIR/$PREFIX-ui-review.md}"
 REVIEW_RUBRIC="${UI_REVIEW_RUBRIC:-$REVIEWS_DIR/$PREFIX-ui-rubric.json}"
 SNAPSHOT_USER="${UI_SNAPSHOT_USER:-demo_consultant}"
-PAGES="login home case_list case_detail"
+PAGES="${UI_AUDIT_PAGES:-login home case_list case_detail}"
 
 export NODE_PATH
 export PYTHONDONTWRITEBYTECODE=1
@@ -114,10 +115,14 @@ start_server_and_snapshots() {
     tail -n 30 "$WORK_DIR/server.log" >&2 || true
     fail "runserver 未在 30s 内就绪"
   fi
+  local snapshot_extra=()
+  if [ "${UI_SNAPSHOT_WITH_CHAIN:-0}" = "1" ]; then
+    snapshot_extra+=(--with-chain)
+  fi
   uv run python manage.py render_ui_snapshots \
     --out "$WORK_DIR/snapshots" \
     --static-base "$base" \
-    --username "$SNAPSHOT_USER" >"$WORK_DIR/snapshots.log" 2>&1 || {
+    --username "$SNAPSHOT_USER" "${snapshot_extra[@]}" >"$WORK_DIR/snapshots.log" 2>&1 || {
     cat "$WORK_DIR/snapshots.log" >&2
     fail "render_ui_snapshots 失败"
   }

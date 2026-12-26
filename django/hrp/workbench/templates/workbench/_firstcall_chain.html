@@ -1,0 +1,520 @@
+{% if error_message %}
+  <div class="form-errors" role="alert">{{ error_message }}</div>
+{% endif %}
+<section class="panel chain-overview" aria-labelledby="chain-heading">
+  <div class="panel__head">
+    <h2 id="chain-heading" class="panel__title">首轮深度沟通转化链路</h2>
+    <a class="btn btn--ghost" href="{% url 'workbench:interview' case.pk %}">面试流程（6 步）</a>
+  </div>
+  <p class="panel__text">案件 {{ case.code }} · {{ case.title }}：按 5 个节点逐级输入与生成，下游自动消费上游输出；上游更新后下游标记过期。</p>
+  <ol class="chain-strip" aria-label="首轮沟通 5 节点链路">
+    {% for item in chain.items %}
+      <li class="chain-strip__item">
+        <a
+          class="chain-chip chain-chip--{{ item.status }}"
+          href="#node-{{ item.key }}"
+          {% if item.key == current_node %}aria-current="step"{% endif %}
+        >
+          <span class="chain-chip__num" aria-hidden="true">{{ forloop.counter }}</span>
+          <span class="chain-chip__label">{{ item.label }}</span>
+          <span class="badge badge--{{ item.status }}">{{ item.status_label }}</span>
+        </a>
+      </li>
+    {% endfor %}
+  </ol>
+</section>
+
+{% if final_script %}
+  <section class="panel chain-final" data-final-result aria-labelledby="final-heading">
+    <div class="panel__head">
+      <h2 id="final-heading" class="panel__title">最终结果：沟通要点与结构化话术</h2>
+      {% if final_script_node.is_stale %}
+        <span class="badge badge--stale">已过期</span>
+      {% else %}
+        <span class="badge badge--generated">已生成</span>
+      {% endif %}
+    </div>
+    {% if final_script_node.is_stale %}
+      <div class="placeholder-note" role="status">
+        结构化话术已过期：{{ final_script_node.stale_reason }}。请重新生成上游节点与结构化话术后再使用。
+      </div>
+    {% endif %}
+    <div class="chain-final__grid">
+      <div class="chain-final__block">
+        <h3 class="chain-col__title">沟通要点摘要</h3>
+        {% if final_points %}
+          <p><strong>候选人速览：</strong>{{ final_points.candidate_snapshot }}</p>
+          <p><strong>职业问题类型：</strong>{{ final_points.career_problem_type }}（{{ final_points.career_problem_reason }}）</p>
+          <p><strong>本次通话目标：</strong>{{ final_points.call_goal }}（{{ final_points.goal_reason }}）</p>
+          <h4 class="chain-subtitle">切入点</h4>
+          <ul class="chain-list">
+            {% for ep in final_points.entry_points %}
+              <li><span class="badge">{{ ep.priority }}</span> {{ ep.type }}：{{ ep.script }} <span class="chain-muted">（{{ ep.basis_status }}）</span></li>
+            {% empty %}
+              <li class="chain-muted">暂无切入点</li>
+            {% endfor %}
+          </ul>
+          <h4 class="chain-subtitle">命中的动力</h4>
+          <ul class="chain-list">
+            {% for p in final_summary.hit_motivations %}
+              <li><span class="badge">{{ p.key }}</span> {{ p.name }}（{{ p.strength|default:"—" }}）{{ p.evidence }}</li>
+            {% empty %}
+              <li class="chain-muted">暂无命中动力（可在沟通要点节点回填判定后同步）</li>
+            {% endfor %}
+          </ul>
+          <h4 class="chain-subtitle">命中的阻力</h4>
+          <ul class="chain-list">
+            {% for p in final_summary.hit_resistances %}
+              <li><span class="badge">{{ p.key }}</span> {{ p.name }}（{{ p.strength|default:"—" }}）{{ p.evidence }}</li>
+            {% empty %}
+              <li class="chain-muted">暂无命中阻力（可在沟通要点节点回填判定后同步）</li>
+            {% endfor %}
+          </ul>
+          <p class="chain-muted">待确认 {{ final_summary.pending_count }} 项 · 已排除 {{ final_summary.excluded_count }} 项</p>
+          <h4 class="chain-subtitle">收尾必确认四项</h4>
+          <ul class="chain-list">
+            {% for c in final_points.closing_checks %}
+              <li><span class="badge">{{ c.key }}</span> {{ c.name }}：{{ c.question }}</li>
+            {% endfor %}
+          </ul>
+          {% if final_points.notice_points %}
+            <h4 class="chain-subtitle">注意点</h4>
+            <ul class="chain-list">
+              {% for note in final_points.notice_points %}
+                <li>{{ note }}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        {% endif %}
+      </div>
+      <div class="chain-final__block">
+        <h3 class="chain-col__title">结构化话术</h3>
+        <h4 class="chain-subtitle">开场（30 秒，不推职位）</h4>
+        <p>{{ final_script.opening_30s }}</p>
+        <h4 class="chain-subtitle">切入</h4>
+        <p>{{ final_script.entry }}</p>
+        <h4 class="chain-subtitle">过渡到排查</h4>
+        <p>{{ final_script.transition }}</p>
+        <h4 class="chain-subtitle">动力试探话术</h4>
+        <ul class="chain-list">
+          {% for probe in final_script.motivation_probes %}
+            <li><span class="badge">{{ probe.key }}</span> {{ probe.probe }}</li>
+          {% empty %}
+            <li class="chain-muted">暂无动力试探话术</li>
+          {% endfor %}
+        </ul>
+        <h4 class="chain-subtitle">阻力消除话术</h4>
+        <ul class="chain-list">
+          {% for reframe in final_script.resistance_reframes %}
+            <li><span class="badge">{{ reframe.key }}</span> {{ reframe.reframe }}</li>
+          {% empty %}
+            <li class="chain-muted">暂无阻力消除话术</li>
+          {% endfor %}
+        </ul>
+        <h4 class="chain-subtitle">常见异议应对</h4>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>候选人说</th><th>应对</th></tr>
+            </thead>
+            <tbody>
+              {% for objection in final_script.objection_handling %}
+                <tr><td>{{ objection.candidate_says }}</td><td>{{ objection.response }}</td></tr>
+              {% empty %}
+                <tr><td colspan="2">暂无异议应对</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <h4 class="chain-subtitle">收尾与下一步</h4>
+        <p>{{ final_script.closing_next_step }}</p>
+        <h4 class="chain-subtitle">结构化岗位推荐话术（不用于开场）</h4>
+        <p>{{ final_script.structured_pitch }}</p>
+      </div>
+    </div>
+  </section>
+{% else %}
+  <section class="panel chain-final" data-final-result aria-labelledby="final-heading">
+    <div class="panel__head">
+      <h2 id="final-heading" class="panel__title">最终结果：沟通要点与结构化话术</h2>
+      <span class="badge badge--missing">未生成</span>
+    </div>
+    <div class="empty-state">
+      <p class="empty-state__title">还没有最终结果</p>
+      <p class="empty-state__text">按顺序完成 5 个节点并生成结构化话术后，这里会汇总沟通要点摘要与可照念的话术。</p>
+    </div>
+  </section>
+{% endif %}
+
+{% for item in chain.items %}
+  <section
+    class="panel chain-node chain-node--{{ item.status }}"
+    id="node-{{ item.key }}"
+    data-node="{{ item.key }}"
+    data-node-status="{{ item.status }}"
+    aria-labelledby="node-title-{{ item.key }}"
+  >
+    <div class="panel__head">
+      <h3 class="panel__title" id="node-title-{{ item.key }}">{{ forloop.counter }}. {{ item.label }}</h3>
+      <span class="badge badge--{{ item.status }}">{{ item.status_label }}</span>
+    </div>
+    <p class="chain-node__meta">
+      上游：{% if item.upstream_labels %}{{ item.upstream_labels|join:"、" }}{% else %}无（起点节点）{% endif %}
+      · 当前版本：{% if item.latest %}v{{ item.latest.version }}{% else %}—{% endif %}
+    </p>
+    {% if item.status == "stale" %}
+      <div class="placeholder-note" role="status">该节点已过期：{{ item.latest.stale_reason }}。</div>
+    {% elif item.status == "missing" %}
+      <div class="placeholder-note" role="status">{{ item.reason }}</div>
+    {% elif not item.ready %}
+      <div class="placeholder-note" role="status">上游尚未就绪：请先重新生成上游节点。</div>
+    {% endif %}
+    <div class="chain-node__grid">
+      <div class="chain-node__col" data-node-input>
+        <h4 class="chain-col__title">输入</h4>
+        {% if item.key == "resume_analysis" %}
+          <form class="form" method="post" action="{% url 'workbench:firstcall_generate' case.pk 'resume_analysis' %}">
+            {% csrf_token %}
+            <input type="hidden" name="page" value="{{ chain_page }}" />
+            <div class="field">
+              <label class="field__label" for="resume-text">简历文本</label>
+              <textarea class="field__textarea" id="resume-text" name="resume_text" rows="5" placeholder="粘贴或填写候选人简历文本">{{ form_data.resume_text|default:resume_text_default }}</textarea>
+            </div>
+            <div class="field">
+              <label class="field__label" for="jd-text">岗位 JD（可选）</label>
+              <textarea class="field__textarea" id="jd-text" name="jd_text" rows="2">{{ form_data.jd_text|default:jd_text_default }}</textarea>
+            </div>
+            <div class="chain-actions">
+              <button class="btn btn--primary" type="submit">{% if item.latest %}重新生成简历分析{% else %}生成简历分析{% endif %}</button>
+            </div>
+          </form>
+        {% elif item.key == "web_research" %}
+          <ul class="chain-materials" aria-label="已录入材料">
+            {% for m in materials %}
+              <li class="chain-material">
+                <div>
+                  <strong>{{ m.title }}</strong>
+                  <span class="badge">{{ m.get_source_type_display }}</span>
+                  <span class="badge">可信度 {{ m.credibility }}</span>
+                  {% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noreferrer noopener">出处链接</a>{% endif %}
+                  <p class="chain-muted">{{ m.content|truncatechars:120 }}</p>
+                </div>
+                <form method="post" action="{% url 'workbench:firstcall_material_delete' case.pk m.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="page" value="{{ chain_page }}" />
+                  <button class="btn btn--ghost" type="submit" aria-label="删除材料 {{ m.title }}">删除材料</button>
+                </form>
+              </li>
+            {% empty %}
+              <li class="chain-muted">还没有材料：先在下方录入至少一条网搜/内线材料。</li>
+            {% endfor %}
+          </ul>
+          <form class="form" method="post" action="{% url 'workbench:firstcall_material_add' case.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="page" value="{{ chain_page }}" />
+            <div class="field">
+              <label class="field__label" for="material-source-type">来源类型</label>
+              <select class="field__select" id="material-source-type" name="source_type">
+                {% for value, label in source_type_choices %}
+                  <option value="{{ value }}" {% if form_data.source_type == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="material-credibility">可信度</label>
+              <select class="field__select" id="material-credibility" name="credibility">
+                {% for value, label in credibility_choices %}
+                  <option value="{{ value }}" {% if form_data.credibility == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="material-title">材料标题</label>
+              <input class="field__input" id="material-title" name="title" type="text" value="{{ form_data.title|default:'' }}" />
+            </div>
+            <div class="field">
+              <label class="field__label" for="material-url">出处链接（可选）</label>
+              <input class="field__input" id="material-url" name="url" type="url" value="{{ form_data.url|default:'' }}" />
+            </div>
+            <div class="field">
+              <label class="field__label" for="material-content">材料内容</label>
+              <textarea class="field__textarea" id="material-content" name="content" rows="3">{{ form_data.content|default:'' }}</textarea>
+            </div>
+            <div class="chain-actions">
+              <button class="btn" type="submit">添加网搜材料</button>
+            </div>
+          </form>
+          <form method="post" action="{% url 'workbench:firstcall_generate' case.pk 'web_research' %}">
+            {% csrf_token %}
+            <input type="hidden" name="page" value="{{ chain_page }}" />
+            <button class="btn btn--primary" type="submit" {% if not item.ready %}disabled{% endif %}>{% if item.latest %}重新生成网搜事实{% else %}生成网搜事实{% endif %}</button>
+          </form>
+        {% else %}
+          <p class="chain-muted">上游输出快照会随生成请求自动带入本节点输入。</p>
+          <form class="form" method="post" action="{% url 'workbench:firstcall_generate' case.pk item.key %}">
+            {% csrf_token %}
+            <input type="hidden" name="page" value="{{ chain_page }}" />
+            <div class="chain-actions">
+              <button class="btn btn--primary" type="submit" {% if not item.ready %}disabled{% endif %}>{% if item.latest %}重新生成{{ item.label }}{% else %}生成{{ item.label }}{% endif %}</button>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+      <div class="chain-node__col" data-node-output>
+        <h4 class="chain-col__title">输出</h4>
+        {% if item.latest %}
+          {% if item.refs %}
+            <ul class="chain-refs" aria-label="上游来源版本">
+              {% for ref in item.refs %}
+                <li data-upstream="{{ ref.node }}">上游 {{ ref.label }} v{{ ref.version }}（ID {{ ref.id }}）</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+          {% if item.key == "resume_analysis" %}
+            <p><strong>候选人速览：</strong>{{ item.latest.output_payload.candidate_snapshot }}</p>
+            <p><strong>职业问题类型：</strong>{{ item.latest.output_payload.career_problem_type }} <span class="chain-muted">{{ item.latest.output_payload.career_problem_reason }}</span></p>
+            <p><strong>本次通话目标：</strong>{{ item.latest.output_payload.call_goal }} <span class="chain-muted">{{ item.latest.output_payload.goal_reason }}</span></p>
+            <h5 class="chain-subtitle">事实（R*）</h5>
+            <ul class="chain-facts">
+              {% for fact in item.latest.output_payload.facts %}
+                <li class="chain-fact"><span class="badge">{{ fact.id }}</span> {{ fact.content }} <span class="chain-muted">{{ fact.value }}</span></li>
+              {% empty %}
+                <li class="chain-muted">未抽出简历事实</li>
+              {% endfor %}
+            </ul>
+            {% if item.latest.output_payload.notice_points %}
+              <ul class="chain-list">
+                {% for note in item.latest.output_payload.notice_points %}
+                  <li>{{ note }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          {% elif item.key == "web_research" %}
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>编号</th><th>事实</th><th>作用</th><th>来源</th><th>可信度</th><th>链接</th></tr>
+                </thead>
+                <tbody>
+                  {% for fact in item.latest.output_payload.facts %}
+                    <tr>
+                      <td>{{ fact.id }}</td>
+                      <td>{{ fact.content }}</td>
+                      <td>{{ fact.value }}</td>
+                      <td>{{ fact.title }}（{{ fact.source_id }}）</td>
+                      <td>{{ fact.credibility }}</td>
+                      <td>{% if fact.url %}<a href="{{ fact.url }}" target="_blank" rel="noreferrer noopener">出处</a>{% else %}—{% endif %}</td>
+                    </tr>
+                  {% empty %}
+                    <tr><td colspan="6">模型未抽出可追溯事实，请补充材料后重新生成。</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% elif item.key == "analysis" %}
+            <h5 class="chain-subtitle">切入点</h5>
+            <ul class="chain-list">
+              {% for ep in item.latest.output_payload.entry_points %}
+                <li><span class="badge">{{ ep.priority }}</span> {{ ep.type }}：{{ ep.script }} <span class="chain-muted">（{{ ep.basis_status }}）</span></li>
+              {% endfor %}
+            </ul>
+            <h5 class="chain-subtitle">动力点（M1–M10）</h5>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>编号</th><th>名称</th><th>预判</th><th>依据</th><th>轻问</th><th>深问</th><th>命中信号</th><th>放大抓手</th></tr>
+                </thead>
+                <tbody>
+                  {% for p in item.latest.output_payload.motivations %}
+                    <tr>
+                      <td>{{ p.key }}</td>
+                      <td>{{ p.name }}</td>
+                      <td>{{ p.prediction }}</td>
+                      <td>{{ p.basis_status }}</td>
+                      <td>{{ p.light_question }}</td>
+                      <td>{{ p.deep_question }}</td>
+                      <td>{{ p.hit_signal }}</td>
+                      <td>{{ p.leverage }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <h5 class="chain-subtitle">阻力点（R1–R10）</h5>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>编号</th><th>名称</th><th>预判</th><th>依据</th><th>轻问</th><th>深问</th><th>命中信号</th><th>消除方向</th></tr>
+                </thead>
+                <tbody>
+                  {% for p in item.latest.output_payload.resistances %}
+                    <tr>
+                      <td>{{ p.key }}</td>
+                      <td>{{ p.name }}</td>
+                      <td>{{ p.prediction }}</td>
+                      <td>{{ p.basis_status }}</td>
+                      <td>{{ p.light_question }}</td>
+                      <td>{{ p.deep_question }}</td>
+                      <td>{{ p.hit_signal }}</td>
+                      <td>{{ p.elimination }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% if item.latest.output_payload.notice_points %}
+              <ul class="chain-list">
+                {% for note in item.latest.output_payload.notice_points %}
+                  <li>{{ note }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          {% elif item.key == "talking_points" %}
+            <p><strong>候选人速览：</strong>{{ item.latest.output_payload.candidate_snapshot }}</p>
+            <p><strong>职业问题类型：</strong>{{ item.latest.output_payload.career_problem_type }} · <strong>本次通话目标：</strong>{{ item.latest.output_payload.call_goal }}</p>
+            <h5 class="chain-subtitle">切入点</h5>
+            <ul class="chain-list">
+              {% for ep in item.latest.output_payload.entry_points %}
+                <li><span class="badge">{{ ep.priority }}</span> {{ ep.type }}：{{ ep.script }} <span class="chain-muted">（{{ ep.basis_status }}）</span></li>
+              {% endfor %}
+            </ul>
+            <form method="post" action="{% url 'workbench:firstcall_talking_point_judgments' case.pk %}" class="form">
+              {% csrf_token %}
+              <input type="hidden" name="page" value="{{ chain_page }}" />
+              <div class="table-wrap">
+                <table class="data-table chain-points">
+                  <thead>
+                    <tr><th>编号</th><th>要点</th><th>预判</th><th>依据</th><th>判定</th><th>强度</th><th>原话 / 证据</th></tr>
+                  </thead>
+                  <tbody>
+                    {% for p in item.latest.output_payload.motivations %}
+                      <tr>
+                        <td>{{ p.key }}</td>
+                        <td>{{ p.name }}</td>
+                        <td>{{ p.prediction }}</td>
+                        <td>{{ p.basis_status }}</td>
+                        <td>
+                          <label class="visually-hidden" for="judgment-{{ p.key }}-verdict">{{ p.key }} 判定</label>
+                          <select class="field__select" id="judgment-{{ p.key }}-verdict" name="judgment-{{ p.key }}-verdict">
+                            <option value="待确认" {% if p.verdict == "待确认" %}selected{% endif %}>待确认</option>
+                            <option value="命中" {% if p.verdict == "命中" %}selected{% endif %}>命中</option>
+                            <option value="排除" {% if p.verdict == "排除" %}selected{% endif %}>排除</option>
+                          </select>
+                        </td>
+                        <td>
+                          <label class="visually-hidden" for="judgment-{{ p.key }}-strength">{{ p.key }} 强度</label>
+                          <select class="field__select" id="judgment-{{ p.key }}-strength" name="judgment-{{ p.key }}-strength">
+                            <option value="" {% if not p.strength %}selected{% endif %}>—</option>
+                            <option value="强" {% if p.strength == "强" %}selected{% endif %}>强</option>
+                            <option value="中" {% if p.strength == "中" %}selected{% endif %}>中</option>
+                            <option value="弱" {% if p.strength == "弱" %}selected{% endif %}>弱</option>
+                          </select>
+                        </td>
+                        <td>
+                          <label class="visually-hidden" for="judgment-{{ p.key }}-evidence">{{ p.key }} 证据</label>
+                          <input class="field__input" id="judgment-{{ p.key }}-evidence" name="judgment-{{ p.key }}-evidence" type="text" value="{{ p.evidence }}" />
+                        </td>
+                      </tr>
+                    {% endfor %}
+                    {% for p in item.latest.output_payload.resistances %}
+                      <tr>
+                        <td>{{ p.key }}</td>
+                        <td>{{ p.name }}</td>
+                        <td>{{ p.prediction }}</td>
+                        <td>{{ p.basis_status }}</td>
+                        <td>
+                          <label class="visually-hidden" for="judgment-{{ p.key }}-verdict">{{ p.key }} 判定</label>
+                          <select class="field__select" id="judgment-{{ p.key }}-verdict" name="judgment-{{ p.key }}-verdict">
+                            <option value="待确认" {% if p.verdict == "待确认" %}selected{% endif %}>待确认</option>
+                            <option value="命中" {% if p.verdict == "命中" %}selected{% endif %}>命中</option>
+                            <option value="排除" {% if p.verdict == "排除" %}selected{% endif %}>排除</option>
+                          </select>
+                        </td>
+                        <td>
+                          <label class="visually-hidden" for="judgment-{{ p.key }}-strength">{{ p.key }} 强度</label>
+                          <select class="field__select" id="judgment-{{ p.key }}-strength" name="judgment-{{ p.key }}-strength">
+                            <option value="" {% if not p.strength %}selected{% endif %}>—</option>
+                            <option value="强" {% if p.strength == "强" %}selected{% endif %}>强</option>
+                            <option value="中" {% if p.strength == "中" %}selected{% endif %}>中</option>
+                            <option value="弱" {% if p.strength == "弱" %}selected{% endif %}>弱</option>
+                          </select>
+                        </td>
+                        <td>
+                          <label class="visually-hidden" for="judgment-{{ p.key }}-evidence">{{ p.key }} 证据</label>
+                          <input class="field__input" id="judgment-{{ p.key }}-evidence" name="judgment-{{ p.key }}-evidence" type="text" value="{{ p.evidence }}" />
+                        </td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              <div class="chain-actions">
+                <button class="btn" type="submit">保存判定</button>
+              </div>
+            </form>
+            <h5 class="chain-subtitle">收尾必确认四项（C1–C4）</h5>
+            <ul class="chain-list">
+              {% for c in item.latest.output_payload.closing_checks %}
+                <li><span class="badge">{{ c.key }}</span> {{ c.name }}：{{ c.question }}</li>
+              {% endfor %}
+            </ul>
+            {% if item.latest.output_payload.notice_points %}
+              <ul class="chain-list">
+                {% for note in item.latest.output_payload.notice_points %}
+                  <li>{{ note }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          {% elif item.key == "script" %}
+            <h5 class="chain-subtitle">开场（30 秒，不推职位）</h5>
+            <p>{{ item.latest.output_payload.opening_30s }}</p>
+            <h5 class="chain-subtitle">切入</h5>
+            <p>{{ item.latest.output_payload.entry }}</p>
+            <h5 class="chain-subtitle">过渡到排查</h5>
+            <p>{{ item.latest.output_payload.transition }}</p>
+            <h5 class="chain-subtitle">动力试探话术</h5>
+            <ul class="chain-list">
+              {% for probe in item.latest.output_payload.motivation_probes %}
+                <li><span class="badge">{{ probe.key }}</span> {{ probe.probe }}</li>
+              {% empty %}
+                <li class="chain-muted">暂无动力试探话术</li>
+              {% endfor %}
+            </ul>
+            <h5 class="chain-subtitle">阻力消除话术</h5>
+            <ul class="chain-list">
+              {% for reframe in item.latest.output_payload.resistance_reframes %}
+                <li><span class="badge">{{ reframe.key }}</span> {{ reframe.reframe }}</li>
+              {% empty %}
+                <li class="chain-muted">暂无阻力消除话术</li>
+              {% endfor %}
+            </ul>
+            <h5 class="chain-subtitle">常见异议应对</h5>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>候选人说</th><th>应对</th></tr>
+                </thead>
+                <tbody>
+                  {% for objection in item.latest.output_payload.objection_handling %}
+                    <tr><td>{{ objection.candidate_says }}</td><td>{{ objection.response }}</td></tr>
+                  {% empty %}
+                    <tr><td colspan="2">暂无异议应对</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <h5 class="chain-subtitle">收尾与下一步</h5>
+            <p>{{ item.latest.output_payload.closing_next_step }}</p>
+            <h5 class="chain-subtitle">结构化岗位推荐话术（不用于开场）</h5>
+            <p>{{ item.latest.output_payload.structured_pitch }}</p>
+          {% endif %}
+        {% else %}
+          <div class="empty-state">
+            <p class="empty-state__title">尚未生成</p>
+            <p class="empty-state__text">{% if item.reason %}{{ item.reason }}{% else %}完成左侧输入后点击生成按钮。{% endif %}</p>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+{% endfor %}

@@ -4,6 +4,7 @@ import json
 import re
 from http import HTTPStatus
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
@@ -12,8 +13,15 @@ from django.test import Client
 from django.urls import reverse
 
 from hrp.cases.models import Case
+from hrp.cases.models import Resume
+from hrp.firstcall import services as firstcall_services
+from hrp.firstcall.constants import NODE_ORDER
+from hrp.firstcall.models import FirstCallMaterial
+from hrp.firstcall.models import FirstCallNode
+from hrp.integrations.llm import FakeLLMClient
 
 STATIC_RE = re.compile(r'(?P<quote>["\'])/static/')
+SNAPSHOT_RESUME_TEXT = "快照用合成简历\n负责核心服务设计与交付"
 
 
 class Command(BaseCommand):
@@ -31,6 +39,13 @@ class Command(BaseCommand):
             default="demo_consultant",
             help="用于渲染登录后页面的用户名(需已存在且至少有一个可见案件)",
         )
+        parser.add_argument(
+            "--with-chain",
+            action="store_true",
+            help=(
+                "用本地假模型为首个可见案件生成 5 节点链路(幂等: 最新行非 stale 则跳过)"
+            ),
+        )
 
     def handle(self, *args, **options) -> None:
         out_dir = Path(options["out"])
@@ -47,6 +62,8 @@ class Command(BaseCommand):
         if case is None:
             msg = f"用户 {username} 没有可见案件; 请先运行 seed_demo"
             raise CommandError(msg)
+        if options["with_chain"]:
+            self._ensure_chain(case, user)
 
         manifest = []
         anonymous = Client(SERVER_NAME="127.0.0.1")
@@ -62,6 +79,7 @@ class Command(BaseCommand):
             ("home", reverse("workbench:home")),
             ("case_list", reverse("workbench:case_list")),
             ("case_detail", reverse("workbench:case_detail", args=[case.pk])),
+            ("first_call", reverse("workbench:first_call", args=[case.pk])),
         ]
         for name, url in pages:
             manifest.append(self._write(out_dir, name, authed.get(url), static_base))
@@ -78,6 +96,50 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(f"已渲染 {len(manifest)} 个页面快照到 {out_dir}"),
         )
+
+    def _ensure_chain(self, case: Case, user) -> None:
+        with patch(
+            "hrp.firstcall.services.get_llm_client",
+            return_value=FakeLLMClient(),
+        ):
+            for node in NODE_ORDER:
+                latest = (
+                    FirstCallNode.objects.filter(case=case, node=node)
+                    .order_by("-version")
+                    .first()
+                )
+                if latest is not None and not latest.is_stale:
+                    continue
+                if node == "resume_analysis":
+                    has_resume = (
+                        Resume.objects.filter(candidate__case=case)
+                        .exclude(raw_text="")
+                        .exists()
+                    )
+                    if has_resume:
+                        firstcall_services.generate_node(
+                            case=case, node=node, user=user
+                        )
+                    else:
+                        firstcall_services.generate_node(
+                            case=case,
+                            node=node,
+                            user=user,
+                            resume_text=SNAPSHOT_RESUME_TEXT,
+                        )
+                elif node == "web_research":
+                    if not FirstCallMaterial.objects.filter(case=case).exists():
+                        firstcall_services.add_material(
+                            case=case,
+                            user=user,
+                            source_type="web_person",
+                            title="公开报道(快照合成)",
+                            content="主导过核心系统重构",
+                            credibility="高",
+                        )
+                    firstcall_services.generate_node(case=case, node=node, user=user)
+                else:
+                    firstcall_services.generate_node(case=case, node=node, user=user)
 
     def _write(self, out_dir: Path, name: str, response, static_base: str) -> dict:
         if response.status_code != HTTPStatus.OK:

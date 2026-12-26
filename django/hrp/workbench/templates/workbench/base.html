@@ -53,5 +53,30 @@
         </main>
       </div>
     </div>
+    <script>
+      (function () {
+        function revealFocusedField() {
+          var el = document.activeElement;
+          if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+          var vv = window.visualViewport;
+          var visibleBottom = vv ? vv.height : window.innerHeight;
+          var rect = el.getBoundingClientRect();
+          var margin = 16;
+          if (rect.bottom > visibleBottom - margin) {
+            window.scrollBy(0, rect.bottom - visibleBottom + margin);
+          } else if (rect.top < margin) {
+            window.scrollBy(0, rect.top - margin);
+          }
+        }
+        document.addEventListener("focusin", function () {
+          window.setTimeout(revealFocusedField, 50);
+        });
+        if (window.visualViewport && window.visualViewport.addEventListener) {
+          window.visualViewport.addEventListener("resize", function () {
+            window.setTimeout(revealFocusedField, 50);
+          });
+        }
+      })();
+    </script>
   </body>
 </html>
