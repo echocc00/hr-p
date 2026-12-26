@@ -15,9 +15,11 @@ from ..resume.crud import CoachResumeCRUD
 from ..resume.model import CoachResumeModel
 from ..resume.schema import ResumeStructure
 from ..resume.scope import build_resume_scope_condition
+from ..rubric.service import RubricService
 from .crud import CoachCaseCRUD
 from .event_service import EVENT_CASE_STAGE_CHANGED, CaseEventService
 from .model import CoachCaseModel
+from .origin import DATA_ORIGIN_ACCEPTANCE
 from .round_model import CoachCaseRoundModel
 from .schema import (
     CaseCreateSchema,
@@ -136,16 +138,37 @@ class CaseService:
     async def create(self, data: CaseCreateSchema) -> CaseOutSchema:
         """创建案件（归属人 = 当前登录人）。
 
+        **建案时的来源闸门**：把案件标成 ``acceptance``（验收数据）**仅管理员可用** ——
+        否则顾问可以把自己的案件标成验收数据，从采纳率里摘出去，
+        指标就成了「被度量的人自己挑的数字」。
+
         参数:
         - data (CaseCreateSchema): 案件创建模型。
 
         返回:
         - CaseOutSchema: 案件响应模型。
+
+        异常:
+        - CustomException: 非管理员试图标记验收数据时抛出（403）。
         """
+        if data.data_origin == DATA_ORIGIN_ACCEPTANCE:
+            await self._ensure_admin_for_acceptance()
         create_data: dict[str, Any] = data.model_dump(exclude_none=True)
         create_data["owner_id"] = self.auth.user.id if self.auth.user else None
         obj = await CoachCaseCRUD(self.auth, self.db).create(data=create_data)
         return CaseOutSchema.model_validate(obj)
+
+    async def _ensure_admin_for_acceptance(self) -> None:
+        """标记验收数据的管理员闸门。
+
+        **复用** ``RubricService.ensure_admin()``（``is_superuser`` 或启用中的
+        ADMIN/SUPER_ADMIN 角色）—— 不在 case 侧另写一份角色判据：
+        前后端口径漂移是本项目最贵的 bug（见 ``feedback/service.py`` 同一纪律）。
+
+        异常:
+        - CustomException: 当前用户既非管理员角色、也非超管时抛出（403）。
+        """
+        await RubricService(self.auth, self.db).ensure_admin(msg="仅平台管理员可把案件标记为验收数据")
 
     async def update(self, id: int, data: CaseUpdateSchema) -> CaseOutSchema:
         """更新案件基础信息。

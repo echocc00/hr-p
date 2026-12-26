@@ -38,6 +38,10 @@ async def get_adoption_metrics_controller(
     db: Annotated[AsyncSession, Depends(db_getter)],
     scene: Annotated[str | None, Query(description="方法论场景(resume|call)；不填=不限场景")] = None,
     since_version: Annotated[int | None, Query(description="只统计方法论版本号大于等于该值的行", ge=1)] = None,
+    scope: Annotated[
+        str,
+        Query(description="聚合口径(business=只算业务数据（默认）；all=含验收脚本数据，仅供自检)"),
+    ] = "business",
 ) -> JSONResponse:
-    result_dict: AdoptionMetrics = await MetricsService(auth, db).adoption(scene=scene, since_version=since_version)
+    result_dict: AdoptionMetrics = await MetricsService(auth, db).adoption(scene=scene, since_version=since_version, scope=scope)
     return SuccessResponse(data=result_dict, msg="查询采纳率指标成功")

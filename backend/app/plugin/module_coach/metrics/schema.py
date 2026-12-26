@@ -37,8 +37,8 @@ class DimensionRejectionMetrics(BaseModel):
 class AdoptionMetrics(BaseModel):
     """采纳率指标汇总。
 
-    ``notes`` 与 ``excluded_null_case_rows`` 是**硬要求**：
-    被排除掉的行（「无关联案件的沟通类反馈」「样本不足」）必须**写在返回值里**，
+    ``notes`` 与 ``excluded_null_case_rows`` / ``excluded_acceptance_rows`` 是**硬要求**：
+    被排除掉的行（「无关联案件的沟通类反馈」「验收脚本数据」「样本不足」）必须**写在返回值里**，
     不能静默丢掉 —— 否则消费方无从判断这批数字能信到什么程度。
     """
 
@@ -46,5 +46,7 @@ class AdoptionMetrics(BaseModel):
     by_dimension: list[DimensionRejectionMetrics] = Field(default_factory=list, description="按方法论维度分组的拒绝情况")
     sample_size: int = Field(default=0, description="本次聚合实际计入的去重漏洞总数（可复核样本量）")
     sample_sufficient: bool = Field(default=False, description="样本是否足够（样本量不足门槛时为 false）")
+    scope: str = Field(default="business", description="聚合口径(business只算业务数据 all含验收数据)")
     excluded_null_case_rows: int = Field(default=0, description="因案件为空被排除的行数")
+    excluded_acceptance_rows: int = Field(default=0, description="因属验收脚本数据被排除的行数")
     notes: list[str] = Field(default_factory=list, description="口径说明（被排除的行、样本不足等）")

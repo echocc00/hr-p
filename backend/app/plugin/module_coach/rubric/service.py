@@ -137,7 +137,7 @@ class RubricService:
     # 发布
     # ============================================================
 
-    async def ensure_admin(self) -> None:
+    async def ensure_admin(self, msg: str = "仅平台管理员可发布方法论版本") -> None:
         """G9：发布方法论是**平台管理员专属**动作。
 
         AI 只能提候选，方法论的生效版本必须由人显式发布 ——
@@ -148,17 +148,24 @@ class RubricService:
         权限串与实际能力不能给出两个互相矛盾的答案
         （否则给非超管挂 ADMIN 角色后，底座放行而服务层 403）。
 
+        **判据只有这一份**：其他模块需要管理员闸门时**复用**本方法并传自己的
+        文案（``case/service.py`` 的「标记验收数据」闸门即如此）——
+        在别的模块另写一份角色判据，前后端口径漂移是本项目最贵的 bug。
+
+        参数:
+        - msg (str): 拒绝时返回给调用方的文案（默认是发布闸门的原话）。
+
         异常:
         - CustomException: 当前用户既非管理员角色、也非超管时抛出（403）。
         """
         user = self.auth.user
         if not user or not user.id:
-            raise CustomException(msg="仅平台管理员可发布方法论版本", code=RET.FORBIDDEN.code)
+            raise CustomException(msg=msg, code=RET.FORBIDDEN.code)
         if user.is_superuser:
             return
         if await self.has_admin_role(user.id):
             return
-        raise CustomException(msg="仅平台管理员可发布方法论版本", code=RET.FORBIDDEN.code)
+        raise CustomException(msg=msg, code=RET.FORBIDDEN.code)
 
     async def has_admin_role(self, user_id: int) -> bool:
         """判断用户是否持有**启用中**的管理员角色。

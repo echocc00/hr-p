@@ -1,0 +1,35 @@
+{
+  "sample_id": "s01",
+  "title": "纯职责罗列 —— 四个维度全部缺失",
+  "why": "压住「漏报」的下限：四个维度一个都不该被漏掉，且严重度应判到最重（全是缺口）。",
+  "synthetic": true,
+  "resume_text": "张三｜后端工程师\n\n2019.07 - 至今  某某科技有限公司\n负责支付系统的日常维护\n参与需求评审\n配合测试同事完成回归\n\n2017.03 - 2019.06  某某网络技术有限公司\n负责后台管理系统的接口开发\n参与需求评审\n编写技术文档",
+  "jd_text": "负责支付系统的后端研发与稳定性建设",
+  "expected": [
+    {
+      "dimension_key": "value_evidence",
+      "severity": 3,
+      "evidence_contains": "负责支付系统的日常维护",
+      "reason": "两段经历全是职责描述，无任何数字/规模/对比/第三方背书"
+    },
+    {
+      "dimension_key": "pitch_readiness",
+      "severity": 3,
+      "evidence_contains": "参与需求评审",
+      "reason": "写不出背景-动作-结果-复盘的过程与取舍"
+    },
+    {
+      "dimension_key": "compensation_anchor",
+      "severity": 3,
+      "evidence_contains": "负责后台管理系统的接口开发",
+      "reason": "全文未提薪酬"
+    },
+    {
+      "dimension_key": "decision_momentum",
+      "severity": 3,
+      "evidence_contains": "配合测试同事完成回归",
+      "reason": "完全没有可入职时间点、决策链、在面机会"
+    }
+  ],
+  "forbidden": []
+}

@@ -10,6 +10,7 @@ from app.core.base_schema import (
     UserBySchema,
 )
 
+from .origin import DATA_ORIGIN_ACCEPTANCE, DATA_ORIGIN_BUSINESS, DATA_ORIGINS
 from .stage import allowed_next_stages
 
 
@@ -30,6 +31,30 @@ class CaseCreateSchema(BaseModel):
     intention: int | None = Field(default=None, ge=0, le=5, description="意向强度(0未知 1很低 2较低 3一般 4较高 5很高)")
     tags: str | None = Field(default=None, max_length=256, description="标签(逗号分隔)")
     notes: str | None = Field(default=None, description="备注")
+    data_origin: str = Field(
+        default=DATA_ORIGIN_BUSINESS,
+        max_length=16,
+        description=f"数据来源({DATA_ORIGIN_BUSINESS}业务 {DATA_ORIGIN_ACCEPTANCE}验收脚本)；标 acceptance 仅管理员可用",
+    )
+
+    @field_validator("data_origin")
+    @classmethod
+    def validate_data_origin(cls, v: str) -> str:
+        """只放行已知的两种来源标记。
+
+        参数:
+        - v (str): 原始来源标记。
+
+        返回:
+        - str: 去除首尾空格后的来源标记。
+
+        异常:
+        - ValueError: 取值不在白名单内时抛出。
+        """
+        v = (v or "").strip()
+        if v not in DATA_ORIGINS:
+            raise ValueError(f"data_origin 只能是 {'/'.join(sorted(DATA_ORIGINS))}")
+        return v
 
     @field_validator("name")
     @classmethod

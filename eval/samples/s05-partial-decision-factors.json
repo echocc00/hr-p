@@ -1,0 +1,21 @@
+{
+  "sample_id": "s05",
+  "title": "决策要素只给了一半 —— 有时间点，缺决策链与在面机会",
+  "why": "测 severity 的**中间档**（level 2）：不是完全没有决策要素，是**只缺一部分** —— 该判 2 不该判 3。这一档最容易被模型判错。",
+  "synthetic": true,
+  "resume_text": "孙七｜后端工程师\n\n2022.02 - 至今  某某网络技术有限公司\n负责订单履约服务的接口开发与维护，日均订单处理 15 万笔\n参与大促保障，峰值 2 万 QPS 未出现服务不可用\n\n2019.05 - 2022.01  某某科技有限公司\n负责内部报表平台的接口开发\n\n当前薪酬：25K × 13\n期望区间：28K - 32K × 13\n可让步边界：28K × 13 即可\n\n可入职时间：2026-02-01",
+  "jd_text": "负责支付系统的后端研发与稳定性建设",
+  "expected": [
+    {
+      "dimension_key": "decision_momentum",
+      "severity": 2,
+      "evidence_contains": "可入职时间",
+      "reason": "只给了可入职时间点，缺决策人/决策链与在面机会 —— 是「部分决策要素」，不是「完全没有」"
+    }
+  ],
+  "forbidden": [
+    "value_evidence",
+    "pitch_readiness",
+    "compensation_anchor"
+  ]
+}

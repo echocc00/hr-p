@@ -128,6 +128,19 @@ def test_migration_upgrades_a_populated_legacy_database(test_client: TestClient)
                     )
                 ).scalar_one()
                 assert nullable == "YES", "resume_id 必须改成可空（call 场景没有简历）"
+                # `f4e8d1a76b32`：老库升级后必须有 data_origin，且默认值是 'business'
+                origin_default = (
+                    await conn.execute(
+                        sa_text(
+                            """
+                            select column_default from information_schema.columns
+                            where table_name = 'coach_case' and column_name = 'data_origin'
+                            """
+                        )
+                    )
+                ).scalar_one_or_none()
+                assert origin_default is not None, "老库升级后缺 data_origin 列"
+                assert "'business'" in str(origin_default), f"data_origin 默认值必须是 'business': {origin_default}"
         finally:
             await engine.dispose()
 
@@ -138,6 +151,12 @@ def test_migration_upgrades_a_populated_legacy_database(test_client: TestClient)
         空库直接 ``upgrade`` 会在更早的迁移上就炸（``example_demo`` 那条就依赖既有表）。
         故：先按模型建表 → 再**手工回退**成老结构（去掉 scene / round_id、
         把 resume_id 改回 NOT NULL、还原表注释）→ 这就是「老版本代码建出来的库」。
+
+        ⚠️ **回退必须覆盖「LEGACY_HEAD 之后的每一条 schema 变更」**，
+        否则老库里会残留新列 → 上游迁移的 ``ADD COLUMN`` 撞 DuplicateColumnError。
+        本项目已踩过一次：``coach_case.data_origin``（``f4e8d1a76b32`` 加）没被回退，
+        迁移直接炸 ``column "data_origin" of relation "coach_case" already exists``。
+        **加新迁移 = 在这里补一条回退。**
         """
         from app.core.base_model import MappedBase
 
@@ -151,6 +170,8 @@ def test_migration_upgrades_a_populated_legacy_database(test_client: TestClient)
                 await conn.execute(
                     sa_text("alter table coach_diagnosis_report alter column resume_id set not null")
                 )
+                # `f4e8d1a76b32` 之后加的列：老库里必须不存在
+                await conn.execute(sa_text("alter table coach_case drop column data_origin"))
                 await conn.execute(
                     sa_text(
                         "comment on table coach_diagnosis_report is '简历诊断报告'"

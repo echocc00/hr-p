@@ -341,9 +341,14 @@ fi
 step_head "建案件 + 传简历"
 RUN_TAG="$(date +%s)$$"
 CASE_NAME="验收候选人-${RUN_TAG}"
+# data_origin=acceptance：把这次验收造的案件标成**验收数据**。
+# 这一列不进业务指标 —— 验收脚本按设计「逐条不采纳」，混进采纳率会把
+# 分母撑大、把分子写脏（实测 229 行反馈里 225 行来自验收脚本，
+# 而接口当时还返回 sample_sufficient=true）。
+# 标 acceptance 仅管理员可用（case/service.py 的闸门）—— 脚本以 admin 登录。
 http POST "${API_BASE}/coach/case/create" \
   -H "$AUTH_HEADER" -H "Content-Type: application/json" \
-  -d "{\"name\":\"${CASE_NAME}\",\"job_title\":\"后端工程师\",\"job_company\":\"验收公司\",\"jd_text\":\"负责支付系统的后端研发与稳定性建设\"}"
+  -d "{\"name\":\"${CASE_NAME}\",\"job_title\":\"后端工程师\",\"job_company\":\"验收公司\",\"jd_text\":\"负责支付系统的后端研发与稳定性建设\",\"data_origin\":\"acceptance\"}"
 CASE_ID="$(json_get "$HTTP_BODY" "data.id")"
 if [ -n "$CASE_ID" ]; then
   step_ok "POST /coach/case/create → case_id=${CASE_ID}（${CASE_NAME}）"
@@ -808,17 +813,37 @@ else
   SAMPLE_SIZE="$(json_get "$HTTP_BODY" "data.sample_size")"
   SAMPLE_SUFFICIENT="$(json_get "$HTTP_BODY" "data.sample_sufficient")"
   EXCLUDED_ROWS="$(json_get "$HTTP_BODY" "data.excluded_null_case_rows")"
+  METRIC_SCOPE="$(json_get "$HTTP_BODY" "data.scope")"
+  EXCLUDED_ACCEPTANCE="$(json_get "$HTTP_BODY" "data.excluded_acceptance_rows")"
   step_info "by_version=${BY_VERSION}"
   step_info "by_dimension=${BY_DIMENSION}"
   step_info "sample_size=${SAMPLE_SIZE}　sample_sufficient=${SAMPLE_SUFFICIENT}　excluded_null_case_rows=${EXCLUDED_ROWS}"
+  step_info "scope=${METRIC_SCOPE}　excluded_acceptance_rows=${EXCLUDED_ACCEPTANCE}"
   if [ -z "$BY_VERSION" ]; then
     step_fail "响应里没有 by_version 字段"
   elif [ -z "$SAMPLE_SUFFICIENT" ]; then
     step_fail "响应里没有 sample_sufficient 字段"
   elif [ -z "$SAMPLE_SIZE" ]; then
     step_fail "响应里没有 sample_size 字段"
+  elif [ "$METRIC_SCOPE" != "business" ]; then
+    step_fail "默认口径不是 business（拿到 ${METRIC_SCOPE}）—— 验收数据会污染业务指标"
+  elif [ -z "$EXCLUDED_ACCEPTANCE" ]; then
+    step_fail "响应里没有 excluded_acceptance_rows 字段"
   else
     step_ok "by_version / sample_sufficient / sample_size 三个字段都在"
+    step_ok "默认口径=business，验收数据被剔在业务指标外（excluded_acceptance_rows=${EXCLUDED_ACCEPTANCE}）"
+  fi
+
+  # ⑭.b 隔离的**区分力**断言：业务口径的样本量必须**小于**全量口径 ——
+  # 若两者相等，说明验收数据没被隔离（本次跑造的反馈行混进了业务指标）。
+  http GET "${API_BASE}/coach/metrics/adoption?scope=all" -H "$AUTH_HEADER"
+  ALL_SAMPLE_SIZE="$(json_get "$HTTP_BODY" "data.sample_size")"
+  if [ "$HTTP_STATUS" != "200" ] || [ -z "$ALL_SAMPLE_SIZE" ]; then
+    step_fail "GET /coach/metrics/adoption?scope=all → HTTP ${HTTP_STATUS}（期望 200）"
+  elif [ "$ALL_SAMPLE_SIZE" -le "$SAMPLE_SIZE" ] 2>/dev/null; then
+    step_fail "业务口径 sample_size=${SAMPLE_SIZE} 不小于全量口径 ${ALL_SAMPLE_SIZE} → 验收数据没被隔离"
+  else
+    step_ok "隔离有区分力：业务口径 ${SAMPLE_SIZE} 条 < 全量口径 ${ALL_SAMPLE_SIZE} 条"
   fi
 fi
 

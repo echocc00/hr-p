@@ -35,9 +35,18 @@
    AND 进聚合查询的 WHERE；返回 ``None`` 表示不受限（超管 / data_scope=全部），此时不加过滤。
    **不另写一份可见案件口径，也不把可见案件 id 物化成 Python 集合。**
 
-5. **被排除的行必须写明**：``excluded_null_case_rows`` + ``notes``。
+5. **被排除的行必须写明**：``excluded_null_case_rows`` + ``excluded_acceptance_rows`` + ``notes``。
    ``case_id`` 可空（沟通类反馈无案件）→ 这类行自然不匹配「可见案件」，
    **不静默丢掉**，把行数与口径写进返回值。
+
+6. **口径默认只算业务数据**（``scope="business"``）：验收脚本造的案件
+   （``coach_case.data_origin="acceptance"``）下的反馈**一律不算**，
+   过滤条件用 ``EXISTS``（与第 3 条同一理由：不 JOIN，避免求和翻倍）。
+   **为什么**：验收脚本按设计「逐条不采纳」（金路径第 ⑥ 步），
+   混进来会把分母撑大、把分子写脏 —— 实测 229 行反馈里 225 行来自验收脚本，
+   真实业务样本只剩 4 行，而接口当时仍返回 ``sample_sufficient=true``。
+   **样本「充足」不等于样本有效。**
+   ``scope="all"`` 保留给验收自检，但返回的 ``notes`` 会写明「不可作为业务指标引用」。
 
 **样本量口径**：``sample_size`` = 本次聚合**实际计入**的去重漏洞总数
 （各 ``by_version`` 分组的 ``total`` 之和），不含被排除的行、不含归不到版本的行。
@@ -51,7 +60,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.base_schema import AuthSchema
+from app.core.exceptions import CustomException
 
+from ..case.model import CoachCaseModel
+from ..case.origin import DATA_ORIGIN_ACCEPTANCE, DATA_ORIGIN_BUSINESS
 from ..diagnosis.model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
 from ..diagnosis.scope import build_case_scoped_condition
 from ..feedback.model import CoachFeedbackModel
@@ -71,6 +83,16 @@ SAMPLE_SUFFICIENT_MIN: int = 20
 # 比率保留的小数位（比率口径本身是 adopted/total；这里只做展示层四舍五入）
 RATE_PRECISION: int = 4
 
+# 聚合口径：只统计业务数据（默认）还是把验收数据也算进来
+SCOPE_BUSINESS: str = "business"
+"""只统计 ``data_origin='business'`` 的案件下的反馈（**默认**，业务指标口径）。"""
+
+SCOPE_ALL: str = "all"
+"""业务 + 验收全算（用于验收脚本自检，不用于对外报数）。"""
+
+SCOPES: frozenset[str] = frozenset({SCOPE_BUSINESS, SCOPE_ALL})
+"""全部合法聚合口径。"""
+
 
 class MetricsService:
     """效果度量服务层（只读聚合）。"""
@@ -89,28 +111,53 @@ class MetricsService:
     # 对外入口
     # ============================================================
 
-    async def adoption(self, scene: str | None = None, since_version: int | None = None) -> AdoptionMetrics:
+    async def adoption(
+        self,
+        scene: str | None = None,
+        since_version: int | None = None,
+        scope: str = SCOPE_BUSINESS,
+    ) -> AdoptionMetrics:
         """聚合采纳率指标（按方法论版本归因）。
+
+        **口径默认只算业务数据**（``scope="business"``）：验收脚本造的案件
+        （``data_origin="acceptance"``）下的反馈**一律不算**。
+        理由见 ``case/origin.py`` —— 验收脚本按设计「逐条不采纳」，
+        混进来会把分母撑大、把分子写脏（实测 229 行里 225 行来自验收脚本，
+        而接口当时还返回 ``sample_sufficient=true``）。
 
         参数:
         - scene (str | None): 方法论场景（``resume`` / ``call``）；``None`` = 不限场景。
         - since_version (int | None): 只统计 ``rubric_version >=`` 该值的行；``None`` = 不筛。
+        - scope (str): 聚合口径 —— ``business``（默认，只算业务数据）/ ``all``（业务+验收）。
 
         返回:
         - AdoptionMetrics: 采纳率指标（含样本量、样本是否足够、被排除的行数与口径说明）。
 
         异常:
-        - CustomException: 场景取值不在支持列表时抛出（4xx）。
+        - CustomException: 场景取值不在支持列表、或 ``scope`` 非法时抛出（4xx）。
         """
         if scene is not None:
             ensure_supported_scene(scene)
+        if scope not in SCOPES:
+            raise CustomException(msg=f"scope 只能是 {'/'.join(sorted(SCOPES))}")
 
         # 可见性条件（案件维度）：None 表示不受限（超管 / data_scope=全部）
-        scope = await build_case_scoped_condition(CoachFeedbackModel, self.auth, self.db)
+        scope_cond = await build_case_scoped_condition(CoachFeedbackModel, self.auth, self.db)
 
-        by_version = await self._by_version(scope, scene=scene, since_version=since_version)
-        by_dimension = await self._by_dimension(scope)
+        if scope == SCOPE_BUSINESS:
+            origin: str | None = DATA_ORIGIN_BUSINESS
+        else:
+            origin = None
+
+        by_version = await self._by_version(scope_cond, scene=scene, since_version=since_version, origin=origin)
+        by_dimension = await self._by_dimension(scope_cond, origin=origin)
         excluded_null_case_rows = await self._excluded_null_case_rows()
+        excluded_acceptance_rows = 0
+        if scope == SCOPE_BUSINESS:
+            # 被剔除的验收数据量：用**同一套**聚合口径反向跑一次，
+            # 不另写一份 COUNT SQL —— 免得两处口径漂移（这项目最贵的 bug 类别）。
+            acceptance = await self._by_version(scope_cond, scene=scene, since_version=since_version, origin=DATA_ORIGIN_ACCEPTANCE)
+            excluded_acceptance_rows = sum(item.total for item in acceptance)
 
         sample_size = sum(item.total for item in by_version)
         return AdoptionMetrics(
@@ -118,8 +165,15 @@ class MetricsService:
             by_dimension=by_dimension,
             sample_size=sample_size,
             sample_sufficient=sample_size >= SAMPLE_SUFFICIENT_MIN,
+            scope=scope,
             excluded_null_case_rows=excluded_null_case_rows,
-            notes=self._notes(excluded_null_case_rows=excluded_null_case_rows, sample_size=sample_size),
+            excluded_acceptance_rows=excluded_acceptance_rows,
+            notes=self._notes(
+                excluded_null_case_rows=excluded_null_case_rows,
+                excluded_acceptance_rows=excluded_acceptance_rows,
+                sample_size=sample_size,
+                scope=scope,
+            ),
         )
 
     # ============================================================
@@ -154,6 +208,34 @@ class MetricsService:
             )
             .where(CoachFeedbackModel.is_deleted.is_(False))
             .cte("coach_feedback_ranked")
+        )
+
+    @staticmethod
+    def _origin_condition(origin: str | None) -> ColumnElement | None:
+        """构造「这条反馈来自哪一类案件」的条件（``EXISTS``，不 JOIN）。
+
+        **为什么用 EXISTS 而不是 JOIN**：JOIN 会让「一个反馈 join 出多行」
+        （案件表虽然 id 唯一，但一旦将来放宽关联条件，求和就会翻倍）；
+        ``EXISTS`` 只判真假 —— 与 ``_scene_attribution`` 同一写法与同一理由。
+
+        **为什么按案件判而不是按反馈行判**：来源标记打在案件上
+        （``coach_case.data_origin``），一次验收跑出的 finding / report / feedback
+        一并归为验收数据，一处打标即可（见 ``case/origin.py``）。
+
+        参数:
+        - origin (str | None): 指定的来源；``None`` = 不按来源过滤（``scope=all``）。
+
+        返回:
+        - ColumnElement | None: 来源过滤条件；``None`` 表示不过滤。
+        """
+        if origin is None:
+            return None
+        return exists(
+            select(CoachCaseModel.id).where(
+                CoachCaseModel.id == CoachFeedbackModel.case_id,
+                CoachCaseModel.data_origin == origin,
+                CoachCaseModel.is_deleted.is_(False),
+            )
         )
 
     @staticmethod
@@ -197,6 +279,7 @@ class MetricsService:
         *,
         scene: str | None,
         since_version: int | None,
+        origin: str | None = None,
     ) -> list[VersionAdoptionMetrics]:
         """按方法论版本分组的采纳情况。
 
@@ -209,6 +292,7 @@ class MetricsService:
         - scope (ColumnElement | None): 可见性条件（None = 不受限）。
         - scene (str | None): 方法论场景（None = 不限场景）。
         - since_version (int | None): 只统计该版本号及之后的行。
+        - origin (str | None): 只统计该来源的案件下的行；``None`` = 不按来源过滤。
 
         返回:
         - list[VersionAdoptionMetrics]: 按（场景, 版本号）**升序**的分组。
@@ -244,6 +328,9 @@ class MetricsService:
             stmt = stmt.where(CoachDiagnosisReportModel.rubric_version >= since_version)
         if scene is not None:
             stmt = stmt.where(self._scene_attribution(scene))
+        origin_cond = self._origin_condition(origin)
+        if origin_cond is not None:
+            stmt = stmt.where(origin_cond)
 
         rows = (await self.db.execute(stmt)).all()
         return [
@@ -259,13 +346,19 @@ class MetricsService:
             for row in rows
         ]
 
-    async def _by_dimension(self, scope: ColumnElement | None) -> list[DimensionRejectionMetrics]:
+    async def _by_dimension(
+        self,
+        scope: ColumnElement | None,
+        *,
+        origin: str | None = None,
+    ) -> list[DimensionRejectionMetrics]:
         """按方法论维度分组的拒绝情况。
 
         ``rubric_dim`` 为空的行**不进**分组（不静默计入「未知维度」）。
 
         参数:
         - scope (ColumnElement | None): 可见性条件（None = 不受限）。
+        - origin (str | None): 只统计该来源的案件下的行；``None`` = 不按来源过滤。
 
         返回:
         - list[DimensionRejectionMetrics]: 按维度 key 升序的分组。
@@ -290,6 +383,9 @@ class MetricsService:
         )
         if scope is not None:
             stmt = stmt.where(scope)
+        origin_cond = self._origin_condition(origin)
+        if origin_cond is not None:
+            stmt = stmt.where(origin_cond)
 
         rows = (await self.db.execute(stmt)).all()
         return [
@@ -323,12 +419,23 @@ class MetricsService:
     # ============================================================
 
     @staticmethod
-    def _notes(*, excluded_null_case_rows: int, sample_size: int) -> list[str]:
+    def _notes(
+        *,
+        excluded_null_case_rows: int,
+        excluded_acceptance_rows: int,
+        sample_size: int,
+        scope: str,
+    ) -> list[str]:
         """生成口径说明（给人看的部分）。
+
+        **被排除的行必须写出来**：口径里剔掉了什么、剔掉了多少，
+        消费方才知道这批数字能信到什么程度 —— 静默剔除等于指标可以骗人。
 
         参数:
         - excluded_null_case_rows (int): 因案件为空被排除的行数。
+        - excluded_acceptance_rows (int): 因属验收数据被排除的行数。
         - sample_size (int): 本次聚合实际计入的去重漏洞总数。
+        - scope (str): 本次聚合口径。
 
         返回:
         - list[str]: 口径说明。
@@ -336,6 +443,10 @@ class MetricsService:
         notes: list[str] = []
         if excluded_null_case_rows > 0:
             notes.append(f"{excluded_null_case_rows} 条反馈无关联案件（沟通类反馈），不计入案件维度聚合")
+        if scope == SCOPE_BUSINESS:
+            notes.append(f"已剔除 {excluded_acceptance_rows} 条验收脚本数据（data_origin=acceptance）；本口径只统计真实业务数据")
+        else:
+            notes.append("scope=all：包含验收脚本数据，仅供自检，不可作为业务指标引用")
         if sample_size < SAMPLE_SUFFICIENT_MIN:
             notes.append(f"样本量 {sample_size} < {SAMPLE_SUFFICIENT_MIN}，采纳率不足以支撑结论")
         return notes

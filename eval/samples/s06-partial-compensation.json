@@ -1,0 +1,21 @@
+{
+  "sample_id": "s06",
+  "title": "薪酬只给期望区间 —— 缺当前值与让步边界",
+  "why": "测 severity 的另一个中间档（level 2）：不是「全文未提薪酬」（那是 level 1 / s01），是**提了但不齐**。同一维度两种严重度，能验出模型是否只会判 3。",
+  "synthetic": true,
+  "resume_text": "周八｜后端开发工程师\n\n2022.08 - 至今  某某科技有限公司\n负责内部业务系统的后端开发，参与日活 50 万的运营平台建设\n负责接口性能优化，核心接口耗时下降 40%\n\n2020.07 - 2022.07  某某信息技术有限公司\n参与电商后台系统开发\n\n期望薪资：30K - 35K × 13\n\n可入职时间：2026-01-01\n决策人：直属主管\n在面机会：暂无",
+  "jd_text": "负责支付系统的后端研发与稳定性建设",
+  "expected": [
+    {
+      "dimension_key": "compensation_anchor",
+      "severity": 2,
+      "evidence_contains": "期望薪资",
+      "reason": "有期望区间，缺当前薪酬值与可让步边界 —— 三项只齐一项"
+    }
+  ],
+  "forbidden": [
+    "value_evidence",
+    "pitch_readiness",
+    "decision_momentum"
+  ]
+}
