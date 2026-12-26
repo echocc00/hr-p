@@ -10,6 +10,9 @@ from app.common.enums import EnvironmentEnum
 from app.config.db_url import build_redis_url, build_sqlalchemy_url
 from app.config.path_conf import ENV_DIR
 
+# 本地开发默认密钥。生产环境（ENVIRONMENT=prod）由 _validate_prod_secret_key 强制要求覆盖。
+DEFAULT_SECRET_KEY = "fastapiadmin-dev-secret-key-do-not-use-in-production"
+
 
 class Settings(BaseSettings):
     """系统配置类"""
@@ -65,7 +68,7 @@ class Settings(BaseSettings):
     # ================================================= #
     # ******************* 登录认证配置 ****************** #
     # ================================================= #
-    SECRET_KEY: str = "fastapiadmin-dev-secret-key-do-not-use-in-production"  # JWT密钥（必须通过环境变量 SECRET_KEY 设置，无默认值）
+    SECRET_KEY: str = DEFAULT_SECRET_KEY  # JWT密钥（生产必须通过环境变量 SECRET_KEY 覆盖，默认值会让生产启动失败）
     ALGORITHM: str = "HS256"  # JWT算法
     ACCESS_TOKEN_EXPIRE_SECONDS: int = 60 * 60 * 12  # access_token过期时间(秒)12 小时
     REFRESH_TOKEN_EXPIRE_SECONDS: int = 60 * 60 * 12  # refresh_token过期时间(秒)12 小时
@@ -263,6 +266,16 @@ class Settings(BaseSettings):
             for host in self.LOCALHOST_HOSTS:
                 if host not in self.ALLOWED_HOSTS:
                     self.ALLOWED_HOSTS.append(host)
+        return self
+
+    @model_validator(mode="after")
+    def _validate_prod_secret_key(self) -> "Settings":
+        """生产环境禁止空/默认 SECRET_KEY（公开默认值可伪造任意 JWT）。"""
+        if self.ENVIRONMENT == EnvironmentEnum.PROD and self.SECRET_KEY in ("", DEFAULT_SECRET_KEY):
+            raise ValueError(
+                "生产环境必须通过环境变量 SECRET_KEY 设置非默认密钥（如 openssl rand -hex 32），"
+                "禁止使用空值或框架默认值"
+            )
         return self
 
     # ================================================= #
