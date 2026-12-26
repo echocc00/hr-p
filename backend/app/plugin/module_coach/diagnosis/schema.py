@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.base_schema import BaseSchema
+from app.plugin.module_coach.common.core_adapter import BaseSchema
 
 # 诊断场景 = 方法论场景（简历诊断走 resume 场景的方法论）
 DIAGNOSIS_SCENE: str = "resume"

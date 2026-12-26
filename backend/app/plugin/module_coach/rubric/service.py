@@ -23,12 +23,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.enums import RET
-from app.core.base_schema import AuthSchema, PageResultSchema
-from app.core.exceptions import CustomException
-from app.core.logger import logger
-from app.modules.system.role.model import RoleModel
-from app.modules.system.user.model import UserRolesModel
+from app.plugin.module_coach.common.core_adapter import RET, AuthSchema, CustomException, PageResultSchema, RoleModel, UserRolesModel, logger
 
 from ..setting import coach_settings
 from .crud import CoachRubricVersionCRUD

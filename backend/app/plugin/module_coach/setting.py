@@ -23,8 +23,7 @@ from pathlib import Path
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.config.path_conf import BASE_DIR, ENV_DIR
-from app.modules.task.storage.core.base import DEFAULT_PORTS, StorageAdapterConfig, StorageProtocol
+from app.plugin.module_coach.common.core_adapter import BASE_DIR, DEFAULT_PORTS, ENV_DIR, StorageAdapterConfig, StorageProtocol
 
 # 仓库根目录：底座 BASE_DIR 指向 backend/，方法论资产在仓库根的 rubric/（比 BASE_DIR 高一层）。
 REPO_ROOT: Path = BASE_DIR.parent

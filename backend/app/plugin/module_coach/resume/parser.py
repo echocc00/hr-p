@@ -15,7 +15,7 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 
-from app.core.logger import logger
+from app.plugin.module_coach.common.core_adapter import logger
 
 MIME_PDF = "application/pdf"
 MIME_DOC = "application/msword"

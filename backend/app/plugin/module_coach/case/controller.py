@@ -4,10 +4,7 @@ from fastapi import APIRouter, Body, Depends, Path, Query, Security, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.response import ResponseSchema, SuccessResponse
-from app.core.base_schema import AuthSchema, PageResultSchema
-from app.core.dependencies import AuthPermission, db_getter
-from app.core.router_class import OperationLogRoute
+from app.plugin.module_coach.common.core_adapter import AuthPermission, AuthSchema, OperationLogRoute, PageResultSchema, ResponseSchema, SuccessResponse, db_getter
 
 # 底座动态路由发现只扫文件名恰为 `controller.py` 的文件 → `event_controller.py` 自己
 # 不会被扫到，必须在这里 import 进来，发现机制才会把它的 router 一并注册。

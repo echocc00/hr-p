@@ -15,7 +15,7 @@
 from sqlalchemy import Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.base_model import ModelMixin, UserMixin
+from app.plugin.module_coach.common.core_adapter import ModelMixin, UserMixin
 
 
 class CoachFeedbackModel(ModelMixin, UserMixin):

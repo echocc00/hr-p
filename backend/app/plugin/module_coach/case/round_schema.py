@@ -26,7 +26,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.validator import DateTimeStr
+from app.plugin.module_coach.common.core_adapter import DateTimeStr
 
 # ── 轮次状态 ──────────────────────────────────────────────
 ROUND_STATUS_PREPARING = 0

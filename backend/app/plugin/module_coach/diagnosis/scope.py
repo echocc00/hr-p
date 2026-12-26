@@ -14,8 +14,7 @@ from sqlalchemy import false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_schema import AuthSchema
-from app.core.permission import Permission
+from app.plugin.module_coach.common.core_adapter import AuthSchema, Permission
 
 from ..case.model import CoachCaseModel
 from ..case.scope import build_case_scope_condition

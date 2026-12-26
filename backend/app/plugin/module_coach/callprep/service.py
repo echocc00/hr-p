@@ -40,9 +40,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.enums import RET
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import RET, AuthSchema, CustomException
 
 from ..case.communication_service import CommunicationService
 from ..case.event_service import EVENT_CALLPREP_GENERATED, CaseEventService

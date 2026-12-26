@@ -15,10 +15,7 @@ from sqlalchemy import and_, false
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_crud import CRUDBase
-from app.core.base_model import ModelMixin
-from app.core.base_schema import AuthSchema
-from app.core.permission import Permission
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CRUDBase, ModelMixin, Permission
 
 from .model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
 from .schema import (

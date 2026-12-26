@@ -24,9 +24,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.enums import RET
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import RET, AuthSchema, CustomException
 
 from ..case.communication_service import resolve_round_communications
 from ..case.event_service import EVENT_VERDICT_CONFIRMED, CaseEventService
@@ -43,8 +41,8 @@ from ..rubric.schema import RubricSnapshot
 from ..rubric.service import RubricService
 from .prompt import build_verdict_prompt
 from .schema import (
-    VERDICTS,
     VERDICT_SUCCESS,
+    VERDICTS,
     VerdictConfirmOutSchema,
     VerdictLLMOut,
     VerdictOutSchema,

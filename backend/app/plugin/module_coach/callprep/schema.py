@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.base_schema import BaseSchema
+from app.plugin.module_coach.common.core_adapter import BaseSchema
 
 
 class CallPrepMustAskItem(BaseModel):

@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.base_model import JSONType, ModelMixin, UserMixin
+from app.plugin.module_coach.common.core_adapter import JSONType, ModelMixin, UserMixin
 
 
 class CoachRubricVersionModel(ModelMixin, UserMixin):

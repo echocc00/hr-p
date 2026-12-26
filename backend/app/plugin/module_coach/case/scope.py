@@ -16,9 +16,7 @@ from sqlalchemy import or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
-from app.core.permission import Permission
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException, Permission
 
 from .crud import CoachCaseCRUD
 from .model import CoachCaseModel

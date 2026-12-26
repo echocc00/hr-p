@@ -1,6 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app.core.base_schema import BaseQueryParam, BaseSchema, UserByQueryParam, UserBySchema
+from app.plugin.module_coach.common.core_adapter import BaseQueryParam, BaseSchema, UserByQueryParam, UserBySchema
 
 # 解析状态取值（与 coach_resume.status 注释一致）
 STATUS_PENDING = 0  # 待解析

@@ -27,9 +27,7 @@ from typing import Any
 from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
-from app.core.logger import logger
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException, logger
 
 from ..case.service import CaseService
 from ..diagnosis.crud import CoachDiagnosisFindingCRUD, CoachDiagnosisReportCRUD

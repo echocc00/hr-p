@@ -28,10 +28,7 @@ import json
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.enums import RET
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
-from app.core.logger import logger
+from app.plugin.module_coach.common.core_adapter import RET, AuthSchema, CustomException, logger
 
 from ..case.communication_service import resolve_round_communications
 from ..case.event_service import EVENT_DIAGNOSIS_COMPLETED, CaseEventService

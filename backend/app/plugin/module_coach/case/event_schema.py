@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.validator import DateTimeStr
+from app.plugin.module_coach.common.core_adapter import DateTimeStr
 
 
 class CaseEventCreateSchema(BaseModel):

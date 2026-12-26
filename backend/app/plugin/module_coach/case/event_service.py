@@ -36,8 +36,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException
 
 from ..diagnosis.scope import build_case_scoped_condition
 from .event_model import CoachCaseEventModel

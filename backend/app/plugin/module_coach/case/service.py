@@ -4,9 +4,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.base_schema import AuthSchema, PageResultSchema
-from app.core.exceptions import CustomException
-from app.utils.common_util import search_to_dict
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException, PageResultSchema, search_to_dict
 
 # 简历侧的依赖只取「数据层 + 可见性条件 + 领域模型」——
 # **不 import resume.service**（它 import 本模块，会成环）。

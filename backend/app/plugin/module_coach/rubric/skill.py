@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import CustomException
 
 from .schema import RubricDimension, RubricSnapshot
 from .skill_schema import (

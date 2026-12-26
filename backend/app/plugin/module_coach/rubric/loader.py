@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import CustomException
 
 from ..setting import coach_settings
 from .schema import RUBRIC_SCENES, RubricSnapshot

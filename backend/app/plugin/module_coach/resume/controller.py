@@ -4,10 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, Path, Query, Security, Uploa
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.response import ResponseSchema, SuccessResponse
-from app.core.base_schema import AuthSchema, PageResultSchema, PaginationQueryParam
-from app.core.dependencies import AuthPermission, db_getter
-from app.core.router_class import OperationLogRoute
+from app.plugin.module_coach.common.core_adapter import AuthPermission, AuthSchema, OperationLogRoute, PageResultSchema, PaginationQueryParam, ResponseSchema, SuccessResponse, db_getter
 
 from .schema import ResumeOutSchema, ResumeQueryParam
 from .service import ResumeService

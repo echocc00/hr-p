@@ -32,7 +32,7 @@
 就会出现 schema ↔ stage 的循环 import。故依赖方向恒为 **schema → stage**。
 """
 
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import CustomException
 
 # 阶段取值（与 coach_case.stage 的注释一致）
 STAGE_TODO_SCREEN = 0  # 待筛

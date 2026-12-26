@@ -14,7 +14,7 @@
 
 from pathlib import Path
 
-from app.utils.common_util import uuid4_str
+from app.plugin.module_coach.common.core_adapter import uuid4_str
 
 from ..setting import coach_settings
 from ..storage import remove_temp_file, upload_local_file, write_temp_file

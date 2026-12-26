@@ -22,8 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException
 
 from ..diagnosis.scope import build_case_scoped_condition
 from .communication_model import CoachCommunicationModel

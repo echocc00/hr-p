@@ -19,8 +19,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.base_schema import BaseSchema
-from app.core.validator import DateTimeStr
+from app.plugin.module_coach.common.core_adapter import BaseSchema, DateTimeStr
 
 from .constants import (
     DEFAULT_CREDIBILITY,

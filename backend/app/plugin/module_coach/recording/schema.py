@@ -26,7 +26,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app.core.base_schema import BaseSchema, UserBySchema
+from app.plugin.module_coach.common.core_adapter import BaseSchema, UserBySchema
 
 # 处理状态取值
 STATUS_PENDING = 0  # 待处理

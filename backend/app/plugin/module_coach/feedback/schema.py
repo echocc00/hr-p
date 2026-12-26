@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.base_schema import BaseSchema
+from app.plugin.module_coach.common.core_adapter import BaseSchema
 
 # 反馈目标类型
 FEEDBACK_TARGET_DIAGNOSIS: int = 1  # 诊断漏洞

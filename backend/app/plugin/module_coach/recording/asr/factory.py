@@ -7,8 +7,7 @@
 「以为在本地跑、实际把候选人语音发上了云」是必须避免的事。
 """
 
-from app.common.enums import RET
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import RET, CustomException
 
 from ...setting import coach_settings
 from .base import AsrAdapter

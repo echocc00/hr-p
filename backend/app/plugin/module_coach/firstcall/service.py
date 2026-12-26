@@ -17,9 +17,7 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.enums import RET
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import RET, AuthSchema, CustomException
 
 from ..case.event_service import (
     EVENT_FIRSTCALL_CONFIRMED,

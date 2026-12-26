@@ -14,7 +14,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.validator import DateTimeStr
+from app.plugin.module_coach.common.core_adapter import DateTimeStr
 
 # ── 沟通记录来源 ──────────────────────────────────────────
 COMMUNICATION_KIND_MANUAL = 0

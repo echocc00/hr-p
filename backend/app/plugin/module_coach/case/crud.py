@@ -2,9 +2,7 @@ from sqlalchemy import false
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_crud import CRUDBase
-from app.core.base_schema import AuthSchema
-from app.core.permission import Permission
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CRUDBase, Permission
 
 from .model import CoachCaseModel
 from .schema import CaseCreateSchema, CaseUpdateSchema

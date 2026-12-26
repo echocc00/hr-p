@@ -39,8 +39,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException
 
 from ..diagnosis.model import CoachDiagnosisFindingModel, CoachDiagnosisReportModel
 from .communication_service import CommunicationService

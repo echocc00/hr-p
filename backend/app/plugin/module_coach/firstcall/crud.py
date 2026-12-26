@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_schema import AuthSchema
+from app.plugin.module_coach.common.core_adapter import AuthSchema
 
 from ..case.scoped_crud import CaseDownstreamCRUD
 from .model import CoachFirstCallBriefModel, CoachFirstCallMaterialModel

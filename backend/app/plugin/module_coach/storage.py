@@ -18,10 +18,7 @@
 import asyncio
 from pathlib import Path
 
-from app.core.logger import logger
-from app.modules.task.storage.core.base import BaseStorageAdapter
-from app.modules.task.storage.core.factory import StorageAdapterFactory
-from app.utils.common_util import uuid4_str
+from app.plugin.module_coach.common.core_adapter import BaseStorageAdapter, StorageAdapterFactory, logger, uuid4_str
 
 from .setting import coach_settings
 

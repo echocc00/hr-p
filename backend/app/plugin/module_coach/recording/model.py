@@ -23,7 +23,7 @@ AI 抽错会污染沟通事实 —— 而沟通事实是后续诊断、推进、
 from sqlalchemy import Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.base_model import ModelMixin, UserMixin
+from app.plugin.module_coach.common.core_adapter import ModelMixin, UserMixin
 
 
 class CoachRecordingModel(ModelMixin, UserMixin):

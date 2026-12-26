@@ -16,10 +16,7 @@ from fastapi import APIRouter, Depends, Path, Security
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.response import ResponseSchema, SuccessResponse
-from app.core.base_schema import AuthSchema
-from app.core.dependencies import AuthPermission, db_getter
-from app.core.router_class import OperationLogRoute
+from app.plugin.module_coach.common.core_adapter import AuthPermission, AuthSchema, OperationLogRoute, ResponseSchema, SuccessResponse, db_getter
 
 from .workbench_service import WorkbenchCaseDetail, WorkbenchService, WorkbenchSummary
 

@@ -10,7 +10,7 @@
 
 from fastapi import UploadFile
 
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import CustomException
 
 
 def size_error(max_size: int) -> str:

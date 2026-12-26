@@ -2,7 +2,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.base_schema import (
+from app.plugin.module_coach.common.core_adapter import (
     BaseQueryParam,
     BaseSchema,
     PaginationQueryParam,

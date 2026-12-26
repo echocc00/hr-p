@@ -59,8 +59,7 @@ from sqlalchemy import and_, case, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException
 
 from ..case.model import CoachCaseModel
 from ..case.origin import DATA_ORIGIN_ACCEPTANCE, DATA_ORIGIN_BUSINESS

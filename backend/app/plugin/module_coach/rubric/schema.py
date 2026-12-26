@@ -14,8 +14,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.base_schema import BaseSchema
-from app.core.validator import DateTimeStr
+from app.plugin.module_coach.common.core_adapter import BaseSchema, DateTimeStr
 
 # 方法论场景取值：必须与 rubric/<scene>/ 目录名严格对应（loader 靠目录名定位场景）
 RUBRIC_SCENES: tuple[str, ...] = ("resume", "call")

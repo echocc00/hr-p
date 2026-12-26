@@ -1,10 +1,7 @@
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.base_schema import AuthSchema, PageResultSchema
-from app.core.exceptions import CustomException
-from app.core.logger import logger
-from app.utils.common_util import search_to_dict
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException, PageResultSchema, logger, search_to_dict
 
 from ..case.crud import CoachCaseCRUD
 from ..case.service import CaseService

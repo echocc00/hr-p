@@ -24,10 +24,7 @@ from fastapi import APIRouter, Body, Depends, Path, Query, Security
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.response import ResponseSchema, SuccessResponse
-from app.core.base_schema import AuthSchema, PageResultSchema, PaginationQueryParam
-from app.core.dependencies import AuthPermission, db_getter
-from app.core.router_class import OperationLogRoute
+from app.plugin.module_coach.common.core_adapter import AuthPermission, AuthSchema, OperationLogRoute, PageResultSchema, PaginationQueryParam, ResponseSchema, SuccessResponse, db_getter
 
 from ..feedback.schema import ApprovalResult, CandidateEvidenceOutSchema, RubricCandidateApprovalSchema
 from ..feedback.service import FeedbackService

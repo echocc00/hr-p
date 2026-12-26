@@ -32,12 +32,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.base_schema import AuthSchema
-from app.core.exceptions import CustomException
-from app.core.logger import logger
+from app.plugin.module_coach.common.core_adapter import AuthSchema, CustomException, logger
 
 from ..case.communication_schema import CommunicationOutSchema
-from ..case.communication_service import CommunicationService, CoachCommunicationCRUD
+from ..case.communication_service import CoachCommunicationCRUD, CommunicationService
 from ..case.round_service import CoachCaseRoundCRUD
 from ..case.scope import ensure_case_visible
 from ..diagnosis.scope import build_case_scoped_condition

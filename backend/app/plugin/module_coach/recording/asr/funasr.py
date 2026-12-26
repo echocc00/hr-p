@@ -14,9 +14,7 @@
 import asyncio
 from pathlib import Path
 
-from app.common.enums import RET
-from app.core.exceptions import CustomException
-from app.core.logger import logger
+from app.plugin.module_coach.common.core_adapter import RET, CustomException, logger
 
 from .base import AsrResult
 

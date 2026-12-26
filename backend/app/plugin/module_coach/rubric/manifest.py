@@ -29,7 +29,7 @@ from typing import Any
 
 import tiktoken
 
-from app.core.exceptions import CustomException
+from app.plugin.module_coach.common.core_adapter import CustomException
 
 from ..setting import coach_settings
 from .schema import RubricSnapshot

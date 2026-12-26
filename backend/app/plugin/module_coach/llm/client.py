@@ -52,10 +52,7 @@ from urllib.parse import urlsplit, urlunsplit
 from httpx import AsyncClient, HTTPError, TimeoutException
 from pydantic import BaseModel, ValidationError
 
-from app.common.enums import RET
-from app.config.setting import settings
-from app.core.exceptions import CustomException
-from app.core.logger import logger
+from app.plugin.module_coach.common.core_adapter import RET, CustomException, logger, settings
 
 from ..setting import coach_settings
 
