@@ -170,6 +170,15 @@ class BriefUpdateSchema(BaseModel):
     confirm: bool = Field(default=False, description="是否确认定稿（草稿→已确认）")
 
 
+class BriefCreateSchema(BaseModel):
+    """首轮要点入库模型（Service 内部使用）。"""
+
+    case_id: int = Field(..., ge=1, description="所属案件ID(可见性维度)")
+    version: int = Field(..., ge=1, description="同案件版本号(严格递增)")
+    status: int = Field(default=0, description="状态(0草稿 1已确认)")
+    brief_json: str = Field(default="{}", description="要点快照(JSON)")
+
+
 class BriefOutSchema(BaseModel):
     """首轮要点响应模型（由 service 构造，不对 ORM 行直读）。"""
 

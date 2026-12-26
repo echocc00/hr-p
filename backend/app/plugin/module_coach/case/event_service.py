@@ -50,6 +50,8 @@ EVENT_CASE_STAGE_CHANGED = "case.stage_changed"
 EVENT_DIAGNOSIS_COMPLETED = "diagnosis.completed"
 EVENT_COMMUNICATION_CREATED = "communication.created"
 EVENT_CALLPREP_GENERATED = "callprep.generated"
+EVENT_FIRSTCALL_GENERATED = "firstcall.generated"
+EVENT_FIRSTCALL_CONFIRMED = "firstcall.confirmed"
 EVENT_VERDICT_CONFIRMED = "case.verdict_confirmed"
 
 # ── 事件载荷的键白名单（按事件类型声明）──────────────────────
@@ -62,6 +64,9 @@ EVENT_PAYLOAD_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     EVENT_COMMUNICATION_CREATED: frozenset({"round_id"}),
     # 提纲正文**绝不进事件** —— 与「沟通原文不进事件」同一条纪律。
     EVENT_CALLPREP_GENERATED: frozenset({"round_id", "rubric_version"}),
+    # 首轮要点正文 / 候选人原话**绝不进事件** —— 事件只留「哪一版快照」。
+    EVENT_FIRSTCALL_GENERATED: frozenset({"brief_id", "version"}),
+    EVENT_FIRSTCALL_CONFIRMED: frozenset({"brief_id", "version"}),
     # 判定结论**只进轮次小结**，事件里只留「哪一轮、判成了什么」——
     # 顾问的理由与沟通原话都不进事件（理由进小结，原话进沟通记录）。
     EVENT_VERDICT_CONFIRMED: frozenset({"round_id", "verdict"}),
