@@ -1,3 +1,11 @@
+---
+status: current
+date: 2026-12-26
+stage_target: toolchain
+contract_id: 61
+project_id: 103
+---
+
 # 交付报告：Django 5.2 + Unfold 骨架重建（phase `2026-12-26-django-rebuild`）· 2026-12-26
 
 > 契约：#61（project 103，`stageTarget=toolchain`，`uiScope=surface`，`riskLevel=medium`，`executionMode=mixed`）。

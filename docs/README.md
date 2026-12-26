@@ -25,6 +25,7 @@
 | [reviews/2026-12-26-django-rebuild-ui-source.md](reviews/2026-12-26-django-rebuild-ui-source.md) | 验收 | 现行 | ui-source-audit 源码扫描报告（0 high / 0 medium） |
 | [reviews/2026-12-26-django-rebuild-ui-review.md](reviews/2026-12-26-django-rebuild-ui-review.md) | 验收 | 现行 | 6 视口截图视觉评审（Gate 3 六轴） |
 | [reviews/2026-12-26-django-rebuild-final.md](reviews/2026-12-26-django-rebuild-final.md) | 验收 | 现行 | 分层验证与最终结论 |
+| [retros/2026-12-26-django-rebuild.md](retros/2026-12-26-django-rebuild.md) | 复盘 | 现行 | 本 phase 目标/实际/差距与教训 |
 | [../django/DESIGN.md](../django/DESIGN.md) | 设计契约 | 现行 | 视觉方向、tokens、6 步进度轨 signature |
 
 ## 决策与交接

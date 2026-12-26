@@ -1,3 +1,11 @@
+---
+status: current
+date: 2026-12-26
+stage_target: toolchain
+contract_id: 61
+project_id: 103
+---
+
 # 方案 A1 新 Django 工程（全蓝图 + 页面骨架）实施计划 · 2026-12-26
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

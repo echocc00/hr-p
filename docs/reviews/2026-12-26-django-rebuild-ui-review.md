@@ -1,3 +1,11 @@
+---
+status: current
+date: 2026-12-26
+stage_target: toolchain
+contract_id: 61
+project_id: 103
+---
+
 # 视觉评审报告：HRP 工作台骨架（AC-9）· 2026-12-26
 
 > 评审人：主会话（self，按 ui-design Gate 3）；证据目录：`docs/reviews/2026-12-26-django-rebuild-ui/`（6 视口 design-audit）与 `docs/reviews/2026-12-26-django-rebuild-mobile/`（mobile-audit）；六轴评分：`docs/reviews/2026-12-26-django-rebuild-ui-rubric.json`（`judge-rubric --check` 通过，23/30）。

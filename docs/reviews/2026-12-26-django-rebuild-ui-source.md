@@ -1,3 +1,11 @@
+---
+status: current
+date: 2026-12-26
+stage_target: toolchain
+contract_id: 61
+project_id: 103
+---
+
 
 UI source audit — /Users/mac/soft/AI/minimax/project/hr-p/django
 Scanned 25 files · 2 findings (0 high, 0 medium, 2 low)

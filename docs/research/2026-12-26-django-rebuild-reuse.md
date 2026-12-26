@@ -1,3 +1,11 @@
+---
+status: current
+date: 2026-12-26
+stage_target: toolchain
+contract_id: 61
+project_id: 103
+---
+
 # 复用调研与拆分方案：hr-p 方案 A1（Django + cookiecutter-django + Unfold + 模板/HTMX）· 2026-12-26
 
 > 输入：用户选定「Django + cookiecutter-django + Unfold（+模板/HTMX）」，范围「全蓝图设计+页面骨架」，新工程落仓库内新目录、旧代码暂留对照。
