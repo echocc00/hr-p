@@ -98,6 +98,8 @@ THIRD_PARTY_APPS = [
 
 LOCAL_APPS = [
     "hrp.accounts",
+    "hrp.audit",
+    "hrp.cases",
     "hrp.workbench",
     # Your stuff: custom apps go here
 ]
