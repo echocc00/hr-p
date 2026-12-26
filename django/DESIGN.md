@@ -48,5 +48,5 @@
 
 ## 验收方式
 
-- `UI_AUDIT_PREFIX=2026-12-26-firstcall-chain UI_AUDIT_PAGES="login home case_list case_detail first_call" UI_SNAPSHOT_WITH_CHAIN=1 bash scripts/verify_django_ui_audit.sh all`：`ui-source-audit`（源码扫描）+ `design-audit`（6 视口截图）+ `mobile-audit`，报告落 `docs/reviews/2026-12-26-firstcall-chain-*`。
+- `UI_AUDIT_PREFIX=2026-12-26-firstcall-chain UI_AUDIT_PAGES="login home case_list case_detail first_call" UI_SNAPSHOT_WITH_CHAIN=1 bash scripts/verify_django_ui_audit.sh all`：`ui-source-audit`（源码扫描）+ `design-audit`（6 视口截图）+ `mobile-audit` + `ui-1280-guard`（节点 4 判定表 1280 视口控件宽度/无表内横向溢出；也可单独跑 `... verify_django_ui_audit.sh 1280`），报告落 `docs/reviews/2026-12-26-firstcall-chain-*`。
 - 人工视觉评审落 `docs/reviews/2026-12-26-firstcall-chain-ui-review.md`（六轴评分、首屏落点、accent 数量、是否通用、遗留问题），由 `review` 子命令校验必需章节。

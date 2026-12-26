@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # UI 审计包装脚本（AC-6/7/8/9）
-# 子命令：source | design | mobile | review | all
+# 子命令：source | design | mobile | 1280 | review | all
 # 环境变量覆盖：UI_DESIGN_DIR、NODE_PATH、UI_REVIEW_FILE、UI_REVIEW_RUBRIC、UI_SNAPSHOT_USER、
 #               UI_AUDIT_PREFIX、UI_AUDIT_PAGES、UI_SNAPSHOT_WITH_CHAIN
 set -euo pipefail
@@ -25,9 +25,9 @@ export PYTHONDONTWRITEBYTECODE=1
 
 CMD="${1:-all}"
 case "$CMD" in
-  source | design | mobile | review | all) ;;
+  source | design | mobile | 1280 | review | all) ;;
   *)
-    echo "Usage: $0 [source|design|mobile|review|all]" >&2
+    echo "Usage: $0 [source|design|mobile|1280|review|all]" >&2
     exit 2
     ;;
 esac
@@ -186,6 +186,22 @@ PY
   echo "PASS mobile audit -> $MOBILE_OUT"
 }
 
+run_1280() {
+  require_node
+  local prev_chain="${UI_SNAPSHOT_WITH_CHAIN:-0}"
+  export UI_SNAPSHOT_WITH_CHAIN=1
+  start_server_and_snapshots
+  export UI_SNAPSHOT_WITH_CHAIN="$prev_chain"
+  local files=()
+  local page
+  for page in case_detail first_call; do
+    [ -f "$WORK_DIR/snapshots/$page.html" ] || fail "缺少快照: $page.html"
+    files+=(--file "$WORK_DIR/snapshots/$page.html")
+  done
+  node "$ROOT/scripts/ui_1280_guard.mjs" "${files[@]}"
+  echo "PASS 1280 guard -> case_detail, first_call"
+}
+
 run_review() {
   local file="$REVIEW_FILE" rubric="$REVIEW_RUBRIC"
   [ -f "$file" ] || fail "视觉评审报告不存在: $file"
@@ -229,6 +245,9 @@ case "$CMD" in
   mobile)
     run_mobile
     ;;
+  1280)
+    run_1280
+    ;;
   review)
     run_review
     ;;
@@ -236,5 +255,6 @@ case "$CMD" in
     run_source
     run_design
     run_mobile
+    run_1280
     ;;
 esac
