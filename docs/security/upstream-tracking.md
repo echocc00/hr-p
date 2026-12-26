@@ -51,7 +51,13 @@ backend/.venv/bin/python scripts/check_upstream_security.py
 - NVD：https://nvd.nist.gov/vuln/search/results?query=FastapiAdmin 或使用 NVD API 关键字订阅；
 - GitHub Advisory Database：https://github.com/advisories?query=FastapiAdmin。
 
-### 3.3 升级/回移时的必做项
+### 3.3 存量环境注意事项（P0 之后）
+
+- **`SECRET_KEY`**：Docker Compose 已用 `${SECRET_KEY:?...}` 强制；裸进程/其他部署方式必须在 `backend/env/.env.<env>` 设置非默认且非空的 `SECRET_KEY`，否则 `ENVIRONMENT=prod` 时启动直接失败（`_validate_prod_secret_key`）。`backend/env/.env.dev.example`、`docker/.env.development.example`、`docker/fastapiadmin/.env.example` 均包含 `SECRET_KEY` 配置项。
+- **`/ops` 下线**：新库初始化使用更新后的 `backend/sql/sys_menu.json`（11 个根节点、无 `module_ops:*`）；已初始化过的存量库仍残留 `/ops` 菜单/权限行，需要在菜单管理界面按子树删除或按 `parent_id` 递归清理（本次未提供数据迁移 SQL）；`frontend/web/src/views/module_ops` 与 `api/module_ops` 前端文件暂保留（菜单下线后不可达，后续重构一并清理）。
+- **巡检脚本首次运行返回 1 属预期**：本地版本 3.2.0 落后上游 v3.5.6，且 NVD 检索到 11 条相关 CVE 待逐条人工复核（其中 `<3.5.3` 的 CVE-2026-160027 已回移修复）。
+
+### 3.4 升级/回移时的必做项
 
 1. 读上游 release / commit，确认是否包含安全修复（不要只看 tag；本次发现 release 最新为 v3.4.1 而 tags 已到 v3.5.6，发版不同步）；
 2. 升/回移后跑：

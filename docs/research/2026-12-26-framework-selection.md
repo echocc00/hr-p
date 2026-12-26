@@ -1,7 +1,7 @@
 # 整体框架选型系统复核 · 2026-12-26
 
 > 日期：2026-12-26 ｜ 项目：hr-p ｜ 触发：用户质疑「整体框架基本还是之前的框架」，要求不预设 FastapiAdmin 是最佳实践、重新系统调研
-> 性质：只读调研（未改产品代码、未提交任何改动）｜ 证据截止：2026-12-26（来源抓取时间见文末）
+> 性质：调研报告（撰写时只读；P0/P1 修复与提交见 §10 状态更新）｜ 证据截止：2026-12-26（来源抓取时间见文末）
 
 ## 0. 结论摘要（先回答两个问题）
 
@@ -188,7 +188,7 @@
 
 ## 6. 当前底座关键安全核对（一手）
 
-### 6.1 CVE-2026-160027 / GHSA-9cxh-jfxq-pc39（批量变更绕过 data_scope）
+### 6.1 CVE-2026-160027 / GHSA-9cxh-jfxq-pc39（批量变更绕过 data_scope；修复前状态，见 §10）
 
 - **公告**：FastapiAdmin < 3.5.3，`CRUDBase.delete` 批量删除缺少 role `data_scope` 条件，授权绕过；ticket / ssh / dbconsole 删除端点可删他人记录；CVSS 4.0 **7.1 High**；2026-12-25 披露；修复 commit `3fccc0fec50ac26abf0617e58c2a87410fa2e51f`（tag v3.5.3）。来源：NVD CVE-2026-160027、GHSA-9cxh-jfxq-pc39、VulnCheck。
 - **上游修复内容**（patch 原文要点）：新增 `_data_scope_condition()`（委托 `Permission(...)._permission_condition()`）；`delete`、`clear`、`set` 在构造 SQL 时追加该条件；`_build_conditions` 改为复用该方法；新增 `test_ticket_data_scope.py` 4 个用例（self 范围删/改/清空不得越过本人数据；超管可跨边界）。
@@ -202,7 +202,7 @@
   - 因此 coach 自身接口在该 CVE 上风险低；但底座 `/system/ticket`、`/ops` 等模块处于未修复状态，且一旦业务层未来出现漏校验的删除/批量更新，就会退化为越权。
 - **结论**：本地处于该 CVE 的未修复形态（静态证据充分），未做真实越权 PoC（本机无 Docker/PostgreSQL）。
 
-### 6.2 默认 SECRET_KEY 风险
+### 6.2 默认 SECRET_KEY 风险（修复前状态，见 §10）
 
 - `backend/app/config/setting.py:68`：`SECRET_KEY: str = "fastapiadmin-dev-secret-key-do-not-use-in-production"`，注释称「必须通过环境变量 SECRET_KEY 设置，无默认值」，但**实际存在默认值**；
 - 全文件仅 1 个 `model_validator`（252 行，仅合并 `ALLOWED_HOSTS`），**没有**对 `SECRET_KEY` 是否仍为默认值的启动校验；`ENVIRONMENT=PROD` 也没有对应强校验；
