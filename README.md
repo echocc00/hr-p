@@ -15,6 +15,7 @@
 | walking skeleton（骨架） | ✅ Task 1–7 完成（骨架端到端验收 + 可迁移性二次验收已通过） |
 | 辅导工作台深化轮 | ✅ Task 1–9 完成（金路径 14 步全 ✓；门禁 A/B、前端、可迁移性全绿） |
 | **简历档案与作业面轮** | ✅ Task 1–6 全完成（金路径 **19 步**全 ✓）；Stage 2 语音链路已落地（**待接真实 ASR 端点与密钥**，验收路径已备好） |
+| **首轮深度沟通（firstcall）** | ✅ Task 1–5 完成（`pilot_kit` 阶段门通过）：案件详情新增「首轮沟通」页签（网搜材料 → 生成 20 点要点/4 必确认/结构化话术 → 逐点判定与确认）；使用与验收见 [`docs/firstcall/使用与验收.md`](docs/firstcall/使用与验收.md) |
 | 方法论真实内容录入 | ⏸ 后置 |
 | 语音链路（可插拔 ASR） | ✅ **默认云端** OpenAI 兼容转写；本地 FunASR 保留可切位（`ASR_PROVIDER=funasr`）—— 适配器见 `backend/app/plugin/module_coach/recording/asr/` |
 
@@ -227,6 +228,9 @@ export HRP_BACKEND_ROOT_URL=http://localhost:8002   # ⚠️ 见下方说明
 export HRP_USERNAME=admin HRP_PASSWORD='<你的口令>'    # 或 export HRP_TOKEN=<access_token>
 export HRP_EXPECT_MODEL=mock-llm-gateway
 ./scripts/verify_skeleton_flow.sh
+
+# ③ 首轮深度沟通一键验收（自起假网关 + 隔离 SQLite 后端，跑 10 步金路径）
+bash scripts/verify_firstcall_flow.sh
 ```
 
 > **第 ⑲ 步（录音路径）需要后端配好 ASR**：本地可用上面的假 ASR 网关（`ASR_BASE_URL=http://127.0.0.1:9098/v1`）；
