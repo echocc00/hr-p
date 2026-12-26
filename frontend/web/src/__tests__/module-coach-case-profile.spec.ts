@@ -79,6 +79,24 @@ vi.mock("@/api/module_coach/verdict", () => ({
   VERDICT_LABELS: { success: "面试成功", unsuccess: "面试未成功", uncertain: "待定" },
 }));
 
+// 首轮沟通面板（档案页新增页签）：同样给桩 —— 不 mock 会加载真实模块 → 拉进 @utils → 测试环境起不来
+// （面板只在切到「首轮沟通」页签时才挂载，本文件不触发它的请求）
+vi.mock("@/api/module_coach/firstcall", () => ({
+  default: {
+    listMaterials: vi.fn(),
+    addMaterial: vi.fn(),
+    deleteMaterial: vi.fn(),
+    generateBrief: vi.fn(),
+    listBriefs: vi.fn(),
+    getBrief: vi.fn(),
+    updateBrief: vi.fn(),
+  },
+  SOURCE_TYPE_OPTIONS: [],
+  CREDIBILITY_OPTIONS: [],
+  VERDICT_OPTIONS: [],
+  STRENGTH_OPTIONS: [],
+}));
+
 import CaseDetail from "@/views/module_coach/case/detail.vue";
 
 /** 档案：带客户信息 */

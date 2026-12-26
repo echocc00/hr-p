@@ -60,9 +60,9 @@
     </p>
 
     <!--
-      一级视图切换（阶段 / 沟通轮次 / 档案信息 / 材料）——
-      **四个同级**，不再是「一整页竖直长卷」。
-      跨轮次的东西（阶段推进 / 事件时间轴 / 档案信息 / 简历材料）各自独立成视图；
+      一级视图切换（阶段 / 沟通轮次 / 档案信息 / 材料 / 首轮沟通）——
+      **五个同级**，不再是「一整页竖直长卷」。
+      跨轮次的东西（阶段推进 / 事件时间轴 / 档案信息 / 简历材料 / 首轮沟通）各自独立成视图；
       属于某一轮的东西（这一轮的沟通记录 / 录音材料 / 提纲 / 判定）只在选中的那一轮里。
     -->
     <nav
@@ -315,6 +315,9 @@
         {{ structureError }}
       </p>
     </section>
+
+    <!-- ②-b 首轮沟通：网搜材料 → 生成要点 → 回填判定 → 确认定稿（跨轮次，独立成视图） -->
+    <FirstCallPanel v-if="view === 'firstcall' && caseId !== null" :case-id="caseId" />
 
     <!-- ③ 沟通轮次：轮次切换条 + 选中轮的一切 -->
     <section
@@ -869,6 +872,7 @@ import VerdictAPI, {
   type VerdictValue,
 } from "@/api/module_coach/verdict";
 import CaseProgressFlow from "./components/CaseProgressFlow.vue";
+import FirstCallPanel from "./components/FirstCallPanel.vue";
 
 /** 案件阶段（与后端 coach_case.stage 注释一致） */
 const STAGE_TEXT: string[] = ["待筛", "待沟通", "辅导中", "已面试", "已成交", "已流失"];
@@ -923,6 +927,8 @@ const EVENT_TYPE_TEXT: Record<string, string> = {
   "diagnosis.completed": "诊断完成",
   "communication.created": "录入沟通",
   "callprep.generated": "生成提纲",
+  "firstcall.generated": "生成首轮要点",
+  "firstcall.confirmed": "确认首轮要点",
 };
 
 const route = useRoute();
@@ -954,18 +960,19 @@ const recordings = ref<RecordingTable[]>([]);
  * + 材料表格 + AI 提取区 + 三轮沟通 + 录音材料 + 判定 + 阶段 + 时间轴全堆在一起，
  * 「看第 1 轮聊了什么」要往下滚两屏，滚过了都看不见。
  *
- * 现在是**四个同级视图**：阶段 / 沟通轮次 / 档案信息 / 材料（简历）。
- * 跨轮次的东西（阶段推进、事件时间轴、档案信息、简历材料）各自独立；
+ * 现在是**五个同级视图**：阶段 / 沟通轮次 / 档案信息 / 材料（简历）/ 首轮沟通。
+ * 跨轮次的东西（阶段推进、事件时间轴、档案信息、简历材料、首轮沟通要点）各自独立；
  * 属于某一轮的东西（这一轮的沟通记录 / 录音材料 / 提纲 / 判定）
  * **只出现在选中的那一轮里**。
  * ------------------------------------------------------------------------ */
-type CaseView = "stage" | "rounds" | "profile" | "materials";
+type CaseView = "stage" | "rounds" | "profile" | "materials" | "firstcall";
 
 const VIEW_TABS: { key: CaseView; label: string }[] = [
   { key: "stage", label: "阶段" },
   { key: "rounds", label: "沟通轮次" },
   { key: "profile", label: "档案信息" },
   { key: "materials", label: "材料（简历）" },
+  { key: "firstcall", label: "首轮沟通" },
 ];
 
 /** 当前视图（默认「沟通轮次」—— 顾问最常做的事是看这一轮聊了什么） */
