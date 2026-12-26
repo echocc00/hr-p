@@ -3,6 +3,7 @@
 > 日期：2026-12-26 ｜ 项目：hr-p ｜ 触发：用户决定从头重构，要求确认「技术栈硬约束是否还在」并详细对比两个候选方案
 > 性质：选型调研 + 决策建议（本文件不改代码；P0/P1 修复另见 `docs/research/2026-12-26-framework-selection.md` §10）
 > 证据截止：2026-12-26（来源见 §9）
+> **前提提示**：本文推荐方案 B 的前提是「保留并复用现有 coach 业务 + Vue3 前端」；用户随后表示可完全从头、旧代码一行不保留，该前提下的再对比与结论翻转见 `docs/research/2026-12-26-refactor-from-scratch-recompare.md`。（另：本文 §3/§4 对 sqladmin「无 RBAC/审计」的描述已按 0.34.0 实测更正，见新文档 §2/§4。）
 
 ## 0. 结论先行
 
@@ -85,13 +86,13 @@
 | ORM / 迁移 | SQLAlchemy 2.0 async + Alembic（保留现有 20 个迁移） | 本仓库已用 |
 | 认证 | 自建 JWT 登录（或可选 `fastapi-users` 6,271★ MIT，2026-11-18 更新）；沿用现有 `AuthSchema` 契约语义 | fastapi-users GitHub API |
 | 授权（自建最小 RBAC） | 用户 / 角色 / 部门 / 用户角色 / 角色数据范围（`data_scope` 1 仅本人 / 2 本部门及以下 / 3 全部）/ 菜单 / 权限串 / 操作日志；以及业务层 `scoped_crud()` 的显式数据范围（沿用 coach 现有实现） | 旧底座已有形状，自建时保留同语义即可 |
-| Admin / 内部管理 | **sqladmin**（`sqladmin[auth]`）：SQLAlchemy sync/async 引擎、FastAPI/Starlette 集成、WTForms、Tabler UI、可选 itsdangerous 会话认证 | sqladmin README、GitHub API：2,877★、BSD-3、2026-12-14 更新 |
+| Admin / 内部管理 | **sqladmin**（`sqladmin[auth]`）：SQLAlchemy sync/async 引擎、FastAPI/Starlette 集成、WTForms、Tabler UI、可选 itsdangerous 会话认证；0.34.0 起另有 `AuthorizationBackend` / `contrib.rbac`（仅 admin 视图级组权限）与 `DBAuditBackend`（admin CRUD 的 best-effort 审计），但**不带 User/密码/登录，也不覆盖业务 API 权限/菜单/data_scope** | sqladmin README、0.34.0 文档与 wheel 实测、GitHub API：2,877★、BSD-3、2026-12-14 更新 |
 | 业务 API / 前端 | 保留 FastAPI 路由 + Pydantic schema + 现有 Vue3 + Element Plus 前端（API 契约不变） | 本仓库现状 |
 | 异步与 LLM | 原生 async（FastAPI + async SQLAlchemy + httpx/OpenAI 兼容客户端）；现有 `llm/client.py` 可复用 | 本仓库现状 |
 | 任务队列 | 沿用现状/可选轻量后台任务；不引入 Django + Celery 全套 | — |
 | 许可 | FastAPI MIT、SQLAlchemy MIT、Alembic MIT、sqladmin BSD-3 | GitHub API |
 
-> **关键区别**：sqladmin 只是「内部数据维护的 admin 视图库」（不含 RBAC/菜单/业务工作台/代码生成器），所以方案 B 的「自建」主要落在**最小 RBAC + 登录 + 操作日志 + 菜单/权限接口**这几块（估计 2–4 周）；而 **Unfold 是 Django 的完整 admin 体系**（基于 django.contrib.admin 的模型权限 + ModelAdmin），开箱更全，但前提是业务用 Django。
+> **关键区别**：sqladmin 是「内部数据维护的 admin 视图库」——0.34.0 已带 admin 视图级组 RBAC 与可选审计后端，但不带 User/密码/登录、也无业务 API 层的角色/菜单/data_scope/业务审计（详见 `2026-12-26-refactor-from-scratch-recompare.md` §2/§4），所以方案 B 的「自建」仍主要落在**登录/用户 + 业务层 RBAC + 操作日志 + 菜单/权限接口**这几块（估计 2–4 周）；而 **Unfold 是 Django 的完整 admin 体系**（基于 django.contrib.admin 的模型权限 + ModelAdmin），开箱更全，但前提是业务用 Django。
 
 ---
 
@@ -103,7 +104,7 @@
 | **认证** | 内置 `django.contrib.auth` + django-allauth（cookiecutter 生成自定义 User） | 自建 JWT 或 fastapi-users | 方案 A 少写代码；方案 B 保留现有 JWT/前端登录逻辑 |
 | **授权（模型级）** | 内置 add/change/delete/view 权限 + Group/Permission；**开箱最强** | 少量自建（角色-权限串映射） | 本项目不是纯后台 CRUD，还要对象级/数据范围 |
 | **授权（数据范围/对象级）** | Django 默认无行级；`ModelAdmin.has_*_permission()` 可定制，或 `django-guardian` | 自建 `data_scope`（现有 coach `scope.py`/`scoped_crud()` 语义已实测）+ 适配层 | 两者都要自定义；方案 B 可原样复用 coach 已跑通的 1/2/3 数据范围实现 |
-| **后台/管理界面** | Unfold：现代 Tailwind admin、dashboard、filters、actions、inlines、第三方集成；**最强开箱** | sqladmin：Tabler UI、ModelView、WTForms、可选会话认证；**无 RBAC/菜单/审计/代码生成** | 方案 A 的 admin 更漂亮；但本项目主界面是 Vue3 工作台（firstcall 20 点、诊断、rubric），Unfold 不能替代这些交互 |
+| **后台/管理界面** | Unfold：现代 Tailwind admin、dashboard、filters、actions、inlines、第三方集成；**最强开箱** | sqladmin：Tabler UI、ModelView、WTForms、可选会话认证；0.34 起有 admin 视图级 RBAC（`contrib.rbac`）与可选审计后端；**无 User/登录实现、无业务 API 权限/菜单/工作台** | 方案 A 的 admin 更漂亮；但本项目主界面是 Vue3 工作台（firstcall 20 点、诊断、rubric），Unfold 不能替代这些交互 |
 | **API 层** | Django Ninja（Pydantic）或 DRF（可选）；需新写全部路由/schema/权限适配 | 现有 FastAPI 路由 + Pydantic schema 不动 | 方案 B 零重写；方案 A 重写 51 个 coach 路由 |
 | **异步 / LLM 编排** | async views + ASGI；ORM 有 async 方法，但**async 模式下事务尚未支持**（官方文档），混合 sync 需 `sync_to_async`；长任务走 Celery | 原生 async：async SQLAlchemy + httpx/OpenAI 客户端；现有 LLM 客户端直接复用 | 项目核心是大量 LLM/ASR 调用 + 事务写库（firstcall/verdict 等）；方案 B 的异步模型更直接，方案 A 需处理 async/sync 桥接与事务限制 |
 | **前端** | 保留 Vue3 → 需新建/调整 API、认证（Session/CSRF 或 JWT）、CORS；放弃 Vue3 → 用 Django 模板 + Unfold，重写 8 个 coach 页面 + 11 个 spec 及大量交互 | **原样保留** Vue3 + Element Plus、API 契约不变（登录/菜单接口按新底座换实现） | 这是最大分水岭：方案 B 前端 0 重写；方案 A 要么重写前端，要么双框架/双认证体系 |
