@@ -1,5 +1,5 @@
 {
-  "target": "http://127.0.0.1:52247/admin_case_change.html",
+  "target": "http://127.0.0.1:52287/admin_case_change.html",
   "findings": [
     {
       "severity": "low",

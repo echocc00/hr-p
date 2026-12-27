@@ -200,6 +200,56 @@ a:hover {
   border-block-start: var(--border-width) solid var(--color-border);
 }
 
+/* 主题切换：浅色 / 深色 / 跟随系统（默认跟随系统，选择记在 localStorage） */
+.theme-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--color-surface-subtle);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+/* 桌面 rail 随整页拉伸，贴底会把切换推到长页面最末端；sticky 让它常驻视口底部 */
+.rail > .theme-switch {
+  flex: none;
+  position: sticky;
+  inset-block-end: var(--space-4);
+}
+
+.theme-switch__option {
+  flex: 1 1 auto;
+  min-block-size: var(--control-min-size);
+  min-inline-size: var(--control-min-size);
+  padding-inline: var(--space-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--line-snug);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  background: transparent;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.theme-switch__option:active {
+  background: var(--color-surface-active);
+}
+
+.theme-switch__option[aria-pressed="true"] {
+  font-weight: var(--weight-semibold);
+  color: var(--color-accent);
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+}
+
 /* Main */
 .main {
   min-inline-size: 0;
@@ -473,6 +523,10 @@ a:hover {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.auth__card > .theme-switch {
+  margin-block-start: var(--space-4);
 }
 
 /* Page helpers */
@@ -1387,6 +1441,11 @@ code {
     margin-inline-start: auto;
     padding-block-start: 0;
     border-block-start: 0;
+  }
+
+  .rail > .theme-switch {
+    position: static;
+    inset-block-end: auto;
   }
 
   .main {

@@ -78,6 +78,25 @@ def test_login_and_logout_flow(client, org):
     assert "/login/" in r["Location"]
 
 
+def test_theme_switch_rendered_on_login_and_workbench(client, org):
+    r = client.get("/login/")
+    assert r.status_code == HTTPStatus.OK
+    login_body = r.content.decode()
+    for option in ("light", "dark", "auto"):
+        assert f'data-theme-option="{option}"' in login_body
+    assert "workbench/js/theme.js" in login_body
+    assert "hrp-theme" in login_body
+
+    client.force_login(org["user"])
+    r = client.get("/")
+    assert r.status_code == HTTPStatus.OK
+    workbench_body = r.content.decode()
+    for option in ("light", "dark", "auto"):
+        assert f'data-theme-option="{option}"' in workbench_body
+    assert "workbench/js/theme.js" in workbench_body
+    assert "hrp-theme" in workbench_body
+
+
 def test_case_list_only_shows_visible_cases(client, org):
     client.force_login(org["user"])
     r = client.get("/cases/")

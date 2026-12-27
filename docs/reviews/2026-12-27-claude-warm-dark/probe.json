@@ -1,8 +1,8 @@
 {
   "tool": "ui_dark_probe.mjs",
   "version": 1,
-  "createdAt": "2026-12-27T12:37:03.282Z",
-  "baseUrl": "http://127.0.0.1:51270",
+  "createdAt": "2026-12-27T15:14:54.936Z",
+  "baseUrl": "http://127.0.0.1:51258",
   "expected": {
     "bodyBg": "rgb(26, 25, 24)",
     "workbenchBg": "#1a1918",

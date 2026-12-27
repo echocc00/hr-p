@@ -5,9 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>{% block title %}HRP 工作台{% endblock title %}</title>
+    {% include "workbench/_theme_init.html" %}
     <link rel="stylesheet" href="{% static 'workbench/css/fonts.css' %}" />
     <link rel="stylesheet" href="{% static 'workbench/css/tokens.css' %}" />
     <link rel="stylesheet" href="{% static 'workbench/css/workbench.css' %}" />
+    <script defer src="{% static 'workbench/js/theme.js' %}"></script>
     <script defer src="{% static 'unfold/js/htmx/htmx.js' %}"></script>
     <script defer src="{% static 'unfold/js/alpine/alpine.js' %}"></script>
   </head>
@@ -38,6 +40,7 @@
             {% endif %}
           </div>
         </nav>
+        {% include "workbench/_theme_switch.html" %}
       </aside>
       <div class="main">
         <header class="topbar">

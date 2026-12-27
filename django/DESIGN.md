@@ -82,6 +82,7 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 ### 2. 案卷页面（其余页面）
 
 - 登录页 `login`：暖奶油底 + 24px 圆角白卡 + 淡边 + raised 阴影（去掉顶部 2px 硬色条）+ 衬线 40px 标题（≤768px 为 30px）+ 23px 衬线品牌行；保留 `#id_username` / `#id_password` / `for` 标签 / 错误 `role="alert"`；主按钮改为官方墨色药丸（`--color-action` / `--color-on-action`）。
+- 主题切换：工作台页面（侧栏底部；桌面用 `position: sticky; inset-block-end` 常驻视口底部，避免长页面把它推到文档末端，≤48rem 恢复 `static`）与登录页（表单下方）渲染 `.theme-switch` 三段按钮「浅色 / 深色 / 跟随系统」（`role="group"`，按钮用 `aria-pressed` 标示当前项，触控目标 ≥44px）；`localStorage["hrp-theme"]` 记忆 `light`/`dark`，选「跟随系统」清除记录；`_theme_init.html` 在样式表前把已保存主题写到 `html[data-theme]` 避免首屏闪烁，`theme.js` 负责切换与跨标签页同步。
 - 工作台 `home`：两栏圆角统计面板（可见案件 / 评分表版本，衬线大数字）+ 状态说明卡 + 浅底圆角 `meta-list`；顶栏底部改为 1px 淡边，用户/团队/数据范围改为圆角胶囊。
 - 列表 `case_list` / `rubric_list`：桌面为 16px 圆角容器内的软边表格（头部浅底、行距 1.55、单元格 12/16px 内边距、极细分隔线）；≤48rem 改为字段行卡片（`data-label` 显示列名），不再把 5 列压成 2–3 字一列，也不隐藏列；空态引导。
 - 移动端头部：≤48rem 时 shell 改为 `auto 1fr` 两行网格（消除 rail 空白拉伸），rail 折叠为顶部条，`HRP 工作台` 品牌行与 `导航` 按钮同排；`#rail-links` 展开后占一行。
@@ -93,7 +94,7 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 |---|---|---|
 | 浅色 primitive | `--palette-cream-050/150`、`--palette-white`、`--palette-stone-200/300/400`、`--palette-ink-600/700/750/800/850/900` | `#FAF9F5` / `#F0EEE6`、`#FFFFFF`、`#E8E6DC` / `#D1CFC5` / `#B0AEA5`、`#5E5D59` / `#3D3D3A` / `#30302E` / `#262624` / `#1A1918` / `#141413` |
 | 陶土/语义 primitive | `--palette-clay-100/300/400/500/600/800/900/950`、`--palette-red-700/300`、`--palette-green-700/300` | `#F7EBE3` / `#EBA087` / `#E08A6B` / `#D97757` / `#C46849` / `#A84A2E` / `#8F3C24` / `#3B2A24`、`#BF4D43` / `#E58A7F`、`#2E6B4B` / `#8FC7A4` |
-| 语义色 | `--color-bg`、`--color-surface(-subtle/-hover/-active)`、`--color-text(-muted/-disabled)`、`--color-border(-strong/-focus)`、`--color-accent(-hover/-soft)`、`--color-on-accent`、`--color-action(-hover)`、`--color-on-action`、`--color-logomark`、`--color-on-logomark`、`--color-danger(-soft)`、`--color-success(-soft)`、`--color-selection` | 浅色引用奶油纸/白/墨/陶土；暗色仅在 `@media (prefers-color-scheme: dark)` 覆盖 semantic 层（bg #1A1918 / surface #262624 / subtle #30302E / text #FAF9F5 / muted #B0AEA5 / accent #E08A6B / action #FAF9F5） |
+| 语义色 | `--color-bg`、`--color-surface(-subtle/-hover/-active)`、`--color-text(-muted/-disabled)`、`--color-border(-strong/-focus)`、`--color-accent(-hover/-soft)`、`--color-on-accent`、`--color-action(-hover)`、`--color-on-action`、`--color-logomark`、`--color-on-logomark`、`--color-danger(-soft)`、`--color-success(-soft)`、`--color-selection` | 浅色引用奶油纸/白/墨/陶土；暗色仅在 `@media (prefers-color-scheme: dark)`（未被手动固定浅色时）与 `:root[data-theme="dark"]` 覆盖 semantic 层（bg #1A1918 / surface #262624 / subtle #30302E / text #FAF9F5 / muted #B0AEA5 / accent #E08A6B / action #FAF9F5） |
 | 字体 | `--font-display` / `--font-text` / `--font-mono` | Newsreader + Songti SC 衬线栈 / Public Sans + 系统中无衬线栈 / IBM Plex Mono + 等宽栈 |
 | 字号 | `--text-xs/sm/md/lg/xl/2xl/3xl` | `0.75 / 0.875 / 1 / 1.1875 / 1.4375 / 1.875 / 2.5 rem`（12/14/16/19/23/30/40px，7 档全部被使用；非 1.25 默认标尺） |
 | 行高/字重/字距 | `--line-tight/snug/normal`、`--weight-regular/medium/semibold`、`--tracking-display/label` | `1.2 / 1.55 / 1.72`、`400 / 500 / 600`、`-0.02em / 0.04em` |
@@ -112,7 +113,7 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 5. 所有 input/select/textarea 有 `<label for>` 关联；状态不只靠颜色（`aria-current` + 文字徽标 + `data-node-status`）。
 6. 无固定像素宽度布局：`min-inline-size: 0`、`flex-wrap`、`max-inline-size`；390/1280/1440 页面无横向滚动。
 7. 文案一律保留原意与事实；不新增营销语、不造数据；新增的界面文字仅限结构性提示（「展开全部节点」「收起全部节点」「话术目录」「展开查看详情」等）。
-8. 暗色：仅覆盖 semantic 层；所有组件不得写死浅色假设；后台自定义变量在 `html.dark` 覆盖。暗色必须用 Chromium `colorScheme: dark` 实测（工作台 `prefers-color-scheme: dark`、后台 Unfold 自动挂 `html.dark`），并用 `design-audit` 跑完整 13 页 6 视口。
+8. 暗色：仅覆盖 semantic 层；所有组件不得写死浅色假设；后台自定义变量在 `html.dark` 覆盖。工作台默认跟随系统 `prefers-color-scheme`，并允许用侧栏/登录页的「浅色 / 深色 / 跟随系统」手动覆盖（`html[data-theme]` + `localStorage["hrp-theme"]`，默认不写值即跟随系统）。暗色必须用 Chromium `colorScheme: dark` 实测（工作台 `prefers-color-scheme: dark`、后台 Unfold 自动挂 `html.dark`；手动切换需额外验证 `data-theme` 覆盖与持久化），并用 `design-audit` 跑完整 13 页 6 视口。
 9. 审计钩子、测试钩子与表单结构全部保留；原 8 列表格/7 列判定表的每个字段与可见标签都保留在新列组中（子标签或表头括号说明），不删除信息。
 10. Claude 暖色方向按用户 brief 保留；陶土色不用于小号正文（accent 必须用 `clay-800 #A84A2E` 达 AA），官方 `clay-500 #D97757` 只用于 logomark 等非文本装饰，主操作使用官方墨色药丸。
 

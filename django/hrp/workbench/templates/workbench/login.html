@@ -5,9 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>登录 - HRP 工作台</title>
+    {% include "workbench/_theme_init.html" %}
     <link rel="stylesheet" href="{% static 'workbench/css/fonts.css' %}" />
     <link rel="stylesheet" href="{% static 'workbench/css/tokens.css' %}" />
     <link rel="stylesheet" href="{% static 'workbench/css/workbench.css' %}" />
+    <script defer src="{% static 'workbench/js/theme.js' %}"></script>
   </head>
   <body class="wb wb--auth">
     <main id="main" class="auth">
@@ -48,6 +50,7 @@
           </div>
           <button class="btn btn--primary btn--block" type="submit">登录</button>
         </form>
+        {% include "workbench/_theme_switch.html" %}
         <p class="auth__foot">HRP 猎头 AI 辅导工作台</p>
       </section>
     </main>

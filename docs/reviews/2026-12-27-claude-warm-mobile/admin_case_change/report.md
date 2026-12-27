@@ -1,4 +1,4 @@
-# Mobile audit — http://127.0.0.1:52247/admin_case_change.html
+# Mobile audit — http://127.0.0.1:52287/admin_case_change.html
 
 Viewports: mobile-390 (390×844), landscape-844 (844×390) · 5 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-mobile/admin_case_change`
 
