@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # UI 审计包装脚本（AC-6/7/8/9）
-# 子命令：source | design | mobile | 1280 | review | all
+# 子命令：source | design | dark | mobile | 1280 | review | all
 # 环境变量覆盖：UI_DESIGN_DIR、NODE_PATH、UI_REVIEW_FILE、UI_REVIEW_RUBRIC、UI_SNAPSHOT_USER、
 #               UI_AUDIT_PREFIX、UI_AUDIT_PAGES、UI_SNAPSHOT_WITH_CHAIN
 set -euo pipefail
@@ -14,6 +14,7 @@ PREFIX="${UI_AUDIT_PREFIX:-2026-12-26-django-rebuild}"
 SOURCE_MD="$REVIEWS_DIR/$PREFIX-ui-source.md"
 SOURCE_JSON="$REVIEWS_DIR/$PREFIX-ui-source.json"
 DESIGN_OUT="$REVIEWS_DIR/$PREFIX-ui"
+DARK_OUT="$REVIEWS_DIR/$PREFIX-dark"
 MOBILE_OUT="$REVIEWS_DIR/$PREFIX-mobile"
 REVIEW_FILE="${UI_REVIEW_FILE:-$REVIEWS_DIR/$PREFIX-ui-review.md}"
 REVIEW_RUBRIC="${UI_REVIEW_RUBRIC:-$REVIEWS_DIR/$PREFIX-ui-rubric.json}"
@@ -25,9 +26,9 @@ export PYTHONDONTWRITEBYTECODE=1
 
 CMD="${1:-all}"
 case "$CMD" in
-  source | design | mobile | 1280 | review | all) ;;
+  source | design | dark | mobile | 1280 | review | all) ;;
   *)
-    echo "Usage: $0 [source|design|mobile|1280|review|all]" >&2
+    echo "Usage: $0 [source|design|dark|mobile|1280|review|all]" >&2
     exit 2
     ;;
 esac
@@ -165,6 +166,38 @@ run_design() {
   echo "PASS design audit -> $DESIGN_OUT"
 }
 
+run_dark() {
+  require_node
+  start_server_and_snapshots
+  # design-audit 没有 colorScheme 参数：复制到临时 WORK_DIR 并只在 newContext 注入 dark 仿真，
+  # 其余规则、阈值与产物格式与正式 design-audit 完全一致。
+  local dark_audit="$WORK_DIR/design-audit-dark.mjs" mod
+  for mod in thresholds waivers rules trust; do
+    cp "$UI_DESIGN_DIR/scripts/$mod.mjs" "$WORK_DIR/$mod.mjs"
+  done
+  python3 - "$UI_DESIGN_DIR/scripts/design-audit.mjs" "$dark_audit" <<'PY'
+import sys
+
+src = open(sys.argv[1], encoding="utf-8").read()
+needle = "reducedMotion: 'no-preference',"
+if src.count(needle) != 1:
+    raise SystemExit("design-audit.mjs 中未找到唯一的 reducedMotion 配置，无法注入暗色仿真")
+out = src.replace(needle, needle + "\n        colorScheme: 'dark',", 1)
+open(sys.argv[2], "w", encoding="utf-8").write(out)
+PY
+  mkdir -p "$DARK_OUT"
+  node "$ROOT/scripts/ui_dark_probe.mjs" --base-url "$BASE_URL" --out "$DARK_OUT/probe.json"
+  local page
+  for page in $PAGES; do
+    echo "== dark design-audit: $page"
+    node "$dark_audit" \
+      --url "$BASE_URL/$page.html" \
+      --out "$DARK_OUT/$page" >"$WORK_DIR/dark-$page.log"
+    summarize_design_report "$DARK_OUT/$page/report.json" "$page"
+  done
+  echo "PASS dark design audit -> $DARK_OUT"
+}
+
 run_mobile() {
   require_node
   start_server_and_snapshots
@@ -247,6 +280,9 @@ case "$CMD" in
     ;;
   design)
     run_design
+    ;;
+  dark)
+    run_dark
     ;;
   mobile)
     run_mobile

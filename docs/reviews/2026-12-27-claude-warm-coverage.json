@@ -159,6 +159,84 @@
       "checksRun": 0
     },
     {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/admin_case_change/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/admin_case_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/admin_index/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/admin_login/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/case_detail/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/case_detail_expanded/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/case_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/first_call/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/first_call_expanded/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/home/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/interview/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/login/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-claude-warm-dark/rubric_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
       "file": "docs/reviews/2026-12-27-claude-warm-mobile/admin_case_change/report.json",
       "kind": "mobile",
       "granularity": "rule-id",

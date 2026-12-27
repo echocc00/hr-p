@@ -44,7 +44,8 @@ Avoid:     ① 冷绿/墨绿纸面与墨蓝主色（本轮用户明确弃用）
            ④ 满屏 hover 反应（卡片上浮）与 `transition: all`
 Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0515（阈值 ≥0.05）
            ② 正文/次要文字对比度 ≥ 4.5:1（亮色 text 15.9 / muted 5.7 / accent 4.9 on bg，
-              5.7 on surface；暗色 text 15.8 / muted 6.8 / accent 6.3 on surface）
+              5.7 on surface；暗色 text 16.7 / muted 7.9 / accent 6.7 on bg，
+              14.4 / 6.8 / 5.8 on surface；亮/暗两套均由 design-audit 复测 0 对比度问题）
            ③ 暖色 token：所有颜色只来自 `--palette-cream/stone/ink/clay/red/green`，无裸色；
               dark 仅覆盖 semantic 层
            ④ 圆角阶梯：xs 4 / sm 10 / md 16 / lg 24 / pill 999px 全部被使用，无 0px 大方角；
@@ -84,7 +85,7 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 - 工作台 `home`：两栏圆角统计面板（可见案件 / 评分表版本，衬线大数字）+ 状态说明卡 + 浅底圆角 `meta-list`；顶栏底部改为 1px 淡边，用户/团队/数据范围改为圆角胶囊。
 - 列表 `case_list` / `rubric_list`：桌面为 16px 圆角容器内的软边表格（头部浅底、行距 1.55、单元格 12/16px 内边距、极细分隔线）；≤48rem 改为字段行卡片（`data-label` 显示列名），不再把 5 列压成 2–3 字一列，也不隐藏列；空态引导。
 - 移动端头部：≤48rem 时 shell 改为 `auto 1fr` 两行网格（消除 rail 空白拉伸），rail 折叠为顶部条，`HRP 工作台` 品牌行与 `导航` 按钮同排；`#rail-links` 展开后占一行。
-- 管理后台：Unfold 通过 `UNFOLD["COLORS"]`（base 50–300 奶油纸/淡边、base 400–950 暖墨可读阶梯；primary 为陶土色系）与 `STYLES` 注入 `workbench/css/admin.css`；后台 `--border-radius` 指向 10px 使 `rounded-default` 控件圆角与工作台一致；登录卡 24px 圆角 + 淡边 + 暖影；站点 logo/主按钮/链接改为陶土深阶以保持 AA；保留 Unfold 自带暗色切换，并在 `html.dark` 下覆盖 `--hrp-admin-*`。项目级模板覆盖 `unfold/helpers/navigation_user.html`（用户菜单 `role="menu"` + 键盘可达 + 显示 `username`）与 `unfold/widgets/related_widget_wrapper.html`（关联对象弹层 `role="menu"` + 键盘可达），不改 Unfold 源码。
+- 管理后台：Unfold 通过 `UNFOLD["COLORS"]`（base 50–300 奶油纸/淡边、base 400–950 暖墨可读阶梯；primary 为陶土色系）与 `STYLES` 注入 `workbench/css/admin.css`；后台 `--border-radius` 指向 10px 使 `rounded-default` 控件圆角与工作台一致；登录卡 24px 圆角 + 淡边 + 暖影；站点 logo/主按钮/链接改为陶土深阶以保持 AA；保留 Unfold 自带暗色切换，并在 `html.dark` 下覆盖 `--hrp-admin-*`（paper #262624 / ink #FAF9F5 / muted #B0AEA5 / accent #E08A6B / danger 底 #B3403A；`on-accent` 保持纸白以压住 primary-600 背景），同时把 Unfold 暗色下仍固定在 primary-500 / base-600 的标题、链接、`viewlink`、`text-icon`、`text-icon-action` 与 `dark:text-base-500` 提到可达 AA 的陶土亮阶/暖灰，批量操作栏箭头保持纸白。项目级模板覆盖 `unfold/helpers/navigation_user.html`（用户菜单 `role="menu"` + 键盘可达 + 显示 `username`）与 `unfold/widgets/related_widget_wrapper.html`（关联对象弹层 `role="menu"` + 键盘可达），不改 Unfold 源码。
 
 ## Tokens（`tokens.css` 为唯一来源）
 
@@ -111,7 +112,7 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 5. 所有 input/select/textarea 有 `<label for>` 关联；状态不只靠颜色（`aria-current` + 文字徽标 + `data-node-status`）。
 6. 无固定像素宽度布局：`min-inline-size: 0`、`flex-wrap`、`max-inline-size`；390/1280/1440 页面无横向滚动。
 7. 文案一律保留原意与事实；不新增营销语、不造数据；新增的界面文字仅限结构性提示（「展开全部节点」「收起全部节点」「话术目录」「展开查看详情」等）。
-8. 暗色：仅覆盖 semantic 层；所有组件不得写死浅色假设；后台自定义变量在 `html.dark` 覆盖。
+8. 暗色：仅覆盖 semantic 层；所有组件不得写死浅色假设；后台自定义变量在 `html.dark` 覆盖。暗色必须用 Chromium `colorScheme: dark` 实测（工作台 `prefers-color-scheme: dark`、后台 Unfold 自动挂 `html.dark`），并用 `design-audit` 跑完整 13 页 6 视口。
 9. 审计钩子、测试钩子与表单结构全部保留；原 8 列表格/7 列判定表的每个字段与可见标签都保留在新列组中（子标签或表头括号说明），不删除信息。
 10. Claude 暖色方向按用户 brief 保留；陶土色不用于小号正文（accent 必须用 `clay-800 #A84A2E` 达 AA），官方 `clay-500 #D97757` 只用于 logomark 等非文本装饰，主操作使用官方墨色药丸。
 
@@ -123,8 +124,14 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
   UI_AUDIT_PAGES="login home case_list case_detail first_call interview rubric_list case_detail_expanded first_call_expanded admin_login admin_index admin_case_list admin_case_change" \
   UI_SNAPSHOT_WITH_CHAIN=1 bash scripts/verify_django_ui_audit.sh all
   ```
-  （`all` 不含 `review`；评审文档/六轴另跑 `review` 子命令。）
-  产物落 `docs/reviews/2026-12-27-claude-warm-*`；`1280` 守卫读取 `case_detail_expanded.html` / `first_call_expanded.html`（`?expand=all` 全展开快照）。上一轮 `docs/reviews/2026-12-27-redesign-*` 保留作 before 对照。
+  （`all` 不含 `dark` / `review`；暗色审计跑 `dark` 子命令，评审文档/六轴另跑 `review` 子命令。）
+  暗色审计：
+  ```bash
+  UI_AUDIT_PREFIX=2026-12-27-claude-warm \
+  UI_AUDIT_PAGES="login home case_list case_detail first_call interview rubric_list case_detail_expanded first_call_expanded admin_login admin_index admin_case_list admin_case_change" \
+  UI_SNAPSHOT_WITH_CHAIN=1 bash scripts/verify_django_ui_audit.sh dark
+  ```
+  产物落 `docs/reviews/2026-12-27-claude-warm-*`（暗色在 `2026-12-27-claude-warm-dark/`，含 `probe.json` 与 13 页 6 视口 report/screenshot；`dark` 通过临时复制 design-audit 并注入 `colorScheme: 'dark'` 实现）。`1280` 守卫读取 `case_detail_expanded.html` / `first_call_expanded.html`（`?expand=all` 全展开快照）。上一轮 `docs/reviews/2026-12-27-redesign-*` 保留作 before 对照。
 - 回归门禁：`node "$UI/ci-gate.mjs" --root django --baseline docs/reviews/2026-12-27-claude-warm-baseline.json`（0 新增债务）与 `wiring-inventory.mjs --compare docs/reviews/2026-12-27-claude-warm-baseline.wiring.json --root django`（0 缺失）。
 - 覆盖率：`verification-coverage.mjs --project . --out docs/reviews/2026-12-27-claude-warm-coverage.json --md`。
 - 人工视觉评审落 `docs/reviews/2026-12-27-claude-warm-ui-review.md`（`## 截图路径`、`## 六轴评分`、`## 首屏落点`、`## accent 数量`、`## 是否通用`、`## 遗留问题`），由 `... verify_django_ui_audit.sh review` 校验；六轴评分 `docs/reviews/2026-12-27-claude-warm-ui-rubric.json` 过 `judge-rubric --check`。

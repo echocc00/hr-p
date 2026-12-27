@@ -1,0 +1,565 @@
+{
+  "tool": "ui_dark_probe.mjs",
+  "version": 1,
+  "createdAt": "2026-12-27T12:37:03.282Z",
+  "baseUrl": "http://127.0.0.1:51270",
+  "expected": {
+    "bodyBg": "rgb(26, 25, 24)",
+    "workbenchBg": "#1a1918",
+    "workbenchAccent": "#e08a6b",
+    "adminDarkPaper": "#262624"
+  },
+  "summary": {
+    "checks": 26,
+    "passed": 26,
+    "failed": 0
+  },
+  "pages": [
+    {
+      "page": "login",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "login",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "home",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "home",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "case_list",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "case_list",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "case_detail",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "case_detail",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "first_call",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "first_call",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "interview",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "interview",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "rubric_list",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "rubric_list",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "case_detail_expanded",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "case_detail_expanded",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "first_call_expanded",
+      "kind": "workbench",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "first_call_expanded",
+      "kind": "workbench",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "",
+      "hasDarkClass": false,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "#1a1918",
+        "--color-surface": "#262624",
+        "--color-text": "#faf9f5",
+        "--color-accent": "#e08a6b",
+        "--hrp-admin-paper": "",
+        "--hrp-admin-ink": "",
+        "--hrp-admin-accent": ""
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_login",
+      "kind": "admin",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_login",
+      "kind": "admin",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(250, 249, 245)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_index",
+      "kind": "admin",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(209, 207, 197)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_index",
+      "kind": "admin",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(209, 207, 197)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_case_list",
+      "kind": "admin",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(209, 207, 197)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_case_list",
+      "kind": "admin",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(209, 207, 197)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_case_change",
+      "kind": "admin",
+      "viewport": "desktop-1440",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(209, 207, 197)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    },
+    {
+      "page": "admin_case_change",
+      "kind": "admin",
+      "viewport": "mobile-390",
+      "prefersDark": true,
+      "htmlClass": "dark",
+      "hasDarkClass": true,
+      "bodyBg": "rgb(26, 25, 24)",
+      "bodyColor": "rgb(209, 207, 197)",
+      "vars": {
+        "--color-bg": "",
+        "--color-surface": "",
+        "--color-text": "",
+        "--color-accent": "",
+        "--hrp-admin-paper": "#262624",
+        "--hrp-admin-ink": "#faf9f5",
+        "--hrp-admin-accent": "#e08a6b"
+      },
+      "ok": true,
+      "problems": []
+    }
+  ]
+}
