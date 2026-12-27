@@ -1,0 +1,104 @@
+{
+  "target": "http://127.0.0.1:51594/case_detail.html",
+  "findings": [],
+  "coverage": {
+    "viewports": [
+      {
+        "name": "mobile-360",
+        "width": 360,
+        "height": 800
+      },
+      {
+        "name": "mobile-390",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "name": "tablet-768",
+        "width": 768,
+        "height": 1024
+      },
+      {
+        "name": "laptop-1024",
+        "width": 1024,
+        "height": 768
+      },
+      {
+        "name": "desktop-1440",
+        "width": 1440,
+        "height": 900
+      },
+      {
+        "name": "wide-1920",
+        "width": 1920,
+        "height": 1080
+      }
+    ],
+    "checksRun": [
+      "page.not-rendered",
+      "horizontal-overflow",
+      "broken-images",
+      "unsized-media",
+      "img-alt",
+      "tap-target",
+      "touch-target-comfort",
+      "focus-visible",
+      "accessible-name",
+      "glyph-only-control",
+      "headings",
+      "heading-order",
+      "viewport-meta",
+      "html-lang",
+      "title",
+      "palette-count",
+      "font-families",
+      "type-scale",
+      "type.scale-unstepped",
+      "type.measure-length",
+      "type.measure-inconsistent",
+      "text-contrast",
+      "contrast-unmeasurable",
+      "clipped-text",
+      "link-text",
+      "card-kit",
+      "slow-transition",
+      "palette.uncommitted",
+      "font-local-unresolved",
+      "console-errors",
+      "evaluate",
+      "pseudo.not-generated",
+      "system.page-spoofs-auditor",
+      "waiver.rejected",
+      "waiver.malformed",
+      "waiver.house-style"
+    ],
+    "thresholdsUsed": {
+      "TAP_TARGET_FAIL": 24,
+      "TAP_TARGET_RECOMMEND": 44,
+      "TAP_TARGET_PLATFORM": 48,
+      "TEXT_CONTRAST_NORMAL": 4.5,
+      "TEXT_CONTRAST_LARGE": 3
+    },
+    "screenshots": 6,
+    "skipped": [],
+    "auditorTrust": {
+      "automated": true,
+      "available": true,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36",
+      "webdriverFlag": true,
+      "headlessInUserAgent": true,
+      "pageTamperedWithAutomationSurface": false,
+      "evidence": [],
+      "note": "This audit ran in an automated browser, so the page could have noticed and shown something else. These fields say whether it did. A page that changes the automation surface makes every other number here describe a screen no person will see."
+    },
+    "note": "Findings are defects this auditor can measure. It does not measure whether the design is good — read the screenshots."
+  },
+  "screenshots": [
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-ui/case_detail/mobile-360.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-ui/case_detail/mobile-390.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-ui/case_detail/tablet-768.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-ui/case_detail/laptop-1024.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-ui/case_detail/desktop-1440.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-ui/case_detail/wide-1920.png"
+  ]
+}

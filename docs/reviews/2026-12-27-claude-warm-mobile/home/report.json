@@ -1,0 +1,105 @@
+{
+  "target": "http://127.0.0.1:52247/home.html",
+  "findings": [],
+  "coverage": {
+    "viewports": [
+      {
+        "name": "mobile-390",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "name": "landscape-844",
+        "width": 844,
+        "height": 390
+      }
+    ],
+    "scenarios": [
+      {
+        "viewport": "mobile-390",
+        "scenario": "safe-area",
+        "insets": {
+          "top": 47,
+          "bottom": 34,
+          "left": 0,
+          "right": 0
+        }
+      },
+      {
+        "viewport": "mobile-390",
+        "scenario": "keyboard-ios",
+        "keyboard": 336
+      },
+      {
+        "viewport": "mobile-390",
+        "scenario": "keyboard-resize",
+        "keyboard": 336,
+        "layoutHeight": 508
+      },
+      {
+        "viewport": "mobile-390",
+        "scenario": "dynamic-type",
+        "rootFontPx": 32
+      },
+      {
+        "viewport": "landscape-844",
+        "scenario": "safe-area",
+        "insets": {
+          "top": 0,
+          "bottom": 21,
+          "left": 47,
+          "right": 47
+        }
+      },
+      {
+        "viewport": "landscape-844",
+        "scenario": "dynamic-type",
+        "rootFontPx": 32
+      }
+    ],
+    "checksRun": [
+      "mobile.safe-area-inset",
+      "mobile.keyboard-cover",
+      "mobile.focus-obscured",
+      "mobile.dynamic-type-overflow",
+      "mobile.px-locked-type",
+      "nav.hidden-without-alternative",
+      "page.not-rendered",
+      "system.page-spoofs-auditor",
+      "waiver.rejected",
+      "waiver.malformed",
+      "waiver.house-style"
+    ],
+    "thresholdsUsed": {
+      "SAFE_AREA_TOP_PX": 47,
+      "SAFE_AREA_BOTTOM_PX": 34,
+      "SAFE_AREA_BOTTOM_LANDSCAPE_PX": 21,
+      "KEYBOARD_HEIGHT_PX": 336,
+      "DYNAMIC_TYPE_SCALE": 2,
+      "BASE_ROOT_FONT_PX": 16,
+      "OVERFLOW_TOLERANCE_PX": 1
+    },
+    "auditorTrust": {
+      "automated": true,
+      "available": true,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36",
+      "webdriverFlag": true,
+      "headlessInUserAgent": true,
+      "pageTamperedWithAutomationSurface": false,
+      "evidence": [],
+      "note": "This audit ran in an automated browser, so the page could have noticed and shown something else. These fields say whether it did. A page that changes the automation surface makes every other number here describe a screen no person will see."
+    },
+    "screenshots": 5,
+    "skipped": [
+      "keyboard scenarios (landscape-844 is too short to host a keyboard)"
+    ],
+    "note": "Findings are defects this auditor can measure under a simulated phone. A page that passes here still has to be looked at."
+  },
+  "screenshots": [
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-mobile/home/mobile-390-safe-area.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-mobile/home/mobile-390-keyboard.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-mobile/home/mobile-390-dynamic-type.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-mobile/home/landscape-844-safe-area.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-mobile/home/landscape-844-dynamic-type.png"
+  ]
+}

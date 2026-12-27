@@ -6,7 +6,7 @@
     <section class="panel" aria-labelledby="rubric-table-heading">
       <h2 id="rubric-table-heading" class="panel__title">评分表版本</h2>
       <div class="table-wrap">
-        <table class="data-table">
+        <table class="data-table data-table--stack">
           <caption class="visually-hidden">评分表版本列表</caption>
           <thead>
             <tr>
@@ -19,10 +19,10 @@
           <tbody>
             {% for rubric_version in rubric_versions %}
               <tr>
-                <td>{{ rubric_version.name }}</td>
-                <td>{{ rubric_version.version }}</td>
-                <td>{{ rubric_version.get_status_display }}</td>
-                <td>{{ rubric_version.criteria.all|length }}</td>
+                <td data-label="名称">{{ rubric_version.name }}</td>
+                <td class="cell-code" data-label="版本">{{ rubric_version.version }}</td>
+                <td class="cell-nowrap" data-label="状态">{{ rubric_version.get_status_display }}</td>
+                <td data-label="维度数">{{ rubric_version.criteria.all|length }}</td>
               </tr>
             {% endfor %}
           </tbody>

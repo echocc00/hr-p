@@ -1,0 +1,20 @@
+{
+  "tool": "ci-gate.mjs",
+  "version": 2,
+  "createdAt": "2026-12-27T09:51:04.702Z",
+  "root": "/Users/mac/soft/AI/minimax/project/hr-p/django",
+  "fingerprint": "eef26a4bb71b0d267fa8a0a9e5dbb72b29ad2696",
+  "counts": {
+    "high": 0,
+    "medium": 0,
+    "low": 1
+  },
+  "findings": [
+    {
+      "severity": "low",
+      "rule": "slop.hover-everything",
+      "title": "Hover transition on nearly every surface (6×)",
+      "where": "django/hrp/static/workbench/css/workbench.css:62"
+    }
+  ]
+}

@@ -6,7 +6,7 @@
     <section class="panel" aria-labelledby="case-table-heading">
       <h2 id="case-table-heading" class="panel__title">案件列表</h2>
       <div class="table-wrap">
-        <table class="data-table">
+        <table class="data-table data-table--stack">
           <caption class="visually-hidden">可见案件列表</caption>
           <thead>
             <tr>
@@ -20,11 +20,11 @@
           <tbody>
             {% for case in cases %}
               <tr>
-                <td>{{ case.code }}</td>
-                <td>{{ case.title }}</td>
-                <td>{{ case.get_stage_display }}</td>
-                <td>{% if case.owner %}{{ case.owner.username }}{% else %}未分配{% endif %}</td>
-                <td><a class="link-action" href="{% url 'workbench:case_detail' case.pk %}">打开案件</a></td>
+                <td class="cell-code" data-label="编号">{{ case.code }}</td>
+                <td data-label="案件名称">{{ case.title }}</td>
+                <td class="cell-nowrap" data-label="阶段">{{ case.get_stage_display }}</td>
+                <td data-label="负责人">{% if case.owner %}{{ case.owner.username }}{% else %}未分配{% endif %}</td>
+                <td data-label="操作"><a class="link-action" href="{% url 'workbench:case_detail' case.pk %}">打开案件</a></td>
               </tr>
             {% endfor %}
           </tbody>

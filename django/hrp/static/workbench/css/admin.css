@@ -1,4 +1,4 @@
-/* HRP 管理后台主题 —— 与工作台「案卷台」同一纸面/墨色/墨蓝与字体。
+/* HRP 管理后台主题 —— 与工作台「案卷台」Claude 暖色修订同一奶油纸/墨色/陶土色与字体。
    色板主色由 config/settings/base.py 的 UNFOLD["COLORS"] 注入；
    本文件只补字体、衬线标题与登录页纸面（不加载 tokens.css，避免覆盖 Tailwind 的 --text-* 变量）。 */
 :root {
@@ -6,19 +6,42 @@
     "Source Han Serif SC", "SimSun", Georgia, serif;
   --hrp-admin-font-text: "Public Sans", system-ui, -apple-system, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --hrp-admin-paper: #fdfdfb;
-  --hrp-admin-paper-subtle: #f4f4f0;
-  --hrp-admin-ink: #1b1d1a;
-  --hrp-admin-ink-muted: #555b53;
-  --hrp-admin-rule: #d5d7d0;
-  --hrp-admin-accent: #1e3a5f;
-  --hrp-admin-on-accent: #fdfdfb;
-  --hrp-admin-danger: #9e2e24;
+  --hrp-admin-paper: #ffffff;
+  --hrp-admin-paper-subtle: #f0eee6;
+  --hrp-admin-ink: #141413;
+  --hrp-admin-ink-muted: #5e5d59;
+  --hrp-admin-rule: #e8e6dc;
+  --hrp-admin-rule-strong: #d1cfc5;
+  --hrp-admin-accent: #a84a2e;
+  --hrp-admin-on-accent: #faf9f5;
+  --hrp-admin-danger: #bf4d43;
+  --hrp-admin-focus: #c46849;
   --hrp-admin-space-card: 2rem;
   --hrp-admin-card-width: 26rem;
   --hrp-admin-control-min-size: 2.75rem;
   --hrp-admin-border-width: 1px;
+  --hrp-admin-radius-sm: 10px;
+  --hrp-admin-radius-lg: 24px;
   --hrp-admin-tracking-display: -0.02em;
+  --hrp-admin-shadow-raised: 0 2px 4px rgba(88, 68, 44, 0.07),
+    0 16px 32px -20px rgba(88, 68, 44, 0.2);
+  /* Unfold 的 rounded-default 读取该变量；10px 与工作台控件圆角一致 */
+  --border-radius: var(--hrp-admin-radius-sm);
+}
+
+html.dark {
+  --hrp-admin-paper: #262624;
+  --hrp-admin-paper-subtle: #1a1918;
+  --hrp-admin-ink: #faf9f5;
+  --hrp-admin-ink-muted: #b0aea5;
+  --hrp-admin-rule: #3d3d3a;
+  --hrp-admin-rule-strong: #5e5d59;
+  --hrp-admin-accent: #e08a6b;
+  --hrp-admin-on-accent: #1a1918;
+  --hrp-admin-danger: #e58a7f;
+  --hrp-admin-focus: #e08a6b;
+  --hrp-admin-shadow-raised: 0 2px 4px rgba(0, 0, 0, 0.3),
+    0 16px 32px -20px rgba(0, 0, 0, 0.5);
 }
 
 html {
@@ -41,7 +64,7 @@ kbd {
 }
 
 :focus-visible {
-  outline: 2px solid var(--hrp-admin-accent);
+  outline: 2px solid var(--hrp-admin-focus);
   outline-offset: 2px;
 }
 
@@ -55,7 +78,7 @@ a.addlink:not(.border) {
   color: var(--hrp-admin-accent);
 }
 
-/* 主按钮样式的 addlink：纸白字压在墨蓝底上（Unfold 会继承链接色导致对比度不足） */
+/* 主按钮样式的 addlink：纸白字压在陶土深色底上（Unfold 会继承链接色导致对比度不足） */
 a.addlink.border {
   color: var(--hrp-admin-on-accent);
 }
@@ -90,7 +113,8 @@ body.login #page {
 body.login #page > div > div.w-full {
   background: var(--hrp-admin-paper);
   border: var(--hrp-admin-border-width) solid var(--hrp-admin-rule);
-  border-top: 2px solid var(--hrp-admin-accent);
+  border-radius: var(--hrp-admin-radius-lg);
+  box-shadow: var(--hrp-admin-shadow-raised);
   padding: var(--hrp-admin-space-card);
   max-width: var(--hrp-admin-card-width);
   width: 100%;

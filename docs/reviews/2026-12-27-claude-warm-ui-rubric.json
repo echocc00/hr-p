@@ -1,0 +1,207 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2026-12-27T10:06:46.739Z",
+  "subject": "HRP 猎头 AI 辅导工作台（A 案卷台 · Claude 暖色修订：工作台 9 页 + 管理后台 4 页）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/admin_index/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/case_detail/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/case_list/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-mobile/first_call/mobile-390-dynamic-type.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-mobile/first_call/mobile-390-safe-area.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/first_call/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/home/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/login/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/first_call/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/admin_case_change/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/admin_case_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/admin_index/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/admin_login/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/case_detail/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/case_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/first_call/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/first_call_expanded/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/home/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/interview/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/login/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/rubric_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-27-claude-warm-ui/case_detail/wide-1920.png",
+      "viewport": 1920
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 5,
+      "evidence": "统一的「Claude 暖色纸面案卷台」：奶油底 #F0EEE6 + 白纸面板（24/16/10px 圆角 + 暖棕双层阴影）+ 墨色衬线标题 + 陶土 logomark/accent + 墨色药丸主按钮，登录卡、列表、5 节点链路与 Unfold 管理后台用同一套纸面、圆角、阴影与陶土强调。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 5,
+      "evidence": "1440 首屏顺序为页面标题 → 5 节点 chip 索引（当前节点 accent-soft 底 + 陶土描边 + 实心序号）→ 暖白 raised 最终简报卡（左摘要 / 右 8 条话术目录）→ 折叠节点 1–4 → 节点 5 正文；390 顺序不变（品牌行→顶栏→面包屑→标题→两列 chip→最终简报→折叠节点），表格列组收敛后首屏更轻。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 4,
+      "evidence": "间距 4px 基准、7 档字号、圆角梯队 4/10/16/24/999 与暖棕阴影在各页一致；1280 守卫 select≥88px/input≥256px/高≥44px 全通过；残留管理后台 7 条 low（行内图标触控舒适度/重复 h1/标题跳级）与源码 1 条 hover low；390 200% 字号下页头品牌字与移动端堆叠表格的编号换行偏碎（未溢出）。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 5,
+      "evidence": "版式与词汇仍只属于猎头首轮沟通：5 节点输入/输出与「上游快照 → 下游过期」元信息、合并列组后的 M1–M10/R1–R10 预判/试探表、C1–C4 收尾必确认、8 节可锚定话术目录与「命中动力 0，命中阻力 0」摘要；配色借自 Claude 官网，但结构语义不可平移到通用产品。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 4,
+      "evidence": "单一陶土强调色相（#A84A2E，暗色 #E08A6B）只落在 logomark、当前导航/当前步骤/chip、链接与少量描边；主按钮改为墨色 #141413 药丸，减少大面积色块；状态绿/红只做语义（已生成徽标、错误/删除），无渐变，无 hover 新增；卡片阴影为统一的 warm-tactile rest/raised 两档。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 4,
+      "evidence": "形状有变化：居中登录卡、首页统计面板、列表页字段行卡片、6 步进度轨、5-chip 索引 + 双列简报 + 可折叠节点（材料列表 / 5 列事实表 / 4 列动力阻力表 / 5 列判定表 / 话术子节）；节点 1–5 共用同一折叠壳但内部表格列组与密度各自不同。"
+    }
+  ],
+  "verdict": "Ship（可交付）：Claude 暖色视觉修订在工作台与管理后台成立且三把尺子 0 high/0 medium；下一步可补管理后台暗色视觉走查，并整理 Unfold 侧栏分组标签与行内图标触控尺寸。",
+  "notes": "视觉修订沿用 A 案卷台信息架构（D23）；配色为按用户 brief 借用的 Claude 官网暖奶油+陶土语言（命中 cream-terracotta tell，已在 DESIGN.md 记录 concern）。",
+  "coverage": {
+    "shotsFound": 22,
+    "shotsDir": "/tmp/hrp-warm-rubric-shots",
+    "axes": 6,
+    "note": "Every screenshot below has to be looked at before the sheet is filled in."
+  }
+}

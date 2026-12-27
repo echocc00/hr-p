@@ -326,22 +326,27 @@
               {% endif %}
             {% elif item.key == "web_research" %}
               <div class="table-wrap">
-                <table class="data-table">
+                <table class="data-table fact-table">
                   <thead>
-                    <tr><th>编号</th><th>事实</th><th>作用</th><th>来源</th><th>可信度</th><th>链接</th></tr>
+                    <tr>
+                      <th scope="col">事实（编号 / 内容）</th>
+                      <th scope="col">作用</th>
+                      <th scope="col">来源</th>
+                      <th scope="col">可信度</th>
+                      <th scope="col">链接</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {% for fact in item.latest.output_payload.facts %}
                       <tr>
-                        <td>{{ fact.id }}</td>
-                        <td>{{ fact.content }}</td>
+                        <td><span class="badge">{{ fact.id }}</span> <span class="fact-table__content">{{ fact.content }}</span></td>
                         <td>{{ fact.value }}</td>
                         <td>{{ fact.title }}（{{ fact.source_id }}）</td>
                         <td>{{ fact.credibility }}</td>
                         <td>{% if fact.url %}<a href="{{ fact.url }}" target="_blank" rel="noreferrer noopener">出处</a>{% else %}—{% endif %}</td>
                       </tr>
                     {% empty %}
-                      <tr><td colspan="6">模型未抽出可追溯事实，请补充材料后重新生成。</td></tr>
+                      <tr><td colspan="5">模型未抽出可追溯事实，请补充材料后重新生成。</td></tr>
                     {% endfor %}
                   </tbody>
                 </table>
@@ -355,19 +360,36 @@
               </ul>
               <h5 class="chain-subtitle">动力点（M1–M10）</h5>
               <div class="table-wrap">
-                <table class="data-table">
+                <table class="data-table point-table">
                   <thead>
-                    <tr><th>编号</th><th>名称</th><th>预判</th><th>依据</th><th>轻问</th><th>深问</th><th>命中信号</th><th>放大抓手</th></tr>
+                    <tr>
+                      <th scope="col">要点（预判 / 依据）</th>
+                      <th scope="col">试探问题（轻问 / 深问）</th>
+                      <th scope="col">命中信号</th>
+                      <th scope="col">放大抓手</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {% for p in item.latest.output_payload.motivations %}
                       <tr>
-                        <td>{{ p.key }}</td>
-                        <td>{{ p.name }}</td>
-                        <td>{{ p.prediction }}</td>
-                        <td>{{ p.basis_status }}</td>
-                        <td>{{ p.light_question }}</td>
-                        <td>{{ p.deep_question }}</td>
+                        <th scope="row">
+                          <span class="badge">{{ p.key }}</span>
+                          <span class="point-table__name">{{ p.name }}</span>
+                          <p class="point-table__line"><span class="point-table__label">预判</span>{{ p.prediction }}</p>
+                          <p class="point-table__line"><span class="point-table__label">依据</span>{{ p.basis_status }}</p>
+                        </th>
+                        <td>
+                          <dl class="question-pair">
+                            <div class="question-pair__item">
+                              <dt>轻问</dt>
+                              <dd>{{ p.light_question }}</dd>
+                            </div>
+                            <div class="question-pair__item">
+                              <dt>深问</dt>
+                              <dd>{{ p.deep_question }}</dd>
+                            </div>
+                          </dl>
+                        </td>
                         <td>{{ p.hit_signal }}</td>
                         <td>{{ p.leverage }}</td>
                       </tr>
@@ -377,19 +399,36 @@
               </div>
               <h5 class="chain-subtitle">阻力点（R1–R10）</h5>
               <div class="table-wrap">
-                <table class="data-table">
+                <table class="data-table point-table">
                   <thead>
-                    <tr><th>编号</th><th>名称</th><th>预判</th><th>依据</th><th>轻问</th><th>深问</th><th>命中信号</th><th>消除方向</th></tr>
+                    <tr>
+                      <th scope="col">要点（预判 / 依据）</th>
+                      <th scope="col">试探问题（轻问 / 深问）</th>
+                      <th scope="col">命中信号</th>
+                      <th scope="col">消除方向</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {% for p in item.latest.output_payload.resistances %}
                       <tr>
-                        <td>{{ p.key }}</td>
-                        <td>{{ p.name }}</td>
-                        <td>{{ p.prediction }}</td>
-                        <td>{{ p.basis_status }}</td>
-                        <td>{{ p.light_question }}</td>
-                        <td>{{ p.deep_question }}</td>
+                        <th scope="row">
+                          <span class="badge">{{ p.key }}</span>
+                          <span class="point-table__name">{{ p.name }}</span>
+                          <p class="point-table__line"><span class="point-table__label">预判</span>{{ p.prediction }}</p>
+                          <p class="point-table__line"><span class="point-table__label">依据</span>{{ p.basis_status }}</p>
+                        </th>
+                        <td>
+                          <dl class="question-pair">
+                            <div class="question-pair__item">
+                              <dt>轻问</dt>
+                              <dd>{{ p.light_question }}</dd>
+                            </div>
+                            <div class="question-pair__item">
+                              <dt>深问</dt>
+                              <dd>{{ p.deep_question }}</dd>
+                            </div>
+                          </dl>
+                        </td>
                         <td>{{ p.hit_signal }}</td>
                         <td>{{ p.elimination }}</td>
                       </tr>
@@ -419,15 +458,25 @@
                 <div class="table-wrap">
                   <table class="data-table chain-points">
                     <thead>
-                      <tr><th>编号</th><th>要点</th><th>预判</th><th>依据</th><th>判定</th><th>强度</th><th>原话 / 证据</th></tr>
+                      <tr>
+                        <th scope="col">要点</th>
+                        <th scope="col">预判与依据</th>
+                        <th scope="col">判定</th>
+                        <th scope="col">强度</th>
+                        <th scope="col">原话 / 证据</th>
+                      </tr>
                     </thead>
                     <tbody>
                       {% for p in item.latest.output_payload.motivations %}
                         <tr>
-                          <td>{{ p.key }}</td>
-                          <td>{{ p.name }}</td>
-                          <td>{{ p.prediction }}</td>
-                          <td>{{ p.basis_status }}</td>
+                          <th scope="row">
+                            <span class="badge">{{ p.key }}</span>
+                            <span class="chain-points__name">{{ p.name }}</span>
+                          </th>
+                          <td>
+                            <p class="chain-points__line"><span class="chain-points__label">预判</span>{{ p.prediction }}</p>
+                            <p class="chain-points__line"><span class="chain-points__label">依据</span>{{ p.basis_status }}</p>
+                          </td>
                           <td>
                             <label class="visually-hidden" for="judgment-{{ p.key }}-verdict">{{ p.key }} 判定</label>
                             <select class="field__select" id="judgment-{{ p.key }}-verdict" name="judgment-{{ p.key }}-verdict">
@@ -453,10 +502,14 @@
                       {% endfor %}
                       {% for p in item.latest.output_payload.resistances %}
                         <tr>
-                          <td>{{ p.key }}</td>
-                          <td>{{ p.name }}</td>
-                          <td>{{ p.prediction }}</td>
-                          <td>{{ p.basis_status }}</td>
+                          <th scope="row">
+                            <span class="badge">{{ p.key }}</span>
+                            <span class="chain-points__name">{{ p.name }}</span>
+                          </th>
+                          <td>
+                            <p class="chain-points__line"><span class="chain-points__label">预判</span>{{ p.prediction }}</p>
+                            <p class="chain-points__line"><span class="chain-points__label">依据</span>{{ p.basis_status }}</p>
+                          </td>
                           <td>
                             <label class="visually-hidden" for="judgment-{{ p.key }}-verdict">{{ p.key }} 判定</label>
                             <select class="field__select" id="judgment-{{ p.key }}-verdict" name="judgment-{{ p.key }}-verdict">

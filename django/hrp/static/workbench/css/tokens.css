@@ -1,64 +1,66 @@
-/* HRP 工作台设计 tokens —— 方向：A 案卷台（macro workbench · style editorial ·
-   pairing news-public · signature content-crossfade）。
+/* HRP 工作台设计 tokens —— 方向：A 案卷台 · Claude 暖色修订（macro workbench ·
+   style warm-tactile · pairing news-public · signature content-crossfade）。
 
-   三层：primitive（纸面/墨色字面值）→ semantic（角色）→ component（极少）。
+   三层：primitive（Claude 官网暖色纸面/墨色/陶土色字面值）→ semantic（角色）→ component（极少）。
    组件样式一律只读 semantic token；暗色只覆盖 semantic 层（跟随系统 prefers-color-scheme）。
    契约与量测见 django/DESIGN.md；字体的 @font-face 见 fonts.css。 */
 :root {
   color-scheme: light dark;
 
-  /* primitive —— 浅色纸面：冷纸灰底，不用奶油/陶土暖色组合 */
-  --palette-paper-50: #fdfdfb;
-  --palette-paper-100: #f4f4f0;
-  --palette-paper-200: #e9ebe6;
-  --palette-paper-300: #d5d7d0;
-  --palette-paper-400: #a9ada3;
-  --palette-ink-900: #1b1d1a;
-  --palette-ink-600: #555b53;
-  --palette-ink-400: #6b7068;
-  --palette-blue-800: #1e3a5f;
-  --palette-blue-900: #152b47;
-  --palette-blue-100: #e2e9f0;
-  --palette-red-700: #9e2e24;
-  --palette-green-700: #3e6b4e;
-
-  /* primitive —— 暗色炭纸夜读 */
-  --palette-night-950: #0e100e;
-  --palette-night-900: #1a1d1a;
-  --palette-night-800: #222622;
-  --palette-night-400: #2f342f;
-  --palette-night-500: #464d46;
-  --palette-night-50: #eceee7;
-  --palette-night-300: #a2a89c;
-  --palette-blue-300: #a9c3dd;
-  --palette-blue-200: #c3d6e8;
-  --palette-blue-950: #1d2c3a;
-  --palette-red-300: #e2937f;
-  --palette-green-300: #91bba0;
+  /* primitive —— 浅色纸面：Claude 官网奶油纸 + 墨色 + 陶土色点缀 */
+  --palette-cream-050: #faf9f5;
+  --palette-cream-150: #f0eee6;
+  --palette-white: #ffffff;
+  --palette-stone-200: #e8e6dc;
+  --palette-stone-300: #d1cfc5;
+  --palette-stone-400: #b0aea5;
+  --palette-ink-600: #5e5d59;
+  --palette-ink-700: #3d3d3a;
+  --palette-ink-750: #30302e;
+  --palette-ink-800: #262624;
+  --palette-ink-850: #1a1918;
+  --palette-ink-900: #141413;
+  --palette-clay-100: #f7ebe3;
+  --palette-clay-300: #eba087;
+  --palette-clay-400: #e08a6b;
+  --palette-clay-500: #d97757;
+  --palette-clay-600: #c46849;
+  --palette-clay-800: #a84a2e;
+  --palette-clay-900: #8f3c24;
+  --palette-clay-950: #3b2a24;
+  --palette-red-700: #bf4d43;
+  --palette-red-300: #e58a7f;
+  --palette-green-700: #2e6b4b;
+  --palette-green-300: #8fc7a4;
 
   /* semantic color（浅色） */
-  --color-bg: var(--palette-paper-200);
-  --color-surface: var(--palette-paper-50);
-  --color-surface-subtle: var(--palette-paper-100);
+  --color-bg: var(--palette-cream-150);
+  --color-surface: var(--palette-white);
+  --color-surface-subtle: var(--palette-cream-050);
   --color-surface-hover: color-mix(in oklch, var(--color-surface) 93%, var(--color-text));
   --color-surface-active: color-mix(in oklch, var(--color-surface) 87%, var(--color-text));
   --color-text: var(--palette-ink-900);
   --color-text-muted: var(--palette-ink-600);
   --color-text-disabled: color-mix(in oklch, var(--color-text-muted) 55%, var(--color-surface));
-  --color-border: var(--palette-paper-300);
-  --color-border-strong: var(--palette-paper-400);
-  --color-border-focus: var(--color-accent);
-  --color-accent: var(--palette-blue-800);
-  --color-accent-hover: var(--palette-blue-900);
-  --color-accent-soft: var(--palette-blue-100);
-  --color-on-accent: var(--palette-paper-50);
+  --color-border: var(--palette-stone-200);
+  --color-border-strong: var(--palette-stone-300);
+  --color-border-focus: var(--palette-clay-600);
+  --color-accent: var(--palette-clay-800);
+  --color-accent-hover: var(--palette-clay-900);
+  --color-accent-soft: var(--palette-clay-100);
+  --color-on-accent: var(--palette-cream-050);
+  --color-action: var(--palette-ink-900);
+  --color-action-hover: var(--palette-ink-750);
+  --color-on-action: var(--palette-cream-050);
+  --color-logomark: var(--palette-clay-500);
+  --color-on-logomark: var(--palette-ink-900);
   --color-danger: var(--palette-red-700);
-  --color-danger-soft: color-mix(in oklch, var(--color-danger) 8%, var(--color-surface));
+  --color-danger-soft: color-mix(in oklch, var(--color-danger) 4%, var(--color-surface));
   --color-success: var(--palette-green-700);
   --color-success-soft: color-mix(in oklch, var(--color-success) 9%, var(--color-surface));
-  --color-selection: var(--palette-blue-100);
+  --color-selection: var(--palette-clay-100);
 
-  /* typography：编辑式案卷 —— 衬线标题（拉丁 Newsreader + 中文宋体）、无衬线正文、等宽只给编号/代码 */
+  /* typography：暖编辑式案卷 —— 衬线标题（拉丁 Newsreader + 中文宋体）、无衬线正文、等宽只给编号/代码 */
   --font-display: "Newsreader", "Songti SC", "STSong", "Noto Serif SC",
     "Source Han Serif SC", "SimSun", Georgia, serif;
   --font-text: "Public Sans", system-ui, -apple-system, "PingFang SC",
@@ -73,8 +75,8 @@
   --text-2xl: 1.875rem;
   --text-3xl: 2.5rem;
   --line-tight: 1.2;
-  --line-snug: 1.45;
-  --line-normal: 1.75;
+  --line-snug: 1.55;
+  --line-normal: 1.72;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
@@ -91,17 +93,20 @@
   --space-7: 3rem;
   --space-8: 4rem;
 
-  /* radius（编辑部：锐利纸边 0，控件 2px，圆形编号用 pill） */
-  --radius-none: 0px;
-  --radius-sm: 2px;
-  --radius-md: 4px;
+  /* radius（Claude 暖色：inline 4px，控件 10px，容器 16px，面板 24px，胶囊） */
+  --radius-xs: 4px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
   --radius-pill: 999px;
 
-  /* elevation（发丝线分层为主；仅浮层用带墨色的双层阴影） */
-  --shadow-rest: none;
-  --shadow-raised: 0 1px 2px rgba(27, 29, 26, 0.06);
-  --shadow-overlay: 0 1px 2px rgba(27, 29, 26, 0.1),
-    0 12px 28px -12px rgba(27, 29, 26, 0.22);
+  /* elevation（暖棕色调的轻阴影为主；浮层用双层柔和阴影） */
+  --shadow-rest: 0 1px 2px rgba(88, 68, 44, 0.06),
+    0 8px 20px -16px rgba(88, 68, 44, 0.14);
+  --shadow-raised: 0 2px 4px rgba(88, 68, 44, 0.07),
+    0 16px 32px -20px rgba(88, 68, 44, 0.2);
+  --shadow-overlay: 0 4px 8px rgba(88, 68, 44, 0.08),
+    0 24px 48px -16px rgba(88, 68, 44, 0.24);
 
   /* motion（signature：HTMX 内容交接淡入 280ms；reduced-motion 下全部归零） */
   --duration-instant: 0ms;
@@ -125,23 +130,29 @@
 /* 暗色：只覆盖 semantic 层；primitive 不动 */
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: var(--palette-night-950);
-    --color-surface: var(--palette-night-900);
-    --color-surface-subtle: var(--palette-night-800);
+    --color-bg: var(--palette-ink-850);
+    --color-surface: var(--palette-ink-800);
+    --color-surface-subtle: var(--palette-ink-750);
     --color-surface-hover: color-mix(in oklch, var(--color-surface) 90%, var(--color-text));
     --color-surface-active: color-mix(in oklch, var(--color-surface) 82%, var(--color-text));
-    --color-text: var(--palette-night-50);
-    --color-text-muted: var(--palette-night-300);
+    --color-text: var(--palette-cream-050);
+    --color-text-muted: var(--palette-stone-400);
     --color-text-disabled: color-mix(in oklch, var(--color-text-muted) 55%, var(--color-surface));
-    --color-border: var(--palette-night-400);
-    --color-border-strong: var(--palette-night-500);
-    --color-accent: var(--palette-blue-300);
-    --color-accent-hover: var(--palette-blue-200);
-    --color-accent-soft: var(--palette-blue-950);
-    --color-on-accent: var(--palette-night-950);
+    --color-border: var(--palette-ink-700);
+    --color-border-strong: var(--palette-ink-600);
+    --color-border-focus: var(--palette-clay-400);
+    --color-accent: var(--palette-clay-400);
+    --color-accent-hover: var(--palette-clay-300);
+    --color-accent-soft: var(--palette-clay-950);
+    --color-on-accent: var(--palette-ink-850);
+    --color-action: var(--palette-cream-050);
+    --color-action-hover: var(--palette-white);
+    --color-on-action: var(--palette-ink-850);
+    --color-logomark: var(--palette-clay-500);
+    --color-on-logomark: var(--palette-ink-900);
     --color-danger: var(--palette-red-300);
     --color-success: var(--palette-green-300);
-    --color-selection: var(--palette-blue-950);
+    --color-selection: var(--palette-clay-950);
   }
 }
 

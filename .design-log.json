@@ -12,6 +12,17 @@
         "pairing": "news-public",
         "signature": "content-crossfade"
       }
+    },
+    {
+      "at": "2026-12-27T09:50:51.184Z",
+      "date": "2026-12-27",
+      "salt": "default",
+      "fingerprint": {
+        "macro": "workbench",
+        "style": "warm-tactile",
+        "pairing": "news-public",
+        "signature": "content-crossfade"
+      }
     }
   ]
 }
