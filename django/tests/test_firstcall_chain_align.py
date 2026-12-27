@@ -69,8 +69,10 @@ def test_enums_and_limits():
         "web_company",
         "market",
         "internal",
+        "social_platform",
         "other",
     )
+    assert constants.SOURCE_TYPE_LABELS["social_platform"] == "社交平台"
     assert constants.CREDIBILITIES == ("高", "中", "低")
     expected_keys = {
         *(f"M{i}" for i in range(1, 11)),

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import environ
+from django.templatetags.static import static as static_url
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
 # hrp/
@@ -312,6 +313,40 @@ SOCIALACCOUNT_FORMS = {"signup": "hrp.accounts.forms.UserSocialSignupForm"}
 UNFOLD = {
     "SITE_TITLE": "HRP 管理后台",
     "SITE_HEADER": "HRP 管理后台",
+    "SITE_SUBHEADER": "猎头 AI 辅导工作台 · 运营管理",
+    # 与工作台「案卷台」对齐: 冷纸灰 + 墨色 + 墨蓝主色 (见 django/DESIGN.md)
+    "COLORS": {
+        "base": {
+            "50": "#fdfdfb",
+            "100": "#f4f4f0",
+            "200": "#e9ebe6",
+            "300": "#d5d7d0",
+            "400": "#63695f",
+            "500": "#5b6158",
+            "600": "#555b53",
+            "700": "#3f443e",
+            "800": "#262a26",
+            "900": "#1a1d1a",
+            "950": "#0e100e",
+        },
+        "primary": {
+            "50": "#eef3f8",
+            "100": "#e2e9f0",
+            "200": "#c6d6e6",
+            "300": "#a7bfd7",
+            "400": "#7fa6c9",
+            "500": "#5b83a8",
+            "600": "#2b5075",
+            "700": "#1e3a5f",
+            "800": "#172d4a",
+            "900": "#122338",
+            "950": "#0b1624",
+        },
+    },
+    "STYLES": [
+        lambda _request: static_url("workbench/css/fonts.css"),
+        lambda _request: static_url("workbench/css/admin.css"),
+    ],
 }
 
 # Your stuff...

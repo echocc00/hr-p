@@ -3,29 +3,42 @@
 {% block heading %}评分表{% endblock heading %}
 {% block content %}
   {% if rubric_versions %}
-    <div class="table-wrap">
-      <table class="data-table">
-        <caption class="visually-hidden">评分表版本列表</caption>
-        <thead>
-          <tr>
-            <th scope="col">名称</th>
-            <th scope="col">版本</th>
-            <th scope="col">状态</th>
-            <th scope="col">维度数</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for rubric_version in rubric_versions %}
+    <section class="panel" aria-labelledby="rubric-table-heading">
+      <h2 id="rubric-table-heading" class="panel__title">评分表版本</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption class="visually-hidden">评分表版本列表</caption>
+          <thead>
             <tr>
-              <td>{{ rubric_version.name }}</td>
-              <td>{{ rubric_version.version }}</td>
-              <td>{{ rubric_version.get_status_display }}</td>
-              <td>{{ rubric_version.criteria.all|length }}</td>
+              <th scope="col">名称</th>
+              <th scope="col">版本</th>
+              <th scope="col">状态</th>
+              <th scope="col">维度数</th>
             </tr>
+          </thead>
+          <tbody>
+            {% for rubric_version in rubric_versions %}
+              <tr>
+                <td>{{ rubric_version.name }}</td>
+                <td>{{ rubric_version.version }}</td>
+                <td>{{ rubric_version.get_status_display }}</td>
+                <td>{{ rubric_version.criteria.all|length }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% for rubric_version in rubric_versions %}
+        <p class="panel__text">
+          {{ rubric_version.name }} {{ rubric_version.version }} 维度明细：
+          {% for criterion in rubric_version.criteria.all %}
+            {{ criterion.title }}（权重 {{ criterion.weight }}）{% if not forloop.last %}、{% endif %}
+          {% empty %}
+            暂无维度
           {% endfor %}
-        </tbody>
-      </table>
-    </div>
+        </p>
+      {% endfor %}
+    </section>
   {% else %}
     <section class="empty-state" aria-labelledby="empty-rubric-heading">
       <h2 id="empty-rubric-heading" class="empty-state__title">还没有评分表</h2>

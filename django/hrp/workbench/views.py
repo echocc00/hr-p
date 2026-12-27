@@ -18,6 +18,7 @@ from django.views.generic import TemplateView
 from hrp.accounts.services import assert_can_access
 from hrp.cases.models import Case
 from hrp.firstcall import services as firstcall_services
+from hrp.firstcall import social_search
 from hrp.firstcall.constants import CREDIBILITIES
 from hrp.firstcall.constants import NODE_ORDER
 from hrp.firstcall.constants import POINT_KEYS
@@ -98,13 +99,18 @@ def _final_summary(points: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-def _chain_context(
+def _chain_context(  # noqa: PLR0913
     case: Case,
     *,
     chain_page: str,
     error_message: str = "",
     error_node: str = "",
     form_data: Any = None,
+    social_search_result: Any = None,
+    social_search_error: str = "",
+    social_search_query: str = "",
+    open_node: str = "",
+    expand_all: bool = False,
 ) -> dict[str, Any]:
     state = firstcall_services.chain_state(case)
     materials = list(FirstCallMaterial.objects.filter(case=case).order_by("id"))
@@ -137,7 +143,12 @@ def _chain_context(
             (value, SOURCE_TYPE_LABELS.get(value, value)) for value in SOURCE_TYPES
         ],
         "credibility_choices": [(value, value) for value in CREDIBILITIES],
+        "social_search": social_search_result,
+        "social_search_error": social_search_error,
+        "social_search_query": social_search_query,
         "current_node": _current_node(state),
+        "open_node": open_node,
+        "expand_all": expand_all,
     }
 
 
@@ -156,6 +167,7 @@ def _render_chain_error(request: Any, case: Case, exc: NodeError, *, node: str =
         error_message=exc.message,
         error_node=node,
         form_data=request.POST,
+        open_node=node,
     )
     return render(request, template, context, status=exc.status)
 
@@ -177,7 +189,13 @@ class CaseDetailView(_CaseAccessMixin, DetailView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        context.update(_chain_context(self.object, chain_page="case_detail"))
+        context.update(
+            _chain_context(
+                self.object,
+                chain_page="case_detail",
+                expand_all=self.request.GET.get("expand") == "all",
+            )
+        )
         return context
 
 
@@ -190,7 +208,13 @@ class FirstCallView(_CaseAccessMixin, DetailView):
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
-        context.update(_chain_context(self.object, chain_page="first_call"))
+        context.update(
+            _chain_context(
+                self.object,
+                chain_page="first_call",
+                expand_all=self.request.GET.get("expand") == "all",
+            )
+        )
         return context
 
 
@@ -282,6 +306,45 @@ class FirstCallMaterialDeleteView(_CaseAccessMixin, View):
         except NodeError as exc:
             return _render_chain_error(request, case, exc, node="web_research")
         return _chain_redirect(request, case, "web_research")
+
+
+class FirstCallSocialSearchView(_CaseAccessMixin, View):
+    """人工触发 Maigret 公开主页线索检索 (只读、不写材料与事实)。"""
+
+    def post(self, request, pk: int):
+        case = self.get_case(pk, action="update")
+        chain_page = (
+            "first_call" if request.POST.get("page") == "first_call" else "case_detail"
+        )
+        raw_query = request.POST.get("query", "")
+        result: Any = None
+        error_message = ""
+        try:
+            result = social_search.search_accounts(raw_query)
+        except social_search.SocialSearchError as exc:
+            error_message = exc.message
+        if request.headers.get("HX-Request") == "true":
+            context = {
+                "case": case,
+                "chain_page": chain_page,
+                "social_search": result,
+                "social_search_error": error_message,
+            }
+            return render(request, "workbench/_social_search_results.html", context)
+        template = (
+            "workbench/first_call.html"
+            if chain_page == "first_call"
+            else "workbench/case_detail.html"
+        )
+        context = _chain_context(
+            case,
+            chain_page=chain_page,
+            social_search_result=result,
+            social_search_error=error_message,
+            social_search_query=raw_query.strip(),
+            open_node="web_research",
+        )
+        return render(request, template, context)
 
 
 def _parse_judgments(post: Any) -> dict[str, dict[str, str]]:

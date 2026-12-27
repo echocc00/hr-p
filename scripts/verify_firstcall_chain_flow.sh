@@ -2,7 +2,8 @@
 # 首轮深度沟通转化 5 节点链路 · 金路径验收（AC-5）
 # 隔离临时目录 + 临时 SQLite + 本地 mock 网关（OpenAI 兼容真实 HTTP）+ 本地 runserver + curl 登录。
 # 覆盖：缺料/跳步负例（400 且不落行）、5 节点生成与串联、来源覆盖与未知 key 丢弃、
-#       判定回填、最终结果重读一致、上游重生成→下游过期→恢复、跨范围 403 且不写行。
+#       判定回填、最终结果重读一致、上游重生成→下游过期→恢复、跨范围 403 且不写行、
+#       社交平台来源类型 + Maigret 检索助手（假 CLI，只读不落库）+ 人工确认添加材料。
 # 不读取/不修改 django/db.sqlite3；不打印密码；curl 日志只针本项目临时文件。
 set -euo pipefail
 
@@ -59,6 +60,37 @@ export HRP_DEMO_PASSWORD="$DEMO_PASSWORD"
 export HRP_LLM_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
 export HRP_LLM_MODEL="mock-llm-gateway"
 export HRP_LLM_TIMEOUT="10"
+
+# 假 Maigret：仅在隔离临时目录生成可执行脚本，供节点 2 社交平台检索助手调用
+FAKE_MAIGRET="$WORK_DIR/fake-maigret"
+cat >"$FAKE_MAIGRET" <<'PY'
+#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+username = next((a for a in args if not a.startswith("-")), "")
+folder = args[args.index("--folderoutput") + 1] if "--folderoutput" in args else "."
+content = {
+    "GitHub": {
+        "rank": 10,
+        "status": {
+            "site_name": "GitHub",
+            "url": f"https://github.com/{username}",
+            "status": "Claimed",
+        },
+    }
+}
+Path(folder, f"report_{username}_simple.json").write_text(
+    json.dumps(content, ensure_ascii=False), encoding="utf-8"
+)
+PY
+chmod +x "$FAKE_MAIGRET"
+export HRP_MAIGRET_BIN="$FAKE_MAIGRET"
+export HRP_MAIGRET_TIMEOUT="10"
+export HRP_MAIGRET_SITE_TIMEOUT="3"
+export HRP_MAIGRET_TOP_SITES="10"
 
 cd "$DJANGO_DIR"
 uv run python manage.py migrate --noinput >"$WORK_DIR/migrate.log" 2>&1 || {
@@ -125,6 +157,22 @@ con = sqlite3.connect(db)
 row = con.execute(
     "select count(*) from firstcall_firstcallnode where case_id=? and node=?",
     (int(sys.argv[1]), sys.argv[2]),
+).fetchone()
+print(row[0])
+PY
+}
+
+count_materials() { # case_id
+  uv run python - "$1" <<'PY'
+import os
+import sqlite3
+import sys
+
+db = os.environ["DATABASE_URL"][len("sqlite:///"):]
+con = sqlite3.connect(db)
+row = con.execute(
+    "select count(*) from firstcall_firstcallmaterial where case_id=?",
+    (int(sys.argv[1]),),
 ).fetchone()
 print(row[0])
 PY
@@ -383,6 +431,56 @@ ok "跨范围访问 403 + permission_denied 审计 + 无写入"
 assert_get_contains "/cases/$CASE_ID/interview/" 'data-step="profile"'
 assert_get_contains "/cases/$CASE_ID/interview/" 'hx-get='
 ok "次级入口 /cases/$CASE_ID/interview/ 6 步骨架可用"
+
+# 16) 社交平台来源类型 + Maigret 人工触发检索（只读不落库）+ 人工确认添加材料
+assert_get_contains "/cases/$CASE_ID/" 'data-social-search'
+assert_get_contains "/cases/$CASE_ID/" '<option value="social_platform"'
+BEFORE_MATERIALS="$(count_materials "$CASE_ID")"
+fetch_csrf "/cases/$CASE_ID/"
+SOCIAL_CODE="$(curl -sS -b "$JAR" -c "$JAR" -o "$WORK_DIR/social.html" -w '%{http_code}' \
+  -H "Referer: $BASE/cases/$CASE_ID/" \
+  -H "HX-Request: true" \
+  --data-urlencode "csrfmiddlewaretoken=$CSRF" \
+  --data-urlencode "query=alice" \
+  "$BASE/cases/$CASE_ID/first-call/social-search/")"
+[ "$SOCIAL_CODE" = "200" ] || fail "社交检索 HTMX 期望 200，实际 $SOCIAL_CODE"
+if grep -Fq "<html" "$WORK_DIR/social.html"; then
+  fail "社交检索 HTMX 响应不应是整页"
+fi
+grep -Fq "GitHub" "$WORK_DIR/social.html" || fail "社交检索结果缺少 GitHub 候选"
+grep -Fq "https://github.com/alice" "$WORK_DIR/social.html" || fail "社交检索结果缺少主页链接"
+grep -Fq "待人工核实" "$WORK_DIR/social.html" || fail "社交检索结果缺少待人工核实标记"
+grep -Fq "确认并添加为材料" "$WORK_DIR/social.html" || fail "社交检索结果缺少人工确认按钮"
+[ "$(count_materials "$CASE_ID")" = "$BEFORE_MATERIALS" ] || fail "社交检索不应自动写入材料"
+
+fetch_csrf "/cases/$CASE_ID/"
+EMPTY_CODE="$(curl -sS -b "$JAR" -c "$JAR" -o "$WORK_DIR/social_empty.html" -w '%{http_code}' \
+  -H "Referer: $BASE/cases/$CASE_ID/" \
+  -H "HX-Request: true" \
+  --data-urlencode "csrfmiddlewaretoken=$CSRF" \
+  --data-urlencode "query= " \
+  "$BASE/cases/$CASE_ID/first-call/social-search/")"
+[ "$EMPTY_CODE" = "200" ] || fail "空输入社交检索期望 200，实际 $EMPTY_CODE"
+grep -Fq "请输入要检索的用户名或邮箱前缀" "$WORK_DIR/social_empty.html" || fail "空输入提示不符合预期"
+
+fetch_csrf "/cases/$CASE_ID/"
+post_expect 302 "/cases/$CASE_ID/first-call/materials/add/" \
+  --data-urlencode "source_type=social_platform" \
+  --data-urlencode "title=社交平台·GitHub：alice" \
+  --data-urlencode "url=https://github.com/alice" \
+  --data-urlencode "content=候选社交账号线索（待人工核实）" \
+  --data-urlencode "credibility=中"
+LOC="$(location_header)"
+case "$LOC" in
+  *"/cases/$CASE_ID/#node-web_research"*) ;;
+  *) fail "社交平台材料录入重定向 Location 不符: $LOC" ;;
+esac
+[ "$(count_materials "$CASE_ID")" = "$((BEFORE_MATERIALS + 1))" ] || fail "确认添加后材料数应 +1"
+SAVED_TYPE="$(sql_value "select source_type from firstcall_firstcallmaterial where case_id=$CASE_ID and title like '%GitHub%'")"
+[ "$SAVED_TYPE" = "social_platform" ] || fail "社交平台材料 source_type 应为 social_platform，实际 $SAVED_TYPE"
+assert_get_contains "/cases/$CASE_ID/" "社交平台·GitHub：alice"
+assert_get_contains "/cases/$CASE_ID/" "社交平台"
+ok "社交平台来源类型 + Maigret 检索（只读）+ 人工确认添加材料"
 
 if grep -Fq " 500 " "$WORK_DIR/server.log"; then
   fail "server.log 出现 500 响应"

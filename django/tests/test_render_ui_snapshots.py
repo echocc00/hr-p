@@ -22,6 +22,9 @@ def test_render_ui_snapshots(tmp_path):
         username="snap", team=team, data_scope=DataScope.SELF
     )
     Case.objects.create(team=team, owner=user, code="C-SNAP", title="快照案件")
+    User.objects.create_superuser(
+        username="snap_admin", team=team, data_scope=DataScope.ALL
+    )
 
     out = tmp_path / "snaps"
     call_command(
@@ -30,9 +33,24 @@ def test_render_ui_snapshots(tmp_path):
         static_base="http://127.0.0.1:9999",
         username="snap",
         with_chain=True,
+        admin_username="snap_admin",
     )
 
-    for page in ["login", "home", "case_list", "case_detail", "first_call"]:
+    for page in [
+        "login",
+        "home",
+        "case_list",
+        "case_detail",
+        "first_call",
+        "interview",
+        "rubric_list",
+        "case_detail_expanded",
+        "first_call_expanded",
+        "admin_login",
+        "admin_index",
+        "admin_case_list",
+        "admin_case_change",
+    ]:
         assert (out / f"{page}.html").exists()
 
     detail = (out / "case_detail.html").read_text(encoding="utf-8")
@@ -50,11 +68,15 @@ def test_render_ui_snapshots(tmp_path):
         static_base="http://127.0.0.1:9999",
         username="snap",
         with_chain=True,
+        admin_username="snap_admin",
     )
     assert FirstCallNode.objects.count() == EXPECTED_NODE_COUNT
 
     login = (out / "login.html").read_text(encoding="utf-8")
     assert "http://127.0.0.1:9999/static/workbench/css/tokens.css" in login
+
+    admin_index = (out / "admin_index.html").read_text(encoding="utf-8")
+    assert "HRP 管理后台" in admin_index
 
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert {page["name"] for page in manifest["pages"]} == {
@@ -63,4 +85,13 @@ def test_render_ui_snapshots(tmp_path):
         "case_list",
         "case_detail",
         "first_call",
+        "interview",
+        "rubric_list",
+        "case_detail_expanded",
+        "first_call_expanded",
+        "admin_login",
+        "admin_index",
+        "admin_case_list",
+        "admin_case_change",
     }
+    assert manifest["admin_username"] == "snap_admin"

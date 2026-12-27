@@ -1,0 +1,26 @@
+{
+  "tool": "ci-gate.mjs",
+  "version": 2,
+  "createdAt": "2026-12-27T06:21:17.122Z",
+  "root": "/Users/mac/soft/AI/minimax/project/hr-p/django",
+  "fingerprint": "a48bd2cebda26ca426045d0ca5caa2caa1f0927e",
+  "counts": {
+    "high": 0,
+    "medium": 0,
+    "low": 2
+  },
+  "findings": [
+    {
+      "severity": "low",
+      "rule": "a11y.no-dark-mode",
+      "title": "No dark-mode or theme switching mechanism",
+      "where": "django/hrp/static/workbench/css/tokens.css"
+    },
+    {
+      "severity": "low",
+      "rule": "slop.hover-everything",
+      "title": "Hover transition on nearly every surface (9×)",
+      "where": "django/hrp/static/workbench/css/workbench.css:133"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{% if social_search_error %}
+  <div class="form-errors" role="alert">{{ social_search_error }}</div>
+{% endif %}
+{% if social_search %}
+  <p class="chain-muted">
+    检索输入：{{ social_search.raw_input }} · 实际用户名：{{ social_search.username }}
+    {% if social_search.derived_from_email %}（由邮箱前缀推导，不是按邮箱直查）{% endif %}
+    · 命中 {{ social_search.candidates|length }} 条
+  </p>
+  {% if social_search.candidates %}
+    <ul class="chain-materials" aria-label="社交平台候选线索">
+      {% for c in social_search.candidates %}
+        <li class="chain-material">
+          <div>
+            <strong>{{ c.site }}</strong>
+            <span class="badge">待人工核实</span>
+            <a href="{{ c.url }}" target="_blank" rel="noreferrer noopener">打开主页</a>
+            <p class="chain-muted">{{ c.url }}</p>
+          </div>
+          <form method="post" action="{% url 'workbench:firstcall_material_add' case.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="page" value="{{ chain_page }}" />
+            <input type="hidden" name="source_type" value="social_platform" />
+            <input type="hidden" name="credibility" value="中" />
+            <input type="hidden" name="title" value="{{ c.material_title }}" />
+            <input type="hidden" name="url" value="{{ c.url }}" />
+            <input type="hidden" name="content" value="{{ c.material_content }}" />
+            <button class="btn btn--ghost" type="submit">确认并添加为材料</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="chain-muted">未发现公开主页线索；可检查拼写或换用其他常用用户名重试。</p>
+  {% endif %}
+{% endif %}

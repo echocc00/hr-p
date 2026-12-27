@@ -5,6 +5,7 @@ from .views import CaseListView
 from .views import FirstCallMaterialAddView
 from .views import FirstCallMaterialDeleteView
 from .views import FirstCallNodeGenerateView
+from .views import FirstCallSocialSearchView
 from .views import FirstCallTalkingPointJudgmentsView
 from .views import FirstCallView
 from .views import HomeView
@@ -33,6 +34,11 @@ urlpatterns = [
         "cases/<int:pk>/first-call/materials/add/",
         FirstCallMaterialAddView.as_view(),
         name="firstcall_material_add",
+    ),
+    path(
+        "cases/<int:pk>/first-call/social-search/",
+        FirstCallSocialSearchView.as_view(),
+        name="firstcall_social_search",
     ),
     path(
         "cases/<int:pk>/first-call/materials/<int:material_id>/delete/",

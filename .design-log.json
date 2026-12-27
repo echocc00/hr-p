@@ -1,0 +1,17 @@
+{
+  "tool": "deal.mjs",
+  "version": 1,
+  "builds": [
+    {
+      "at": "2026-12-27T06:36:57.246Z",
+      "date": "2026-12-27",
+      "salt": "default",
+      "fingerprint": {
+        "macro": "workbench",
+        "style": "editorial",
+        "pairing": "news-public",
+        "signature": "content-crossfade"
+      }
+    }
+  ]
+}

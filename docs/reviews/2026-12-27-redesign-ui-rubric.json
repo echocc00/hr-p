@@ -1,0 +1,202 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2026-12-27T07:34:20.559Z",
+  "subject": "HRP 猎头 AI 辅导工作台（A 案卷台全项目 UI：工作台 9 页 + 管理后台 4 页）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/login/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/login/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/home/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/home/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/case_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/rubric_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/interview/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/first_call/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/first_call/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/first_call/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/case_detail/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/case_detail/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/case_detail/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/first_call_expanded/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/admin_login/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/admin_index/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/admin_index/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/admin_case_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-27-redesign-ui/admin_case_change/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "path": "docs/reviews/2026-12-27-redesign-mobile/first_call/mobile-390-safe-area.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "path": "docs/reviews/2026-12-27-redesign-mobile/first_call/mobile-390-dynamic-type.png",
+      "viewport": 390
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 5,
+      "evidence": "全站统一的「案卷台」隐喻：冷纸底 #E9EBE6 + 纸面 #FDFDFB、墨色衬线标题（Newsreader + 宋体）、发丝线与墨蓝 accent；案件页把 5 节点链路收敛为「最终简报 + 可折叠案卷节点」，首页/列表/登录沿用同一纸面与账本表格语言，管理后台也换成同一套纸面/墨蓝与字族（登录页顶部 2px accent 规则线、衬线 40px 标题）。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 5,
+      "evidence": "1440 首屏落点是页面标题「首轮深度沟通转化链路」→ 5 个节点 chip 索引（当前节点 accent 描边 + 深色序号 + 已生成徽标）→ 「最终结果：沟通要点与结构化话术」双列（左摘要、右 8 条话术目录），节点 1–4 默认折叠为一行摘要，卷面从改造前约 9780px 收敛到 2937px；390 端顺序不变（标题→面包屑→5 个 chip 2 列网格→最终简报→折叠节点→展开的节点 5），无横向滚动。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 4,
+      "evidence": "齐整的发丝线面板、4px 间距基准、7 档字号阶梯（12/14/16/19/23/30/40px）与本地 woff2 拉丁字体一致呈现；触控目标 ≥44px，:focus-visible 2px accent + 2px offset；节点 2/3/4 宽表独占整行，1440 下 M1–M10/R1–R10 表格与判定表列宽可读，1280 判定表 60 个控件 select≥88px、input≥256px、无表内横向滚动；残留 admin 7 条 low（触控舒适度/重复 h1/标题跳级）与源码 1 条 hover low。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 5,
+      "evidence": "结构、版式与文案只能长在猎头首轮沟通上：5 节点链路的输入/输出与「上游快照 → 下游过期」元信息、M1–M10/R1–R10 预判表、C1–C4 收尾必确认、8 节可锚定话术目录（开场 30 秒不推职位/切入/过渡到排查…）、「命中动力 N，命中阻力 N」摘要与案卷式折叠；seed 数据 C-DEMO-001、高级后端工程师(演示案件)、仅本人也直接进入页面骨架。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 4,
+      "evidence": "单一墨蓝 accent（#1E3A5F）承担当前节点、主按钮、面包屑/目录/展开链接；无渐变、无卡片阴影、无卡片上浮，仅浮层有阴影；状态色只用于语义（已生成绿描边、过期/错误砖红）；页面以纸面/发丝线/衬线标题构成，装饰为零。管理后台通过 COLORS/STYLES 覆盖改成同一纸面色与墨蓝主色，红色的删除按钮保留为唯一破坏性动作。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 4,
+      "evidence": "页面形状有变化而不是一种组件重复：登录页居中纸面卡 + 顶部规则线；首页两栏衬线大数字统计；案件/评分表是账本式行线表格；面试页是 6 步进度轨 + 步骤面板；案件/首轮沟通页是 5-chip 索引 + 双列最终简报 + 可折叠节点（输入/输出、材料列表、8 列表格、7 列判定表单、话术子节）；后台有模块列表、数据表与表单三种 Unfold 块。"
+    }
+  ],
+  "verdict": "Ship（可交付）：A 案卷台方向在全项目成立且三把尺子 0 high/0 medium；下一步可清理管理后台沿用 Unfold 的 65 个亚 44px 行内图标与重复分组标签。",
+  "notes": null,
+  "coverage": {
+    "shotsFound": 6,
+    "shotsDir": "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/first_call",
+    "axes": 6,
+    "note": "Every screenshot below has to be looked at before the sheet is filled in."
+  }
+}

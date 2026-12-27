@@ -1,0 +1,133 @@
+{
+  "target": "file:///var/folders/st/845zkhx54t38jbld4w0xh44h0000gn/T/hrp-ui-l5DrYO/snapshots/first_call.html",
+  "findings": [
+    {
+      "severity": "low",
+      "check": "type.scale-unstepped",
+      "message": "The rendered type scale skips a level: 14.0px → 16.0px, 16.0px → 18.0px, where the page steps by 1.080.",
+      "detail": "14.0px → 16.0px (ratio 1.143) | 16.0px → 18.0px (ratio 1.125)",
+      "viewports": [
+        "mobile-360",
+        "mobile-390",
+        "tablet-768",
+        "laptop-1024",
+        "desktop-1440",
+        "wide-1920"
+      ],
+      "judges": "静态：手写的 `font-size` ≥ 24px，落在在用标尺覆盖的区间内，却不是标尺上的任何一档。运行时：渲染出的字号几乎处处按同一个比值递进，唯独有一对相邻字号跳过了整整一级——级差不在标尺上。"
+    },
+    {
+      "severity": "low",
+      "check": "type.measure-length",
+      "message": "3 body column(s) run past 40 Chinese characters per line — the longest is 49.6.",
+      "detail": "p.panel__text · 49.6 字/行 · 694px wide · 14px type | p · 49.6 字/行 · 694px wide · 14px type | p · 49.6 字/行 · 694px wide · 14px type",
+      "viewports": [
+        "tablet-768",
+        "laptop-1024",
+        "desktop-1440",
+        "wide-1920"
+      ],
+      "judges": "正文行（p / li / dd / blockquote）自身文本 ≥ 60 字符、字号 ≥ 14px、中文占比 ≥ 50%，且每行超过 40 个中文字。`ch` 是「0」的宽度，不是中文字的宽度，所以这里用中文字的实际步进宽度去除栏宽。"
+    }
+  ],
+  "coverage": {
+    "viewports": [
+      {
+        "name": "mobile-360",
+        "width": 360,
+        "height": 800
+      },
+      {
+        "name": "mobile-390",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "name": "tablet-768",
+        "width": 768,
+        "height": 1024
+      },
+      {
+        "name": "laptop-1024",
+        "width": 1024,
+        "height": 768
+      },
+      {
+        "name": "desktop-1440",
+        "width": 1440,
+        "height": 900
+      },
+      {
+        "name": "wide-1920",
+        "width": 1920,
+        "height": 1080
+      }
+    ],
+    "checksRun": [
+      "page.not-rendered",
+      "horizontal-overflow",
+      "broken-images",
+      "unsized-media",
+      "img-alt",
+      "tap-target",
+      "touch-target-comfort",
+      "focus-visible",
+      "accessible-name",
+      "glyph-only-control",
+      "headings",
+      "heading-order",
+      "viewport-meta",
+      "html-lang",
+      "title",
+      "palette-count",
+      "font-families",
+      "type-scale",
+      "type.scale-unstepped",
+      "type.measure-length",
+      "type.measure-inconsistent",
+      "text-contrast",
+      "contrast-unmeasurable",
+      "clipped-text",
+      "link-text",
+      "card-kit",
+      "slow-transition",
+      "palette.uncommitted",
+      "font-local-unresolved",
+      "console-errors",
+      "evaluate",
+      "pseudo.not-generated",
+      "system.page-spoofs-auditor",
+      "waiver.rejected",
+      "waiver.malformed",
+      "waiver.house-style"
+    ],
+    "thresholdsUsed": {
+      "TAP_TARGET_FAIL": 24,
+      "TAP_TARGET_RECOMMEND": 44,
+      "TAP_TARGET_PLATFORM": 48,
+      "TEXT_CONTRAST_NORMAL": 4.5,
+      "TEXT_CONTRAST_LARGE": 3
+    },
+    "screenshots": 6,
+    "skipped": [],
+    "auditorTrust": {
+      "automated": true,
+      "available": true,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36",
+      "webdriverFlag": true,
+      "headlessInUserAgent": true,
+      "pageTamperedWithAutomationSurface": false,
+      "evidence": [],
+      "note": "This audit ran in an automated browser, so the page could have noticed and shown something else. These fields say whether it did. A page that changes the automation surface makes every other number here describe a screen no person will see."
+    },
+    "note": "Findings are defects this auditor can measure. It does not measure whether the design is good — read the screenshots."
+  },
+  "screenshots": [
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-social-platform-ui/first_call/mobile-360.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-social-platform-ui/first_call/mobile-390.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-social-platform-ui/first_call/tablet-768.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-social-platform-ui/first_call/laptop-1024.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-social-platform-ui/first_call/desktop-1440.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-social-platform-ui/first_call/wide-1920.png"
+  ]
+}

@@ -10,6 +10,7 @@ class FirstCallMaterial(models.Model):
         WEB_COMPANY = "web_company", "网搜·公司"
         MARKET = "market", "市场反馈"
         INTERNAL = "internal", "内线/转介绍"
+        SOCIAL_PLATFORM = "social_platform", "社交平台"
         OTHER = "other", "其他"
 
     case = models.ForeignKey(

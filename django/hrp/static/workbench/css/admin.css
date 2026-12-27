@@ -1,0 +1,172 @@
+/* HRP 管理后台主题 —— 与工作台「案卷台」同一纸面/墨色/墨蓝与字体。
+   色板主色由 config/settings/base.py 的 UNFOLD["COLORS"] 注入；
+   本文件只补字体、衬线标题与登录页纸面（不加载 tokens.css，避免覆盖 Tailwind 的 --text-* 变量）。 */
+:root {
+  --hrp-admin-font-display: "Newsreader", "Songti SC", "STSong", "Noto Serif SC",
+    "Source Han Serif SC", "SimSun", Georgia, serif;
+  --hrp-admin-font-text: "Public Sans", system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --hrp-admin-paper: #fdfdfb;
+  --hrp-admin-paper-subtle: #f4f4f0;
+  --hrp-admin-ink: #1b1d1a;
+  --hrp-admin-ink-muted: #555b53;
+  --hrp-admin-rule: #d5d7d0;
+  --hrp-admin-accent: #1e3a5f;
+  --hrp-admin-on-accent: #fdfdfb;
+  --hrp-admin-danger: #9e2e24;
+  --hrp-admin-space-card: 2rem;
+  --hrp-admin-card-width: 26rem;
+  --hrp-admin-control-min-size: 2.75rem;
+  --hrp-admin-border-width: 1px;
+  --hrp-admin-tracking-display: -0.02em;
+}
+
+html {
+  font-family: var(--hrp-admin-font-text);
+}
+
+body {
+  font-family: var(--hrp-admin-font-text);
+  padding-block-end: env(safe-area-inset-bottom);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+/* 管理后台内页顶栏固定在内容顶部，需让出顶部安全区；登录页由自身的绝对顶栏处理 */
+body:not(.login) {
+  padding-block-start: env(safe-area-inset-top);
+}
+
+kbd {
+  font-family: var(--hrp-admin-font-text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--hrp-admin-accent);
+  outline-offset: 2px;
+}
+
+/* 次要说明与链接对比度 >= WCAG AA（Unfold 默认 subtle/链接色在纸面上偏浅） */
+.text-subtle {
+  color: var(--hrp-admin-ink-muted);
+}
+
+a.changelink,
+a.addlink:not(.border) {
+  color: var(--hrp-admin-accent);
+}
+
+/* 主按钮样式的 addlink：纸白字压在墨蓝底上（Unfold 会继承链接色导致对比度不足） */
+a.addlink.border {
+  color: var(--hrp-admin-on-accent);
+}
+
+/* 危险操作按钮：用与工作台一致的砖红 hex，纸白字对比度 >= 4.5 */
+.bg-red-600 {
+  background-color: var(--hrp-admin-danger);
+}
+
+.block.material-symbols-outlined {
+  color: var(--hrp-admin-ink-muted);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--hrp-admin-font-display);
+  letter-spacing: var(--hrp-admin-tracking-display);
+}
+
+body.login {
+  background: var(--hrp-admin-paper-subtle);
+  color: var(--hrp-admin-ink);
+}
+
+body.login #page {
+  background: transparent;
+  min-height: 100dvh;
+}
+
+/* 登录卡：只命中表单卡（w-full），避开同级的绝对定位顶栏 div.absolute.flex */
+body.login #page > div > div.w-full {
+  background: var(--hrp-admin-paper);
+  border: var(--hrp-admin-border-width) solid var(--hrp-admin-rule);
+  border-top: 2px solid var(--hrp-admin-accent);
+  padding: var(--hrp-admin-space-card);
+  max-width: var(--hrp-admin-card-width);
+  width: 100%;
+}
+
+/* 登录页顶栏（返回站点 / 主题切换）与控件触控尺寸 >= 44px */
+body.login #page > div > div.absolute {
+  inset-block-start: env(safe-area-inset-top);
+  inset-inline-start: env(safe-area-inset-left);
+  inset-inline-end: env(safe-area-inset-right);
+  margin-block-start: var(--hrp-admin-space-card);
+}
+
+body.login #page > div > div.absolute a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--hrp-admin-control-min-size);
+}
+
+body.login #page > div > div.absolute a.block.select-none {
+  justify-content: center;
+  min-inline-size: var(--hrp-admin-control-min-size);
+}
+
+body.login #page input,
+body.login #page button {
+  min-block-size: var(--hrp-admin-control-min-size);
+}
+
+/* 窄屏管理后台：交互目标放到 44px，勾选框 24px（WCAG AA 最小命中区） */
+@media (max-width: 48rem) {
+  body a,
+  body button,
+  body input,
+  body select,
+  body textarea,
+  body summary {
+    min-block-size: var(--hrp-admin-control-min-size);
+  }
+
+  body a.changelink,
+  body a.addlink,
+  body th a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* 面包屑：前两级不参与收缩，末级标题保留省略号截断，窄屏不被挤到 13px 宽 */
+  body h1 a:not(:last-of-type) {
+    flex-shrink: 0;
+  }
+
+  /* 系统字号放大到 200% 时，搜索/过滤行允许换行收缩，不把页面撑出横向滚动 */
+  body .filter-open-button {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: normal;
+  }
+
+  body form,
+  body form > div,
+  body .flex.flex-col.flex-wrap > * {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  body button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: var(--hrp-admin-control-min-size);
+  }
+
+  body input[type="checkbox"],
+  body input[type="radio"] {
+    min-block-size: 1.5rem;
+    min-inline-size: 1.5rem;
+  }
+}

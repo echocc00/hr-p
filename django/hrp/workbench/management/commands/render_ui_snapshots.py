@@ -46,6 +46,11 @@ class Command(BaseCommand):
                 "用本地假模型为首个可见案件生成 5 节点链路(幂等: 最新行非 stale 则跳过)"
             ),
         )
+        parser.add_argument(
+            "--admin-username",
+            default="demo_admin",
+            help="用于渲染管理后台快照的 staff 用户名(用户不存在或非 staff 时跳过)",
+        )
 
     def handle(self, *args, **options) -> None:
         out_dir = Path(options["out"])
@@ -80,12 +85,55 @@ class Command(BaseCommand):
             ("case_list", reverse("workbench:case_list")),
             ("case_detail", reverse("workbench:case_detail", args=[case.pk])),
             ("first_call", reverse("workbench:first_call", args=[case.pk])),
+            ("interview", reverse("workbench:interview", args=[case.pk])),
+            ("rubric_list", reverse("workbench:rubric_list")),
+            (
+                "case_detail_expanded",
+                reverse("workbench:case_detail", args=[case.pk]) + "?expand=all",
+            ),
+            (
+                "first_call_expanded",
+                reverse("workbench:first_call", args=[case.pk]) + "?expand=all",
+            ),
         ]
         for name, url in pages:
             manifest.append(self._write(out_dir, name, authed.get(url), static_base))
 
+        admin_username = str(options["admin_username"])
+        admin_user = (
+            user_model.objects.filter(
+                username=admin_username, is_staff=True, is_active=True
+            )
+            .order_by("id")
+            .first()
+        )
+        if admin_user is not None:
+            manifest.append(
+                self._write(
+                    out_dir,
+                    "admin_login",
+                    anonymous.get(reverse("admin:login")),
+                    static_base,
+                ),
+            )
+            admin_client = Client(SERVER_NAME="127.0.0.1")
+            admin_client.force_login(admin_user)
+            admin_pages = [
+                ("admin_index", reverse("admin:index")),
+                ("admin_case_list", reverse("admin:cases_case_changelist")),
+                (
+                    "admin_case_change",
+                    reverse("admin:cases_case_change", args=[case.pk]),
+                ),
+            ]
+            for name, url in admin_pages:
+                manifest.append(
+                    self._write(out_dir, name, admin_client.get(url), static_base)
+                )
+
         payload = {
             "username": username,
+            "admin_username": admin_user.username if admin_user is not None else None,
             "case_id": case.pk,
             "pages": manifest,
         }

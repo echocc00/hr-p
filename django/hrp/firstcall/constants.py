@@ -56,6 +56,7 @@ SOURCE_TYPES: tuple[str, ...] = (
     "web_company",
     "market",
     "internal",
+    "social_platform",
     "other",
 )
 SOURCE_TYPE_LABELS: dict[str, str] = {
@@ -63,6 +64,7 @@ SOURCE_TYPE_LABELS: dict[str, str] = {
     "web_company": "网搜·公司",
     "market": "市场反馈",
     "internal": "内线/转介绍",
+    "social_platform": "社交平台",
     "other": "其他",
 }
 CREDIBILITIES: tuple[str, ...] = ("高", "中", "低")

@@ -18,7 +18,7 @@ MOBILE_OUT="$REVIEWS_DIR/$PREFIX-mobile"
 REVIEW_FILE="${UI_REVIEW_FILE:-$REVIEWS_DIR/$PREFIX-ui-review.md}"
 REVIEW_RUBRIC="${UI_REVIEW_RUBRIC:-$REVIEWS_DIR/$PREFIX-ui-rubric.json}"
 SNAPSHOT_USER="${UI_SNAPSHOT_USER:-demo_consultant}"
-PAGES="${UI_AUDIT_PAGES:-login home case_list case_detail}"
+PAGES="${UI_AUDIT_PAGES:-login home case_list case_detail first_call interview rubric_list case_detail_expanded first_call_expanded admin_login admin_index admin_case_list admin_case_change}"
 
 export NODE_PATH
 export PYTHONDONTWRITEBYTECODE=1
@@ -87,8 +87,10 @@ PY
 
 start_server_and_snapshots() {
   WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/hrp-ui-XXXXXX")"
-  local port
+  local port base
   port="$(free_port)"
+  base="http://127.0.0.1:$port"
+  export BASE_URL="$base"
   export DATABASE_URL="sqlite:///$WORK_DIR/ui.sqlite3"
   export DJANGO_SETTINGS_MODULE=config.settings.test
   export HRP_DEMO_PASSWORD="${HRP_DEMO_PASSWORD:-demo-pass-12345}"
@@ -101,20 +103,6 @@ start_server_and_snapshots() {
     cat "$WORK_DIR/seed.log" >&2
     fail "seed_demo 失败"
   }
-  uv run python manage.py runserver "127.0.0.1:$port" --noreload --insecure >"$WORK_DIR/server.log" 2>&1 &
-  SERVER_PID=$!
-  local base="http://127.0.0.1:$port" ready=0
-  for _ in $(seq 1 60); do
-    if curl -fsS -o /dev/null "$base/login/" 2>/dev/null; then
-      ready=1
-      break
-    fi
-    sleep 0.5
-  done
-  if [ "$ready" != "1" ]; then
-    tail -n 30 "$WORK_DIR/server.log" >&2 || true
-    fail "runserver 未在 30s 内就绪"
-  fi
   local snapshot_extra=()
   if [ "${UI_SNAPSHOT_WITH_CHAIN:-0}" = "1" ]; then
     snapshot_extra+=(--with-chain)
@@ -122,10 +110,27 @@ start_server_and_snapshots() {
   uv run python manage.py render_ui_snapshots \
     --out "$WORK_DIR/snapshots" \
     --static-base "$base" \
-    --username "$SNAPSHOT_USER" "${snapshot_extra[@]}" >"$WORK_DIR/snapshots.log" 2>&1 || {
+    --username "$SNAPSHOT_USER" ${snapshot_extra[@]+"${snapshot_extra[@]}"} >"$WORK_DIR/snapshots.log" 2>&1 || {
     cat "$WORK_DIR/snapshots.log" >&2
     fail "render_ui_snapshots 失败"
   }
+  # 同源静态服务器：快照 HTML + Django staticfiles（含本地 woff2 字体），
+  # 避免 file:// 页面加载字体被 CORS 拦截（design-audit 会报 console-errors）。
+  uv run python "$ROOT/scripts/ui_snapshot_server.py" \
+    --root "$WORK_DIR/snapshots" --port "$port" >"$WORK_DIR/server.log" 2>&1 &
+  SERVER_PID=$!
+  local ready=0
+  for _ in $(seq 1 60); do
+    if curl -fsS -o /dev/null "$base/login.html" 2>/dev/null; then
+      ready=1
+      break
+    fi
+    sleep 0.5
+  done
+  if [ "$ready" != "1" ]; then
+    tail -n 30 "$WORK_DIR/server.log" >&2 || true
+    fail "快照静态服务器未在 30s 内就绪"
+  fi
   echo "snapshots ready: $WORK_DIR/snapshots (server $base)"
 }
 
@@ -153,7 +158,7 @@ run_design() {
   for page in $PAGES; do
     echo "== design-audit: $page"
     node "$UI_DESIGN_DIR/scripts/design-audit.mjs" \
-      --file "$WORK_DIR/snapshots/$page.html" \
+      --url "$BASE_URL/$page.html" \
       --out "$DESIGN_OUT/$page" >"$WORK_DIR/design-$page.log"
     summarize_design_report "$DESIGN_OUT/$page/report.json" "$page"
   done
@@ -168,7 +173,7 @@ run_mobile() {
   for page in $PAGES; do
     echo "== mobile-audit: $page"
     if ! node "$UI_DESIGN_DIR/scripts/mobile-audit.mjs" \
-      --file "$WORK_DIR/snapshots/$page.html" \
+      --url "$BASE_URL/$page.html" \
       --out "$MOBILE_OUT/$page" >"$WORK_DIR/mobile-$page.log"; then
       tail -n 40 "$WORK_DIR/mobile-$page.log" >&2 || true
       fail "mobile-audit [$page] 存在 high/medium 级发现"
@@ -194,12 +199,13 @@ run_1280() {
   export UI_SNAPSHOT_WITH_CHAIN="$prev_chain"
   local files=()
   local page
-  for page in case_detail first_call; do
+  # 节点 4 默认折叠（全部已生成时），1280 守卫需用 ?expand=all 的快照检查判定表。
+  for page in case_detail_expanded first_call_expanded; do
     [ -f "$WORK_DIR/snapshots/$page.html" ] || fail "缺少快照: $page.html"
-    files+=(--file "$WORK_DIR/snapshots/$page.html")
+    files+=(--url "$BASE_URL/$page.html")
   done
   node "$ROOT/scripts/ui_1280_guard.mjs" "${files[@]}"
-  echo "PASS 1280 guard -> case_detail, first_call"
+  echo "PASS 1280 guard -> case_detail_expanded, first_call_expanded"
 }
 
 run_review() {

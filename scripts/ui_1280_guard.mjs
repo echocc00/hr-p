@@ -23,18 +23,23 @@ const MIN_INPUT_WIDTH = 256; // 16rem
 const MIN_CONTROL_HEIGHT = 44; // --control-min-size: 2.75rem
 
 function parseArgs() {
-  const files = [];
+  const targets = [];
   for (let i = 2; i < argv.length; i += 1) {
     if (argv[i] === '--file' && argv[i + 1]) {
-      files.push(argv[i + 1]);
+      targets.push(pathToFileURL(resolve(argv[i + 1])).href);
+      i += 1;
+    } else if (argv[i] === '--url' && argv[i + 1]) {
+      targets.push(argv[i + 1]);
       i += 1;
     }
   }
-  if (!files.length) {
-    console.error('Usage: node scripts/ui_1280_guard.mjs --file <html> [--file <html> ...]');
+  if (!targets.length) {
+    console.error(
+      'Usage: node scripts/ui_1280_guard.mjs (--file <html> | --url <http://...>) [...]',
+    );
     process.exit(2);
   }
-  return files;
+  return targets;
 }
 
 function loadPlaywright() {
@@ -77,7 +82,7 @@ let checks = 0;
 for (const file of files) {
   const page = await context.newPage();
   try {
-    await page.goto(pathToFileURL(resolve(file)).href, { waitUntil: 'networkidle', timeout: 20000 });
+    await page.goto(file, { waitUntil: 'networkidle', timeout: 20000 });
     const result = await page.evaluate(
       ({ minSelect, minInput, minHeight, viewportWidth }) => {
         const table = document.querySelector('table.chain-points');

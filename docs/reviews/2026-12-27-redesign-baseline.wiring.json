@@ -1,0 +1,1161 @@
+{
+  "tool": "wiring-inventory.mjs",
+  "version": 1,
+  "createdAt": "2026-12-27T06:21:17.241Z",
+  "root": "/Users/mac/soft/AI/minimax/project/hr-p/django",
+  "coverage": {
+    "root": "/Users/mac/soft/AI/minimax/project/hr-p/django",
+    "filesScanned": 26,
+    "filesByExtension": {
+      ".html": 26
+    },
+    "categories": [
+      "links",
+      "fields",
+      "handlers",
+      "testHooks",
+      "dataHooks",
+      "scriptHooks",
+      "forms",
+      "headings",
+      "images",
+      "ids"
+    ],
+    "exclusions": [
+      "third-party components that render their own markup are not visible in the source",
+      "markup produced at runtime from an API is not visible in the source",
+      "routes built dynamically at runtime are not visible in the source",
+      "CSS-only and non-web targets (Swift, Dart, Compose) are out of scope here"
+    ],
+    "note": "A manifest is a floor on what was checked, not a proof that nothing broke."
+  },
+  "counts": {
+    "headings": 51,
+    "fields": 34,
+    "ids": 37,
+    "links": 21,
+    "forms": 10,
+    "scriptHooks": 3,
+    "handlers": 1
+  },
+  "dynamicCounts": {},
+  "items": [
+    {
+      "category": "headings",
+      "key": "h1:Forbidden (403)",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/templates/403.html:5",
+        "hrp/templates/403_csrf.html:5"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h1:Page not found",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/templates/404.html:5"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h1:Ooops!!! 500",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/templates/500.html:5"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h3:Looks like something went wrong!",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/templates/500.html:6"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "{{ attrs.name }}",
+      "kind": "static",
+      "count": 3,
+      "where": [
+        "hrp/templates/allauth/elements/field.html:12",
+        "hrp/templates/allauth/elements/field.html:26",
+        "hrp/templates/allauth/elements/field.html:51"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "{{ attrs.id }}",
+      "kind": "static",
+      "count": 3,
+      "where": [
+        "hrp/templates/allauth/elements/field.html:12",
+        "hrp/templates/allauth/elements/field.html:26",
+        "hrp/templates/allauth/elements/field.html:51"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:{% slot title %} {% endslot %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/templates/allauth/elements/panel.html:6"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "main",
+      "kind": "static",
+      "count": 3,
+      "where": [
+        "hrp/templates/base.html:10",
+        "hrp/workbench/templates/workbench/base.html:51",
+        "hrp/workbench/templates/workbench/login.html:11"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:首轮深度沟通转化链路",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:6"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "chain-heading",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:6"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'workbench:interview' case.pk %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:7"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "#node-{{ item.key }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:13"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:最终结果：沟通要点与结构化话术",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:30",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:139"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "final-heading",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:30",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:139"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h3:沟通要点摘要",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:44"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:切入点",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:49"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:命中的动力",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:57"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:命中的阻力",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:65"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:收尾必确认四项",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:74"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:注意点",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:81"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h3:结构化话术",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:91"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:开场（30 秒，不推职位）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:92"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:切入",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:94"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:过渡到排查",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:96"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:动力试探话术",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:98"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:阻力消除话术",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:106"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:常见异议应对",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:114"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:收尾与下一步",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:129"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:结构化岗位推荐话术（不用于开场）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:131"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "node-{{ item.key }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:150"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h3:{{ forloop.counter }}. {{ item.label }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:158"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "node-title-{{ item.key }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:158"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:输入",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:174"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:firstcall_generate' case.pk 'resume_analysis' %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:176"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "page",
+      "kind": "static",
+      "count": 8,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:178",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:204",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:214",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:260",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:276",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:283",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:410",
+        "hrp/workbench/templates/workbench/_social_search_results.html:22"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "resume_text",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:181"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "resume-text",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:181"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "jd_text",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:185"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "jd-text",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:185"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{{ m.url }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:199"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:firstcall_material_delete' case.pk m.pk %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:202"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:firstcall_material_add' case.pk %}#post",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:212",
+        "hrp/workbench/templates/workbench/_social_search_results.html:20"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "source_type",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:217",
+        "hrp/workbench/templates/workbench/_social_search_results.html:23"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "material-source-type",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:217"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "credibility",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:225",
+        "hrp/workbench/templates/workbench/_social_search_results.html:24"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "material-credibility",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:225"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "title",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:233",
+        "hrp/workbench/templates/workbench/_social_search_results.html:25"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "material-title",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:233"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "url",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:237",
+        "hrp/workbench/templates/workbench/_social_search_results.html:26"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "material-url",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:237"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "content",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:241",
+        "hrp/workbench/templates/workbench/_social_search_results.html:27"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "material-content",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:241"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:社交平台检索助手（Maigret）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:248"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:firstcall_social_search' case.pk %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:250"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "query",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:263"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "social-search-query",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:263"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "social-search-pending",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:267"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "social-search-results",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:270"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:firstcall_generate' case.pk 'web_research' %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:274"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:firstcall_generate' case.pk item.key %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:281"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h4:输出",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:291"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:事实（R*）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:304"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{{ fact.url }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:333"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:切入点",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:342",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:402"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:动力点（M1–M10）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:348"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:阻力点（R1–R10）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:370"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:firstcall_talking_point_judgments' case.pk %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:408"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "judgment-{{ p.key }}-verdict",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:425",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:454"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "judgment-{{ p.key }}-verdict",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:425",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:454"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "judgment-{{ p.key }}-strength",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:433",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:462"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "judgment-{{ p.key }}-strength",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:433",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:462"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "judgment-{{ p.key }}-evidence",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:442",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:471"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "judgment-{{ p.key }}-evidence",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:442",
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:471"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:收尾必确认四项（C1–C4）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:482"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:开场（30 秒，不推职位）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:496"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:切入",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:498"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:过渡到排查",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:500"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:动力试探话术",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:502"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:阻力消除话术",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:510"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:常见异议应对",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:518"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:收尾与下一步",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:533"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h5:结构化岗位推荐话术（不用于开场）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_firstcall_chain.html:535"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{{ c.url }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_social_search_results.html:17"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:{{ active_step_label }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_step_panel.html:2"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "step-note-{{ active_step }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_step_panel.html:11"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "step-note-{{ active_step }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/_step_panel.html:11"
+      ]
+    },
+    {
+      "category": "scriptHooks",
+      "key": "src:{% static 'unfold/js/htmx/htmx.js' %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:9"
+      ]
+    },
+    {
+      "category": "scriptHooks",
+      "key": "src:{% static 'unfold/js/alpine/alpine.js' %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:10"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "#main",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:13"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "rail-nav",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:20"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "rail-links",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:22"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'workbench:home' %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:23"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'workbench:case_list' %}",
+      "kind": "static",
+      "count": 5,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:24",
+        "hrp/workbench/templates/workbench/case_detail.html:6",
+        "hrp/workbench/templates/workbench/first_call.html:6",
+        "hrp/workbench/templates/workbench/home.html:9",
+        "hrp/workbench/templates/workbench/interview.html:6"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'workbench:rubric_list' %}",
+      "kind": "static",
+      "count": 2,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:25",
+        "hrp/workbench/templates/workbench/home.html:14"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'admin:index' %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:27"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:logout' %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:30"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'workbench:login' %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:35"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h1:{% block heading %}HRP 工作台{% endblock heading %}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html:42"
+      ]
+    },
+    {
+      "category": "scriptHooks",
+      "key": "listener:focusin",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html"
+      ]
+    },
+    {
+      "category": "handlers",
+      "key": "resize:visualViewport",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/base.html"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'workbench:case_detail' case.pk %}",
+      "kind": "static",
+      "count": 4,
+      "where": [
+        "hrp/workbench/templates/workbench/case_list.html:25",
+        "hrp/workbench/templates/workbench/first_call.html:8",
+        "hrp/workbench/templates/workbench/interview.html:8",
+        "hrp/workbench/templates/workbench/interview.html:15"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:还没有案件",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/case_list.html:33"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "empty-case-heading",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/case_list.html:33"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:可见案件",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/home.html:7"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:评分表版本",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/home.html:12"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:首轮深度沟通转化链路已接入",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/home.html:18"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "home-status-heading",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/home.html:18"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:面试流程（6 步 · 次级入口）",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/interview.html:14"
+      ]
+    },
+    {
+      "category": "links",
+      "key": "{% url 'workbench:interview' case.pk %}?step={{ step.key }}",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/interview.html:20"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "step-panel",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/interview.html:36"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h1:登录",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:14"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "login-heading",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:14"
+      ]
+    },
+    {
+      "category": "forms",
+      "key": "{% url 'workbench:login' %}#post",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:19"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "next",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:21"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "username",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:24"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "id_username",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:24"
+      ]
+    },
+    {
+      "category": "fields",
+      "key": "password",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:38"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "id_password",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/login.html:38"
+      ]
+    },
+    {
+      "category": "headings",
+      "key": "h2:还没有评分表",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/rubric_list.html:31"
+      ]
+    },
+    {
+      "category": "ids",
+      "key": "empty-rubric-heading",
+      "kind": "static",
+      "count": 1,
+      "where": [
+        "hrp/workbench/templates/workbench/rubric_list.html:31"
+      ]
+    }
+  ]
+}

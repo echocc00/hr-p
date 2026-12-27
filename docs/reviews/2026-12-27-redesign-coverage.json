@@ -1,0 +1,1392 @@
+{
+  "tool": "verification-coverage.mjs",
+  "version": 1,
+  "project": ".",
+  "dimensions": {
+    "total": 100,
+    "verifiedByRuler": 100,
+    "mentionedOnly": 0,
+    "noEvidence": 0
+  },
+  "perScope": {
+    "static": {
+      "label": "源审计",
+      "total": 68,
+      "ranByRuler": 68,
+      "granularity": "group",
+      "rulerReport": "docs/reviews/2026-12-26-django-rebuild-ui-source.json",
+      "mentionedOnly": 0,
+      "noEvidence": 0
+    },
+    "runtime": {
+      "label": "运行时审计",
+      "total": 42,
+      "ranByRuler": 36,
+      "granularity": "rule-id",
+      "rulerReport": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json",
+      "mentionedOnly": 0,
+      "noEvidence": 0
+    },
+    "mobile": {
+      "label": "移动端审计",
+      "total": 11,
+      "ranByRuler": 11,
+      "granularity": "rule-id",
+      "rulerReport": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json",
+      "mentionedOnly": 0,
+      "noEvidence": 0
+    }
+  },
+  "reports": [
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-mobile/case_list/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-mobile/home/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-mobile/login/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-ui/case_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-ui/home/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-ui/login/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-django-rebuild-ui-source.json",
+      "kind": "static",
+      "granularity": "group",
+      "checksRun": 0
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-mobile/case_detail/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-mobile/case_list/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-mobile/first_call/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-mobile/home/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-mobile/login/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-ui/case_detail/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-ui/case_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-ui/first_call/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-ui/home/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-ui/login/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-26-firstcall-chain-ui-source.json",
+      "kind": "static",
+      "granularity": "group",
+      "checksRun": 0
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/admin_case_change/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/admin_case_list/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/admin_index/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/admin_login/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/case_detail/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/case_detail_expanded/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/case_list/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/first_call/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/home/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/interview/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/login/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-mobile/rubric_list/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/admin_case_change/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/admin_case_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/admin_index/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/admin_login/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/case_detail/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/case_detail_expanded/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/case_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/first_call/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/first_call_expanded/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/home/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/interview/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/login/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui/rubric_list/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-redesign-ui-source.json",
+      "kind": "static",
+      "granularity": "group",
+      "checksRun": 0
+    },
+    {
+      "file": "docs/reviews/2026-12-27-social-platform-mobile/case_detail/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-social-platform-mobile/first_call/report.json",
+      "kind": "mobile",
+      "granularity": "rule-id",
+      "checksRun": 11
+    },
+    {
+      "file": "docs/reviews/2026-12-27-social-platform-ui/case_detail/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-social-platform-ui/first_call/report.json",
+      "kind": "runtime",
+      "granularity": "rule-id",
+      "checksRun": 36
+    },
+    {
+      "file": "docs/reviews/2026-12-27-social-platform-ui-source.json",
+      "kind": "static",
+      "granularity": "group",
+      "checksRun": 0
+    }
+  ],
+  "customScripts": [
+    "frontend/web/src/__tests__/permission-check.spec.ts",
+    "frontend/web/src/__tests__/smoke.spec.ts",
+    "frontend/web/src/components/forms/fa-search-bar/auditSearchFormItems.ts",
+    "frontend/web/src/utils/checkPerm.ts",
+    "frontend/web/src/views/module_generator/gencode/utils/createTableVisualPresets.ts"
+  ],
+  "caveat": [
+    "「verifiedByRuler」= 有审计报告覆盖了这一条 —— 这是强证据。",
+    "粒度分两种：运行时与移动端审计器逐条列出检查项（rule-id）；源审计器只声明它拥有的 12 个规则组（group）——组级通过不等于逐条走过。",
+    "「mentionedOnly」= 只在某个自造验证脚本里**提到**过。提到 ≠ 测了：脚本里写一句 \"check contrast\" 可能什么都没做。所以它不计入已验证。",
+    "维度清单来自 scripts/rules.mjs —— 与三个审计器共用的规则真源，不会漂移。",
+    "没有证据不等于有缺陷：它只说明这一维度没有被量过。没量过的维度不能写进交付报告的「已验证」。"
+  ],
+  "coverage": [
+    {
+      "id": "color.repeated-literal",
+      "scopes": [
+        "static"
+      ],
+      "title": "The same colour literal repeated where a token should exist",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "color.raw-functional",
+      "scopes": [
+        "static"
+      ],
+      "title": "A raw functional colour where a semantic role belongs",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "color.near-black",
+      "scopes": [
+        "static"
+      ],
+      "title": "A near-black that reads as pure black but is not",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "color.default-blue",
+      "scopes": [
+        "static"
+      ],
+      "title": "The default blue every scaffold ships",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "radius.outlier",
+      "scopes": [
+        "static"
+      ],
+      "title": "One radius that does not match the scale",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "radius.monotone",
+      "scopes": [
+        "static"
+      ],
+      "title": "Every radius on the same value",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "shadow.repeated-literal",
+      "scopes": [
+        "static"
+      ],
+      "title": "The same shadow literal repeated",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "shadow.single-layer",
+      "scopes": [
+        "static"
+      ],
+      "title": "Elevation carried by one shadow value only",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.scale-outlier",
+      "scopes": [
+        "static"
+      ],
+      "title": "A font size off the scale",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.family-sprawl",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "More font families than a system should carry",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.px-locked",
+      "scopes": [
+        "static"
+      ],
+      "title": "A font size pinned in pixels where the scale should own it",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.default-scale",
+      "scopes": [
+        "static"
+      ],
+      "title": "The type scale nobody chose",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.no-display-face",
+      "scopes": [
+        "static"
+      ],
+      "title": "No display face — no typographic voice",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.single-default-family",
+      "scopes": [
+        "static"
+      ],
+      "title": "One family carrying every level",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.no-negative-tracking",
+      "scopes": [
+        "static"
+      ],
+      "title": "Negative tracking on text that should not have it",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.scale-hole",
+      "scopes": [
+        "static"
+      ],
+      "title": "A step in the type scale that nothing uses",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "type.scale-unstepped",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "A font size that is not a step of the scale",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "type.measure-length",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A body line length outside the comfortable band",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "type.measure-inconsistent",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Two measures for the same column",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "nav.hidden-without-alternative",
+      "scopes": [
+        "mobile"
+      ],
+      "title": "The navigation disappears at narrow widths",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "space.bypasses-scale",
+      "scopes": [
+        "static"
+      ],
+      "title": "A spacing value that bypasses the scale",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "space.off-grid",
+      "scopes": [
+        "static"
+      ],
+      "title": "A spacing value off the scale",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.gradient-default-tailwind",
+      "scopes": [
+        "static"
+      ],
+      "title": "The default Tailwind gradient",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.card-kit",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "A page that is a list of identical cards",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.three-column-grid",
+      "scopes": [
+        "static"
+      ],
+      "title": "The default three-column feature grid",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.eyebrow-caps",
+      "scopes": [
+        "static"
+      ],
+      "title": "A tracked-out ALL-CAPS label",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.middot",
+      "scopes": [
+        "static"
+      ],
+      "title": "A middle-dot separated meta string",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.arrow-label",
+      "scopes": [
+        "static"
+      ],
+      "title": "An arrow appended to link or button text",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.emoji-icon",
+      "scopes": [
+        "static"
+      ],
+      "title": "Emoji used as interface iconography",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.lorem",
+      "scopes": [
+        "static"
+      ],
+      "title": "Lorem ipsum placeholder copy",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.gradient-default",
+      "scopes": [
+        "static"
+      ],
+      "title": "A purple or indigo gradient used as decoration",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.uniform-radius",
+      "scopes": [
+        "static"
+      ],
+      "title": "One oversized radius used everywhere",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.transition-all",
+      "scopes": [
+        "static"
+      ],
+      "title": "transition: all",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.important",
+      "scopes": [
+        "static"
+      ],
+      "title": "!important used to win a specificity fight",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.em-dash-label",
+      "scopes": [
+        "static"
+      ],
+      "title": "ALL-CAPS word, em dash, fragment label",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "slop.hover-everything",
+      "scopes": [
+        "static"
+      ],
+      "title": "Hover transition on nearly every surface",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "motion.slow",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "A transition too slow to read as feedback",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "motion.fade-up-only",
+      "scopes": [
+        "static"
+      ],
+      "title": "Every entrance is the same fade-up",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "craft.no-selection-style",
+      "scopes": [
+        "static"
+      ],
+      "title": "No ::selection styling",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "craft.no-balance",
+      "scopes": [
+        "static"
+      ],
+      "title": "No text-wrap: balance on headings",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "craft.uniform-vertical-rhythm",
+      "scopes": [
+        "static"
+      ],
+      "title": "Every section separated the same way",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "craft.no-skip-link",
+      "scopes": [
+        "static"
+      ],
+      "title": "No skip-to-content link",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "a11y.focus-missing",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "Interactive elements with no visible focus style",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "a11y.outline-killed",
+      "scopes": [
+        "static"
+      ],
+      "title": "An outline removed with nothing put back",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "a11y.img-no-alt",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "An image with no alt text",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "a11y.button-no-type",
+      "scopes": [
+        "static"
+      ],
+      "title": "A button with no type inside a form",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "a11y.input-label",
+      "scopes": [
+        "static"
+      ],
+      "title": "A form control with no label",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "a11y.no-reduced-motion",
+      "scopes": [
+        "static"
+      ],
+      "title": "No prefers-reduced-motion handling",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "a11y.no-dark-mode",
+      "scopes": [
+        "static"
+      ],
+      "title": "No dark mode or theme switching",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "img-alt",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "An image with no alt attribute (runtime)",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "focus-visible",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "Focusable elements showing no focus indicator (runtime)",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "pseudo.not-generated",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A pseudo-element the page declares but never renders",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "accessible-name",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A control with no accessible name",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "text-contrast",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Text below WCAG AA against what is painted behind it",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "viewport-meta",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "No viewport meta",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "broken-images",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Images that failed to load",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "horizontal-overflow",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "The page scrolls sideways",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "content.invented-proof",
+      "scopes": [
+        "static"
+      ],
+      "title": "A metric, testimonial, logo or count nobody supplied",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.no-token-layer",
+      "scopes": [
+        "static"
+      ],
+      "title": "No custom-property token layer in the project",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.page-spoofs-auditor",
+      "scopes": [
+        "runtime",
+        "mobile"
+      ],
+      "title": "The page changes how it looks when it knows it is being measured",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "system.dangling-var",
+      "scopes": [
+        "static"
+      ],
+      "title": "A var() that points at a variable nobody defines",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.var-fallback-unused",
+      "scopes": [
+        "static"
+      ],
+      "title": "An undefined variable whose fallback is what actually renders",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.font-not-in-build",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "A declared typeface that is not in the build",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.inline-font",
+      "scopes": [
+        "static"
+      ],
+      "title": "A font-family set inline instead of through a token",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.hue-collision",
+      "scopes": [
+        "static"
+      ],
+      "title": "Accent and primary are the same hue",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.surface-invisible",
+      "scopes": [
+        "static"
+      ],
+      "title": "A claimed elevation the values do not fund",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.surface-subtle",
+      "scopes": [
+        "static"
+      ],
+      "title": "A surface difference too small to read",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.surface-flat-by-design",
+      "scopes": [
+        "static"
+      ],
+      "title": "A flat surface system where the design does not call for it",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "system.no-state-ramp",
+      "scopes": [
+        "static"
+      ],
+      "title": "States invented per component instead of once",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "native.magic-colors",
+      "scopes": [
+        "static"
+      ],
+      "title": "A hardcoded colour in a native target that should use the system palette",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "native.no-theme",
+      "scopes": [
+        "static"
+      ],
+      "title": "A native target with no theme handling",
+      "evidence": "ruler",
+      "granularity": "group",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui-source.json"
+    },
+    {
+      "id": "page.not-rendered",
+      "scopes": [
+        "runtime",
+        "mobile"
+      ],
+      "title": "The page did not render enough to audit",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "unsized-media",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Images with no width and height",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "tap-target",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A touch target under the failure line",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "mobile.safe-area-inset",
+      "scopes": [
+        "mobile"
+      ],
+      "title": "A control inside the safe area (notch / home indicator)",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "mobile.keyboard-cover",
+      "scopes": [
+        "mobile"
+      ],
+      "title": "A fixed element the keyboard covers, or one lifted twice",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "mobile.focus-obscured",
+      "scopes": [
+        "mobile"
+      ],
+      "title": "The focused field is hidden by the keyboard or a fixed bar",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "mobile.dynamic-type-overflow",
+      "scopes": [
+        "mobile"
+      ],
+      "title": "The page scrolls sideways at 200% text size",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "mobile.px-locked-type",
+      "scopes": [
+        "mobile"
+      ],
+      "title": "The root or body font size is pinned in px",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "touch-target-comfort",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A touch target under the comfortable size",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "glyph-only-control",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A control whose only label is a glyph",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "headings",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "The heading structure of the page",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "heading-order",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A heading level skipped",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "html-lang",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "No lang on the html element",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "title",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "The page has no title",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "palette-count",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Too many distinct text colours",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "palette.uncommitted",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A palette with no stated posture",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "font-families",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "Too many font families rendering at once",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "type-scale",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Too many distinct font sizes rendering at once",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "contrast-unmeasurable",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Text on an image or gradient — contrast cannot be computed",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "clipped-text",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Text clipped without an ellipsis or an affordance",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "link-text",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "A link whose text says nothing",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "card-kit",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "Many surfaces sharing one depth signature (runtime)",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "slow-transition",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "Transitions too slow to read as feedback",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "console-errors",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "Console errors on the page",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "font-local-unresolved",
+      "scopes": [
+        "static",
+        "runtime"
+      ],
+      "title": "A local font that never resolved",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "evaluate",
+      "scopes": [
+        "runtime"
+      ],
+      "title": "The in-page check script failed to run",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json"
+    },
+    {
+      "id": "waiver.rejected",
+      "scopes": [
+        "static",
+        "runtime",
+        "mobile"
+      ],
+      "title": "A waiver that did not survive review",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "waiver.malformed",
+      "scopes": [
+        "static",
+        "runtime",
+        "mobile"
+      ],
+      "title": "A waiver comment that could not be read",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    },
+    {
+      "id": "waiver.house-style",
+      "scopes": [
+        "static",
+        "runtime",
+        "mobile"
+      ],
+      "title": "This build waives enough rules to be a house style",
+      "evidence": "ruler",
+      "granularity": "rule-id",
+      "source": "docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json"
+    }
+  ],
+  "reportBlock": "## What was verified\n\n- **源审计** — 68/68 个维度由尺子实测（组级）（报告：`docs/reviews/2026-12-26-django-rebuild-ui-source.json`）\n- **运行时审计** — 36/42 个维度由尺子实测（逐条）（报告：`docs/reviews/2026-12-26-django-rebuild-ui/case_detail/report.json`）\n- **移动端审计** — 11/11 个维度由尺子实测（逐条）（报告：`docs/reviews/2026-12-26-django-rebuild-mobile/case_detail/report.json`）"
+}

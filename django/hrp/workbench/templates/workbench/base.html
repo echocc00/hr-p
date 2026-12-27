@@ -3,7 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
     <title>{% block title %}HRP 工作台{% endblock title %}</title>
+    <link rel="stylesheet" href="{% static 'workbench/css/fonts.css' %}" />
     <link rel="stylesheet" href="{% static 'workbench/css/tokens.css' %}" />
     <link rel="stylesheet" href="{% static 'workbench/css/workbench.css' %}" />
     <script defer src="{% static 'unfold/js/htmx/htmx.js' %}"></script>
@@ -16,9 +18,9 @@
         <div class="rail__head">
           <span class="rail__mark" aria-hidden="true">HR</span>
           <span class="rail__brand">HRP 工作台</span>
+          <button class="rail__toggle" type="button" x-on:click="navOpen = !navOpen" x-bind:aria-expanded="navOpen ? 'true' : 'false'" aria-controls="rail-links">导航</button>
         </div>
         <nav id="rail-nav" class="rail__nav" aria-label="主导航" x-bind:data-open="navOpen ? 'true' : null">
-          <button class="rail__toggle" type="button" x-on:click="navOpen = !navOpen" x-bind:aria-expanded="navOpen ? 'true' : 'false'" aria-controls="rail-links">导航</button>
           <div id="rail-links" class="rail__links">
             <a class="rail__link" href="{% url 'workbench:home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>工作台</a>
             <a class="rail__link" href="{% url 'workbench:case_list' %}"{% if request.resolver_match.url_name == 'case_list' or request.resolver_match.url_name == 'case_detail' or request.resolver_match.url_name == 'first_call' %} aria-current="page"{% endif %}>案件</a>
@@ -76,6 +78,34 @@
             window.setTimeout(revealFocusedField, 50);
           });
         }
+      })();
+      (function () {
+        function openHashTarget() {
+          var id = window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : "";
+          if (!id) return;
+          var el = document.getElementById(id);
+          if (!el) return;
+          var holder = el.tagName === "DETAILS" ? el : el.closest ? el.closest("details") : null;
+          if (holder && !holder.open) {
+            holder.open = true;
+          }
+          if (el.scrollIntoView) {
+            el.scrollIntoView();
+          }
+        }
+        window.addEventListener("hashchange", openHashTarget);
+        document.addEventListener("click", function (event) {
+          var link = event.target && event.target.closest ? event.target.closest('a[href*="#"]') : null;
+          if (link) {
+            window.setTimeout(openHashTarget, 0);
+          }
+        });
+        document.addEventListener("DOMContentLoaded", function () {
+          if (window.htmx && window.htmx.config) {
+            window.htmx.config.defaultSettleDelay = 280;
+          }
+          openHashTarget();
+        });
       })();
     </script>
   </body>

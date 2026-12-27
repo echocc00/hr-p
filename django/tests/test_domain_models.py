@@ -254,8 +254,10 @@ def test_first_call_material_source_choices_and_credibility_default(base):
         "web_company",
         "market",
         "internal",
+        "social_platform",
         "other",
     ]
+    assert FirstCallMaterial.SourceType.SOCIAL_PLATFORM.label == "社交平台"
     credibility_field = FirstCallMaterial._meta.get_field("credibility")  # noqa: SLF001
     assert [c[0] for c in credibility_field.choices] == [
         "高",
