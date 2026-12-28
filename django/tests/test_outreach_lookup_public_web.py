@@ -122,7 +122,7 @@ def test_collect_rejects_private_and_non_http_urls(target):
     assert len(result.errors) == 3
 
 
-def test_collect_skips_social_domains_without_fetching(target):
+def test_collect_records_social_links_without_fetching(target):
     called = []
 
     def fetcher(url):
@@ -140,9 +140,99 @@ def test_collect_skips_social_domains_without_fetching(target):
         search_provider=_NoopSearch(),
     )
     assert called == []
+    assert result.errors == []
+    found = {(c.kind, c.value, c.label) for c in result.candidates}
+    assert ("linkedin", "https://www.linkedin.com/in/someone", "领英") in found
+    assert ("social", "https://x.com/someone", "X（Twitter）") in found
+
+    result = collect_public_web_candidates(
+        target,
+        urls=["https://www.linkedin.com/company/demo"],
+        fetcher=fetcher,
+        search_provider=_NoopSearch(),
+    )
     assert result.candidates == []
-    assert len(result.errors) == 2
-    assert all("已跳过社交平台站内抓取" in err for err in result.errors)
+    assert len(result.errors) == 1
+    assert "已跳过社交平台站内抓取" in result.errors[0]
+
+
+def test_extract_candidates_domestic_social_platforms():
+    html = """
+    <html><head><title>团队主页</title></head><body>
+      <a href="https://weibo.com/u/123456">微博</a>
+      <a href="https://m.weibo.cn/u/123456">微博移动</a>
+      <a href="https://www.zhihu.com/people/zhang-san">知乎</a>
+      <a href="https://www.xiaohongshu.com/user/profile/xhs123">小红书</a>
+      <a href="https://xhslink.com/a/abc">小红书短链</a>
+      <a href="https://www.douyin.com/user/dy123">抖音</a>
+      <a href="https://v.douyin.com/xyz/">抖音短链</a>
+      <a href="https://maimai.cn/profile/detail?dstu=abc">脉脉</a>
+      <a href="https://mp.weixin.qq.com/s/abc">微信文章</a>
+      <a href="https://space.bilibili.com/123">B站</a>
+      <a href="https://b23.tv/abc">B站短链</a>
+      <a href="https://www.douban.com/people/abc/">豆瓣</a>
+      <a href="https://www.kuaishou.com/profile/abc">快手</a>
+      <a href="https://www.toutiao.com/c/user/token/abc/">头条</a>
+      <a href="https://www.youtube.com/@someone">YouTube</a>
+      <p>文中链接：https://www.zhihu.com/people/plain-text-demo。</p>
+      <a href="https://example.com/other">官网</a>
+    </body></html>
+    """
+    candidates = extract_candidates(html, "https://example.com/team")
+    social = {c.value: c.label for c in candidates if c.kind == "social"}
+    assert social == {
+        "https://weibo.com/u/123456": "微博",
+        "https://m.weibo.cn/u/123456": "微博",
+        "https://www.zhihu.com/people/zhang-san": "知乎",
+        "https://www.xiaohongshu.com/user/profile/xhs123": "小红书",
+        "https://xhslink.com/a/abc": "小红书",
+        "https://www.douyin.com/user/dy123": "抖音",
+        "https://v.douyin.com/xyz/": "抖音",
+        "https://maimai.cn/profile/detail?dstu=abc": "脉脉",
+        "https://mp.weixin.qq.com/s/abc": "微信",
+        "https://space.bilibili.com/123": "哔哩哔哩",
+        "https://b23.tv/abc": "哔哩哔哩",
+        "https://www.douban.com/people/abc/": "豆瓣",
+        "https://www.kuaishou.com/profile/abc": "快手",
+        "https://www.toutiao.com/c/user/token/abc/": "今日头条",
+        "https://www.youtube.com/@someone": "YouTube",
+        "https://www.zhihu.com/people/plain-text-demo": "知乎",
+    }
+
+
+def test_collect_records_domestic_social_links_from_paste_and_search(target):
+    called = []
+
+    def fetcher(url):
+        called.append(url)
+        msg = "不应抓取社交平台"
+        raise AssertionError(msg)
+
+    result = collect_public_web_candidates(
+        target,
+        urls=[
+            "https://www.zhihu.com/people/zhouming",
+            "https://weibo.cn/u/123456",
+        ],
+        fetcher=fetcher,
+        search_provider=_StaticSearch(
+            [
+                "https://www.xiaohongshu.com/user/profile/xhs123",
+                "https://b23.tv/xyz",
+                "https://www.douyin.com/user/dy123",
+            ]
+        ),
+    )
+    assert called == []
+    assert result.errors == []
+    labels = {c.value: c.label for c in result.candidates}
+    assert labels == {
+        "https://www.zhihu.com/people/zhouming": "知乎",
+        "https://weibo.cn/u/123456": "微博",
+        "https://www.xiaohongshu.com/user/profile/xhs123": "小红书",
+        "https://b23.tv/xyz": "哔哩哔哩",
+        "https://www.douyin.com/user/dy123": "抖音",
+    }
 
 
 def test_extract_candidates_emails_phones_and_links():
@@ -323,7 +413,11 @@ def test_collect_uses_search_provider_and_isolates_failure(target, patched_valid
         ),
     )
     assert calls == ["https://example.com/hit"]
-    assert [c.value for c in result.candidates] == ["search@example.com"]
+    assert [c.value for c in result.candidates] == [
+        "https://www.linkedin.com/in/ignored",
+        "search@example.com",
+    ]
+    assert result.candidates[0].kind == "linkedin"
 
     result = collect_public_web_candidates(
         target,

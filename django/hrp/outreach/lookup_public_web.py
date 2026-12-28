@@ -43,33 +43,46 @@ SOCIAL_DOMAINS: tuple[str, ...] = (
     "twitter.com",
     "facebook.com",
     "instagram.com",
+    "youtube.com",
     "weibo.com",
+    "weibo.cn",
     "zhihu.com",
     "maimai.cn",
     "douyin.com",
+    "iesdouyin.com",
     "xiaohongshu.com",
+    "xhslink.com",
     "weixin.qq.com",
     "t.me",
     "telegram.me",
     "bilibili.com",
+    "b23.tv",
     "douban.com",
+    "kuaishou.com",
+    "toutiao.com",
 )
 SOCIAL_HOST_LABELS: tuple[tuple[str, str], ...] = (
     ("x.com", "X（Twitter）"),
     ("twitter.com", "X（Twitter）"),
     ("facebook.com", "Facebook"),
     ("instagram.com", "Instagram"),
+    ("youtube.com", "YouTube"),
     ("weibo.com", "微博"),
+    ("weibo.cn", "微博"),
     ("zhihu.com", "知乎"),
     ("douban.com", "豆瓣"),
     ("bilibili.com", "哔哩哔哩"),
+    ("b23.tv", "哔哩哔哩"),
     ("t.me", "Telegram"),
     ("telegram.me", "Telegram"),
-    ("youtube.com", "YouTube"),
     ("xiaohongshu.com", "小红书"),
+    ("xhslink.com", "小红书"),
     ("maimai.cn", "脉脉"),
     ("douyin.com", "抖音"),
+    ("iesdouyin.com", "抖音"),
     ("weixin.qq.com", "微信"),
+    ("kuaishou.com", "快手"),
+    ("toutiao.com", "今日头条"),
 )
 GITHUB_RESERVED: frozenset[str] = frozenset(
     {
@@ -147,6 +160,8 @@ INTL_PHONE_RE = re.compile(
 )
 LINKEDIN_SLUG_RE = re.compile(r"[A-Za-z0-9\-_%]{2,100}")
 GITHUB_USER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
+TEXT_URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
+URL_TRAILING_CHARS = ".,;:!?)]}>\"'，。；：、）】》"
 
 
 @dataclass(frozen=True)
@@ -256,6 +271,37 @@ def _social_platform(host: str) -> str:
     return ""
 
 
+def _candidate_from_url(url: str) -> tuple[str, str, str] | None:  # noqa: PLR0911
+    """把社交平台 URL 归一为 (kind, value, label)；仅产候选，不抓取站内页。"""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    host = _normalize_host(url)
+    if host == "linkedin.com" or host.endswith(".linkedin.com"):
+        path = parsed.path or ""
+        if "/in/" not in path:
+            return None
+        slug = path.split("/in/", 1)[1].strip("/").split("/")[0]
+        if not slug or not LINKEDIN_SLUG_RE.fullmatch(slug):
+            return None
+        return "linkedin", f"https://www.linkedin.com/in/{slug}", "领英"
+    if host == "github.com":
+        segments = [seg for seg in (parsed.path or "").split("/") if seg]
+        if not segments:
+            return None
+        first = segments[0]
+        if first.lower() in GITHUB_RESERVED or not GITHUB_USER_RE.fullmatch(first):
+            return None
+        return "github", f"https://github.com/{first}", "GitHub"
+    platform = _social_platform(host)
+    if not platform:
+        return None
+    clean_url = url.split("#", 1)[0]
+    if len(clean_url) > URL_MAX:
+        return None
+    return "social", clean_url, platform
+
+
 def _valid_email(raw: str) -> str:  # noqa: PLR0911
     email = raw.strip().strip("<>()[]\"'.,;:，。；：")
     if not email or len(email) > EMAIL_MAX:
@@ -346,45 +392,19 @@ def extract_candidates(  # noqa: C901, PLR0912, PLR0915
         if lowered.startswith(("javascript:", "#", "data:")):
             continue
         absolute = urllib.parse.urljoin(page_url, href)
-        parsed = urllib.parse.urlsplit(absolute)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        found = _candidate_from_url(absolute)
+        if found is not None:
+            kind, value, label = found
+            add(kind, value, label, anchor or f"{label} 主页链接")
+
+    # 1b) 文本中明示的社交平台链接（仅作候选，不抓取）
+    for match in TEXT_URL_RE.finditer(text):
+        raw_url = match.group(0).rstrip(URL_TRAILING_CHARS)
+        found = _candidate_from_url(raw_url)
+        if found is None:
             continue
-        host = _normalize_host(absolute)
-        if host == "linkedin.com" or host.endswith(".linkedin.com"):
-            path = parsed.path or ""
-            if "/in/" not in path:
-                continue
-            slug = path.split("/in/", 1)[1].strip("/").split("/")[0]
-            if not slug or not LINKEDIN_SLUG_RE.fullmatch(slug):
-                continue
-            add(
-                "linkedin",
-                f"https://www.linkedin.com/in/{slug}",
-                "领英",
-                anchor or "领英主页链接",
-            )
-            continue
-        if host == "github.com":
-            segments = [seg for seg in (parsed.path or "").split("/") if seg]
-            if not segments:
-                continue
-            first = segments[0]
-            if first.lower() in GITHUB_RESERVED:
-                continue
-            if not GITHUB_USER_RE.fullmatch(first):
-                continue
-            add(
-                "github",
-                f"https://github.com/{first}",
-                "GitHub",
-                anchor or "GitHub 主页链接",
-            )
-            continue
-        platform = _social_platform(host)
-        if platform:
-            clean_url = absolute.split("#", 1)[0]
-            if len(clean_url) <= URL_MAX:
-                add("social", clean_url, platform, anchor or f"{platform} 主页链接")
+        kind, value, label = found
+        add(kind, value, label, raw_url[:EVIDENCE_SNIPPET_MAX])
 
     # 2) 文本邮箱（要求完整明示地址，缺域名不产出）
     for match in EMAIL_TEXT_RE.finditer(text):
@@ -444,15 +464,13 @@ def _coerce_page(result: Any, url: str) -> FetchedPage:
     raise LeadImportError(msg)
 
 
-def _collect_search_urls(
+def _collect_search_hits(
     target: Any,
     *,
     existing: list[str],
     errors: list[str],
     search_provider: Any = None,
-) -> list[str]:
-    if len(existing) >= LOOKUP_MAX_PUBLIC_URLS:
-        return []
+) -> list[dict[str, str]]:
     query = " ".join(
         str(part).strip()
         for part in (target.name, target.company, target.position)
@@ -467,34 +485,70 @@ def _collect_search_urls(
         message = str(getattr(exc, "message", "") or exc)
         errors.append(f"公开搜索失败：{message}")
         return []
-    found: list[str] = []
+    hits: list[dict[str, str]] = []
+    seen_urls = set(existing)
     for item in results or []:
         if not isinstance(item, dict):
             continue
         raw_url = str(item.get("url") or "").strip()
         if not raw_url.lower().startswith(("http://", "https://")):
             continue
-        if raw_url in existing or raw_url in found:
+        if raw_url in seen_urls:
             continue
-        if is_social_domain(raw_url):
-            continue
-        if len(existing) + len(found) >= LOOKUP_MAX_PUBLIC_URLS:
-            break
-        found.append(raw_url)
-    return found
+        seen_urls.add(raw_url)
+        hits.append(
+            {
+                "url": raw_url,
+                "title": str(item.get("title") or "").strip(),
+                "snippet": str(
+                    item.get("snippet") or item.get("content") or ""
+                ).strip(),
+            }
+        )
+    return hits
 
 
-def collect_public_web_candidates(  # noqa: C901
+def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
     target: Any,
     *,
     urls: list[str] | None = None,
     fetcher: Any = None,
     search_provider: Any = None,
 ) -> PublicWebResult:
-    """抓取公开链接（贴入/搜索返回）并抽取候选；跳过社交平台站内抓取。"""
+    """抓取公开链接（贴入/搜索返回）并抽取候选；社交平台链接只作候选不抓取。"""
     errors: list[str] = []
     candidates: list[PublicWebCandidate] = []
     seen: set[tuple[str, str]] = set()
+
+    def add_candidate(cand: PublicWebCandidate) -> None:
+        key = (cand.kind, cand.value)
+        if key in seen:
+            return
+        seen.add(key)
+        candidates.append(cand)
+
+    def add_social_candidate(
+        url: str,
+        *,
+        title: str = "",
+        snippet: str = "",
+        fallback: str = "",
+    ) -> bool:
+        found = _candidate_from_url(url)
+        if found is None:
+            return False
+        kind, value, label = found
+        evidence = _evidence(title, snippet) if (title or snippet) else fallback
+        add_candidate(
+            PublicWebCandidate(
+                kind=kind,
+                value=value[:LOOKUP_VALUE_MAX],
+                label=label[:LOOKUP_LABEL_MAX],
+                source_url=url[:LOOKUP_VALUE_MAX],
+                evidence=(evidence or f"{label} 主页链接")[:LOOKUP_EVIDENCE_MAX],
+            )
+        )
+        return True
 
     raw_urls = [str(item).strip() for item in (urls or []) if str(item).strip()]
     if len(raw_urls) > LOOKUP_MAX_PUBLIC_URLS:
@@ -502,27 +556,46 @@ def collect_public_web_candidates(  # noqa: C901
             f"一次最多填写 {LOOKUP_MAX_PUBLIC_URLS} 条公开链接，已忽略多余链接"
         )
         raw_urls = raw_urls[:LOOKUP_MAX_PUBLIC_URLS]
-    urls_to_fetch: list[str] = []
+    pasted_urls: list[str] = []
     for raw_url in raw_urls:
-        if raw_url not in urls_to_fetch:
-            urls_to_fetch.append(raw_url)
+        if raw_url not in pasted_urls:
+            pasted_urls.append(raw_url)
 
-    search_urls = _collect_search_urls(
-        target,
-        existing=urls_to_fetch,
-        errors=errors,
-        search_provider=search_provider,
-    )
-    urls_to_fetch.extend(search_urls)
+    fetch_urls: list[str] = []
+    for raw_url in pasted_urls:
+        if is_social_domain(raw_url):
+            if not add_social_candidate(
+                raw_url, fallback="顾问贴入公开链接（未抓取站内页）"
+            ):
+                errors.append(
+                    f"已跳过社交平台站内抓取（{_short_url(raw_url)}）："
+                    "该链接不是可识别的个人主页"
+                )
+            continue
+        fetch_urls.append(raw_url)
+
+    if len(fetch_urls) < LOOKUP_MAX_PUBLIC_URLS:
+        for hit in _collect_search_hits(
+            target,
+            existing=pasted_urls,
+            errors=errors,
+            search_provider=search_provider,
+        ):
+            hit_url = hit["url"]
+            if is_social_domain(hit_url):
+                add_social_candidate(
+                    hit_url,
+                    title=hit["title"],
+                    snippet=hit["snippet"],
+                    fallback="公开搜索返回的社交平台链接（未抓取站内页）",
+                )
+                continue
+            if len(fetch_urls) >= LOOKUP_MAX_PUBLIC_URLS:
+                continue
+            fetch_urls.append(hit_url)
 
     fetch = fetcher or fetch_public_page
-    for raw_url in urls_to_fetch:
-        if is_social_domain(raw_url):
-            errors.append(
-                f"已跳过社交平台站内抓取（{_short_url(raw_url)}）："
-                "请改用社交检索或手工录入"
-            )
-            continue
+    for raw_url in fetch_urls:
         try:
             safe_url = validate_public_url(raw_url)
         except LeadImportError as exc:
@@ -545,10 +618,6 @@ def collect_public_web_candidates(  # noqa: C901
             continue
         page_url = page.url or safe_url
         for cand in extract_candidates(page.text, page_url):
-            key = (cand.kind, cand.value)
-            if key in seen:
-                continue
-            seen.add(key)
-            candidates.append(cand)
+            add_candidate(cand)
 
     return PublicWebResult(candidates=candidates, errors=errors)
