@@ -75,8 +75,10 @@ export HRP_CONTACT_PROVIDER_TIMEOUT="10"
 unset HRP_CONTACT_PROVIDER_API_KEY 2>/dev/null || true
 unset HRP_PDL_API_KEY 2>/dev/null || true
 unset HRP_PDL_BASE_URL 2>/dev/null || true
+unset HRP_LEAD_SEARCH_PROVIDER 2>/dev/null || true
 unset HRP_LEAD_SEARCH_BASE_URL 2>/dev/null || true
 unset HRP_LEAD_SEARCH_API_KEY 2>/dev/null || true
+unset HRP_LEAD_SEARCH_TIMEOUT 2>/dev/null || true
 unset HRP_OUTREACH_SEND_ENABLED 2>/dev/null || true
 unset HRP_SMTP_HOST 2>/dev/null || true
 unset HRP_SMTP_PORT 2>/dev/null || true

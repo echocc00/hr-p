@@ -1,6 +1,9 @@
 # ruff: noqa: RUF001, PLR2004
 from __future__ import annotations
 
+import io
+import json
+import urllib.error
 import urllib.request
 
 import pytest
@@ -12,6 +15,7 @@ from hrp.leads.importers import LeadImportError
 from hrp.leads.link_import import FetchedPage
 from hrp.leads.link_import import _SafeRedirectHandler
 from hrp.leads.link_import import validate_public_url
+from hrp.leads.search_providers import BochaSearchProvider
 from hrp.outreach import lookup_public_web
 from hrp.outreach import services
 from hrp.outreach.lookup_public_web import collect_public_web_candidates
@@ -443,3 +447,310 @@ def test_fetched_page_without_links_yields_no_candidates(target, patched_validat
     )
     assert result.candidates == []
     assert result.errors == []
+
+
+# ── Bocha A 路集成检查 (4 项) ─────────────────────────────────────────────
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict) -> None:
+        self.payload = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    def read(self, _size: int = -1) -> bytes:
+        return self.payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> bool:
+        return False
+
+
+class _BochaRecorder:
+    def __init__(self, payload=None, error=None) -> None:
+        self.payload = payload
+        self.error = error
+        self.requests = []
+
+    def __call__(self, request, timeout=None):
+        self.requests.append((request, timeout))
+        if self.error is not None:
+            raise self.error
+        return _FakeResponse(self.payload)
+
+
+def _bocha_payload(items: list[dict]) -> dict:
+    return {"code": 200, "data": {"webPages": {"value": items}}}
+
+
+def _collect_with_bocha_error(target, monkeypatch, error):
+    recorder = _BochaRecorder(error=error)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    fetched = []
+
+    def fetcher(url):
+        fetched.append(url)
+        return FetchedPage(
+            url=url,
+            content_type="text/html",
+            text="<p>邮箱：pasted@example.com</p>",
+        )
+
+    result = collect_public_web_candidates(
+        target,
+        urls=["https://example.com/pasted"],
+        fetcher=fetcher,
+        search_provider=BochaSearchProvider("bocha-secret"),
+    )
+    return result, fetched
+
+
+def test_bocha_a_path_check1_query_and_limit(target, patched_validation, monkeypatch):
+    bocha_target = services.create_target(
+        user=target.owner,
+        name="周明",
+        company="某量化私募",
+        position="量化研究员",
+    )
+    payload = _bocha_payload(
+        [
+            {
+                "name": "周明 团队页",
+                "url": "https://example.com/profile/zhouming",
+                "snippet": "量化研究员",
+                "summary": "量化研究摘要",
+            }
+        ]
+    )
+    recorder = _BochaRecorder(payload=payload)
+    monkeypatch.setenv("HRP_LEAD_SEARCH_PROVIDER", "bocha")
+    monkeypatch.setenv("HRP_LEAD_SEARCH_API_KEY", "bocha-secret")
+    monkeypatch.delenv("HRP_LEAD_SEARCH_BASE_URL", raising=False)
+    monkeypatch.delenv("HRP_LEAD_SEARCH_TIMEOUT", raising=False)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    fetched = []
+
+    def fetcher(url):
+        fetched.append(url)
+        return FetchedPage(
+            url=url,
+            content_type="text/html",
+            text="<p>邮箱：bocha@example.com</p>",
+        )
+
+    result = collect_public_web_candidates(
+        bocha_target,
+        urls=[],
+        fetcher=fetcher,
+    )
+
+    assert len(recorder.requests) == 1
+    request, timeout = recorder.requests[0]
+    assert request.full_url == "https://api.bocha.cn/v1/web-search"
+    assert request.get_method() == "POST"
+    assert request.get_header("Authorization") == "Bearer bocha-secret"
+    assert timeout == 10.0
+    body = json.loads(request.data.decode("utf-8"))
+    assert body == {
+        "query": "周明 某量化私募 量化研究员",
+        "freshness": "noLimit",
+        "summary": True,
+        "count": 5,
+    }
+    assert fetched == ["https://example.com/profile/zhouming"]
+    assert result.errors == []
+    assert [c.value for c in result.candidates] == ["bocha@example.com"]
+
+
+def test_bocha_a_path_check2_social_results_not_fetched(
+    target, patched_validation, monkeypatch
+):
+    payload = _bocha_payload(
+        [
+            {
+                "name": "领英主页",
+                "url": "https://www.linkedin.com/in/zhouming-bocha",
+                "snippet": "领英片段",
+                "summary": "",
+            },
+            {
+                "name": "微博主页",
+                "url": "https://weibo.com/u/123456",
+                "snippet": "微博片段",
+                "summary": "",
+            },
+            {
+                "name": "团队页",
+                "url": "https://example.com/team",
+                "snippet": "官网片段",
+                "summary": "",
+            },
+            {
+                "name": "知乎主页",
+                "url": "https://www.zhihu.com/people/zhouming",
+                "snippet": "知乎片段",
+                "summary": "",
+            },
+        ]
+    )
+    recorder = _BochaRecorder(payload=payload)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    fetched = []
+
+    def fetcher(url):
+        fetched.append(url)
+        return FetchedPage(url=url, content_type="text/html", text="<p>无</p>")
+
+    result = collect_public_web_candidates(
+        target,
+        urls=[],
+        fetcher=fetcher,
+        search_provider=BochaSearchProvider("bocha-secret"),
+    )
+
+    assert fetched == ["https://example.com/team"]
+    assert result.errors == []
+    candidates = {(c.kind, c.value): c for c in result.candidates}
+    assert (
+        candidates[("linkedin", "https://www.linkedin.com/in/zhouming-bocha")].label
+        == "领英"
+    )
+    assert candidates[("social", "https://weibo.com/u/123456")].label == "微博"
+    assert (
+        candidates[("social", "https://www.zhihu.com/people/zhouming")].label == "知乎"
+    )
+    assert all(
+        "linkedin.com" not in url and "weibo.com" not in url and "zhihu.com" not in url
+        for url in fetched
+    )
+
+
+def test_bocha_a_path_check3_fetch_cap_and_pasted_priority(
+    target, patched_validation, monkeypatch
+):
+    payload = _bocha_payload(
+        [
+            {
+                "name": f"搜索页 {index}",
+                "url": f"https://search.example.com/{index}",
+                "snippet": "",
+                "summary": "",
+            }
+            for index in range(1, 7)
+        ]
+    )
+    recorder = _BochaRecorder(payload=payload)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    fetched = []
+
+    def fetcher(url):
+        fetched.append(url)
+        return FetchedPage(url=url, content_type="text/html", text="<p>无</p>")
+
+    result = collect_public_web_candidates(
+        target,
+        urls=[
+            "https://pasted.example.com/1",
+            "https://pasted.example.com/2",
+        ],
+        fetcher=fetcher,
+        search_provider=BochaSearchProvider("bocha-secret"),
+    )
+
+    assert result.errors == []
+    assert fetched == [
+        "https://pasted.example.com/1",
+        "https://pasted.example.com/2",
+        "https://search.example.com/1",
+        "https://search.example.com/2",
+        "https://search.example.com/3",
+    ]
+    assert len(fetched) == 5
+    body = json.loads(recorder.requests[0][0].data.decode("utf-8"))
+    assert body["count"] == 5
+
+
+def test_bocha_a_path_check4_evidence_snippet_with_summary_fallback(
+    target, patched_validation, monkeypatch
+):
+    payload = _bocha_payload(
+        [
+            {
+                "name": "微博主页",
+                "url": "https://weibo.com/u/123",
+                "snippet": "短片段证据",
+                "summary": "长摘要不应优先",
+            },
+            {
+                "name": "知乎主页",
+                "url": "https://www.zhihu.com/people/zhouming",
+                "snippet": "",
+                "summary": "仅长摘要证据",
+            },
+        ]
+    )
+    recorder = _BochaRecorder(payload=payload)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+
+    def fetcher(url):
+        msg = "不应抓取社交平台"
+        raise AssertionError(msg)
+
+    result = collect_public_web_candidates(
+        target,
+        urls=[],
+        fetcher=fetcher,
+        search_provider=BochaSearchProvider("bocha-secret"),
+    )
+
+    assert result.errors == []
+    candidates = {c.value: c for c in result.candidates}
+    assert candidates["https://weibo.com/u/123"].evidence == "微博主页｜短片段证据"
+    assert (
+        candidates["https://www.zhihu.com/people/zhouming"].evidence
+        == "知乎主页｜仅长摘要证据"
+    )
+
+
+@pytest.mark.parametrize(
+    ("status_code", "needle"),
+    [(401, "鉴权失败"), (429, "请求过于频繁")],
+)
+def test_bocha_a_path_check4_http_errors_do_not_block_pasted_link(
+    target, patched_validation, monkeypatch, status_code, needle
+):
+    error = urllib.error.HTTPError(
+        "https://api.bocha.cn/v1/web-search",
+        status_code,
+        "err",
+        {},
+        io.BytesIO(b""),
+    )
+    result, fetched = _collect_with_bocha_error(target, monkeypatch, error)
+
+    assert fetched == ["https://example.com/pasted"]
+    assert [c.value for c in result.candidates if c.kind == "email"] == [
+        "pasted@example.com"
+    ]
+    assert any("公开搜索失败" in err and needle in err for err in result.errors)
+    assert all("bocha-secret" not in err for err in result.errors)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [urllib.error.URLError("refused"), TimeoutError("timeout")],
+    ids=["url-error", "timeout"],
+)
+def test_bocha_a_path_check4_network_errors_do_not_block_pasted_link(
+    target, patched_validation, monkeypatch, error
+):
+    result, fetched = _collect_with_bocha_error(target, monkeypatch, error)
+
+    assert fetched == ["https://example.com/pasted"]
+    assert [c.value for c in result.candidates if c.kind == "email"] == [
+        "pasted@example.com"
+    ]
+    assert any(
+        "公开搜索失败" in err and "连接失败或超时" in err for err in result.errors
+    )
+    assert all("bocha-secret" not in err for err in result.errors)

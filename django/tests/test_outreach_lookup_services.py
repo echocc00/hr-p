@@ -75,7 +75,10 @@ def _clean_env(monkeypatch):
         "HRP_PDL_API_KEY",
         "HRP_PDL_BASE_URL",
         "HRP_PDL_TIMEOUT",
+        "HRP_LEAD_SEARCH_PROVIDER",
         "HRP_LEAD_SEARCH_BASE_URL",
+        "HRP_LEAD_SEARCH_API_KEY",
+        "HRP_LEAD_SEARCH_TIMEOUT",
         "HRP_MAIGRET_BIN",
     ):
         monkeypatch.delenv(name, raising=False)

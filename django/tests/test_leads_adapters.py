@@ -1,8 +1,10 @@
 # ruff: noqa: RUF001, PLR2004
 from __future__ import annotations
 
+import io
 import json
 import threading
+import urllib.error
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
@@ -21,6 +23,7 @@ from hrp.leads.alignment import align_llm_candidates
 from hrp.leads.models import EmployerCandidate
 from hrp.leads.models import LeadMatchRun
 from hrp.leads.models import LeadPost
+from hrp.leads.search_providers import BochaSearchProvider
 from hrp.leads.search_providers import FakeSearchProvider
 from hrp.leads.search_providers import HttpSearchProvider
 from hrp.leads.search_providers import SearchError
@@ -164,7 +167,13 @@ def test_http_search_provider_errors_are_readable(search_gateway):
 
 
 def test_get_search_provider_switches_by_env(monkeypatch):
-    monkeypatch.delenv("HRP_LEAD_SEARCH_BASE_URL", raising=False)
+    for name in (
+        "HRP_LEAD_SEARCH_PROVIDER",
+        "HRP_LEAD_SEARCH_BASE_URL",
+        "HRP_LEAD_SEARCH_API_KEY",
+        "HRP_LEAD_SEARCH_TIMEOUT",
+    ):
+        monkeypatch.delenv(name, raising=False)
     assert isinstance(get_search_provider(), FakeSearchProvider)
 
     monkeypatch.setenv("HRP_LEAD_SEARCH_BASE_URL", "http://127.0.0.1:9999/search")
@@ -175,6 +184,229 @@ def test_get_search_provider_switches_by_env(monkeypatch):
     assert provider.base_url == "http://127.0.0.1:9999/search"
     assert provider.api_key == "k1"
     assert provider.timeout == 7.0
+
+    monkeypatch.setenv("HRP_LEAD_SEARCH_PROVIDER", "bocha")
+    monkeypatch.delenv("HRP_LEAD_SEARCH_BASE_URL", raising=False)
+    monkeypatch.setenv("HRP_LEAD_SEARCH_API_KEY", "bocha-key")
+    monkeypatch.setenv("HRP_LEAD_SEARCH_TIMEOUT", "9")
+    provider = get_search_provider()
+    assert isinstance(provider, BochaSearchProvider)
+    assert provider.base_url == "https://api.bocha.cn/v1/web-search"
+    assert provider.api_key == "bocha-key"
+    assert provider.timeout == 9.0
+
+    monkeypatch.setenv("HRP_LEAD_SEARCH_BASE_URL", "http://127.0.0.1:9999/bocha")
+    provider = get_search_provider()
+    assert isinstance(provider, BochaSearchProvider)
+    assert provider.base_url == "http://127.0.0.1:9999/bocha"
+
+    monkeypatch.delenv("HRP_LEAD_SEARCH_API_KEY", raising=False)
+    provider = get_search_provider()
+    assert isinstance(provider, BochaSearchProvider)
+    assert provider.api_key == ""
+
+    monkeypatch.setenv("HRP_LEAD_SEARCH_PROVIDER", "unknown")
+    assert isinstance(get_search_provider(), HttpSearchProvider)
+
+
+# ── BochaSearchProvider ────────────────────────────────────────────────────
+
+
+class _FakeResponse:
+    def __init__(self, payload: bytes | str) -> None:
+        self.payload = payload.encode("utf-8") if isinstance(payload, str) else payload
+
+    def read(self, _size: int = -1) -> bytes:
+        return self.payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> bool:
+        return False
+
+
+class _BochaRecorder:
+    def __init__(self, response=None, error=None):
+        self.response = response
+        self.error = error
+        self.requests = []
+
+    def __call__(self, request, timeout=None):
+        self.requests.append((request, timeout))
+        if self.error is not None:
+            raise self.error
+        return _FakeResponse(self.response)
+
+
+def _bocha_payload(items):
+    return {
+        "code": 200,
+        "log_id": "log-1",
+        "msg": None,
+        "data": {"_type": "SearchResponse", "webPages": {"value": items}},
+    }
+
+
+def test_bocha_search_provider_contract_mapping_and_filtering(monkeypatch):
+    payload = _bocha_payload(
+        [
+            {
+                "name": "沪东期货 招聘 量化研究员",
+                "url": "https://example.com/jobs/1",
+                "snippet": "沪东期货 量化研究员 片段",
+                "summary": "沪东期货 量化研究员 长摘要",
+                "siteName": "招聘网站",
+                "datePublished": "2026-12-01T00:00:00+08:00",
+            },
+            {"name": "", "url": "https://example.com/jobs/missing-title"},
+            {"name": "非法链接", "url": "ftp://example.com/jobs/x"},
+            "not-a-dict",
+            {
+                "name": "第二条",
+                "url": "https://example.com/jobs/2",
+                "snippet": "",
+                "summary": "仅有摘要",
+            },
+            {
+                "name": "第三条",
+                "url": "https://example.com/jobs/3",
+                "snippet": "s3",
+                "summary": "sum3",
+            },
+        ]
+    )
+    recorder = _BochaRecorder(response=json.dumps(payload, ensure_ascii=False))
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    provider = BochaSearchProvider("bocha-secret", timeout=4.0)
+    results = provider.search("上海 量化研究员", limit=2)
+
+    assert len(recorder.requests) == 1
+    request, timeout = recorder.requests[0]
+    assert request.full_url == "https://api.bocha.cn/v1/web-search"
+    assert request.get_method() == "POST"
+    assert request.get_header("Authorization") == "Bearer bocha-secret"
+    assert request.get_header("Content-type") == "application/json"
+    assert timeout == 4.0
+    assert json.loads(request.data.decode("utf-8")) == {
+        "query": "上海 量化研究员",
+        "freshness": "noLimit",
+        "summary": True,
+        "count": 2,
+    }
+    assert results == [
+        {
+            "title": "沪东期货 招聘 量化研究员",
+            "url": "https://example.com/jobs/1",
+            "snippet": "沪东期货 量化研究员 片段",
+            "content": "沪东期货 量化研究员 长摘要",
+            "company": "",
+        },
+        {
+            "title": "第二条",
+            "url": "https://example.com/jobs/2",
+            "snippet": "",
+            "content": "仅有摘要",
+            "company": "",
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected_count"), [(0, 1), (1, 1), (5, 5), (80, 50)]
+)
+def test_bocha_search_provider_clamps_count(monkeypatch, limit, expected_count):
+    payload = _bocha_payload([{"name": "结果", "url": "https://example.com/1"}])
+    recorder = _BochaRecorder(response=json.dumps(payload, ensure_ascii=False))
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    results = BochaSearchProvider("bocha-secret").search("查询", limit=limit)
+    body = json.loads(recorder.requests[0][0].data.decode("utf-8"))
+    assert body["count"] == expected_count
+    if limit <= 0:
+        assert results == []
+    else:
+        assert len(results) == 1
+
+
+@pytest.mark.parametrize(
+    ("status_code", "needle"),
+    [(401, "鉴权失败"), (403, "鉴权失败"), (429, "请求过于频繁"), (500, "HTTP 500")],
+)
+def test_bocha_search_provider_maps_http_errors(monkeypatch, status_code, needle):
+    error = urllib.error.HTTPError(
+        "https://api.bocha.cn/v1/web-search",
+        status_code,
+        "err",
+        {},
+        io.BytesIO(b""),
+    )
+    recorder = _BochaRecorder(error=error)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    with pytest.raises(SearchError) as exc:
+        BochaSearchProvider("bocha-secret").search("查询")
+    assert needle in exc.value.message
+    assert "bocha-secret" not in exc.value.message
+    assert exc.value.status == HTTPStatus.BAD_GATEWAY
+
+
+@pytest.mark.parametrize(
+    "error",
+    [urllib.error.URLError("refused"), TimeoutError("timeout")],
+    ids=["url-error", "timeout"],
+)
+def test_bocha_search_provider_maps_network_errors(monkeypatch, error):
+    recorder = _BochaRecorder(error=error)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    with pytest.raises(SearchError) as exc:
+        BochaSearchProvider("bocha-secret").search("查询")
+    assert "连接失败或超时" in exc.value.message
+    assert "bocha-secret" not in exc.value.message
+
+
+def test_bocha_search_provider_requires_key_and_http_url(monkeypatch):
+    recorder = _BochaRecorder(response="{}")
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    with pytest.raises(SearchError) as exc:
+        BochaSearchProvider("  ").search("查询")
+    assert "未配置 API Key" in exc.value.message
+    assert recorder.requests == []
+
+    with pytest.raises(SearchError) as exc:
+        BochaSearchProvider("bocha-secret", base_url="ftp://example.com/search").search(
+            "查询"
+        )
+    assert "http" in exc.value.message
+    assert recorder.requests == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "needle"),
+    [
+        ("not json", "返回结构不符合预期"),
+        (json.dumps([]), "返回结构不符合预期"),
+        (json.dumps({"data": {"webPages": {"value": []}}}), "返回结构不符合预期"),
+        (json.dumps({"code": 500, "data": {}}), "业务码 500"),
+        (json.dumps({"code": 200}), "缺少 webPages.value 列表"),
+        (
+            json.dumps({"code": 200, "data": {"webPages": {"value": "oops"}}}),
+            "缺少 webPages.value 列表",
+        ),
+    ],
+)
+def test_bocha_search_provider_maps_structure_errors(monkeypatch, payload, needle):
+    recorder = _BochaRecorder(response=payload)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    with pytest.raises(SearchError) as exc:
+        BochaSearchProvider("bocha-secret").search("查询")
+    assert needle in exc.value.message
+    assert "bocha-secret" not in exc.value.message
+
+
+def test_bocha_search_provider_accepts_empty_value_and_string_code(monkeypatch):
+    payload = {"code": "200", "data": {"webPages": {"value": []}}}
+    recorder = _BochaRecorder(response=json.dumps(payload))
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    assert BochaSearchProvider("bocha-secret").search("查询") == []
 
 
 # ── FakeLLM lead_match 与网关切换 ──────────────────────────────────────────

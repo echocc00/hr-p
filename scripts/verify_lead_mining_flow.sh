@@ -64,7 +64,10 @@ export HRP_DEMO_PASSWORD="$DEMO_PASSWORD"
 export HRP_LLM_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
 export HRP_LLM_MODEL="mock-llm-gateway"
 export HRP_LLM_TIMEOUT="10"
+unset HRP_LEAD_SEARCH_PROVIDER 2>/dev/null || true
 unset HRP_LEAD_SEARCH_BASE_URL 2>/dev/null || true
+unset HRP_LEAD_SEARCH_API_KEY 2>/dev/null || true
+unset HRP_LEAD_SEARCH_TIMEOUT 2>/dev/null || true
 unset HRP_LIEPIN_ENABLED 2>/dev/null || true
 unset HRP_LIEPIN_COOKIE 2>/dev/null || true
 

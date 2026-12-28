@@ -8,10 +8,12 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "search_results.json"
+BOCHA_DEFAULT_BASE_URL = "https://api.bocha.cn/v1/web-search"
 
 
 class SearchError(Exception):
@@ -129,18 +131,137 @@ class HttpSearchProvider:
         return items[: max(0, limit)]
 
 
-def get_search_provider() -> FakeSearchProvider | HttpSearchProvider:
-    """有 ``HRP_LEAD_SEARCH_BASE_URL`` 走通用 HTTP JSON 网关，否则用本地夹具。"""
+def _bocha_request_body(query: str, limit: int) -> dict[str, Any]:
+    return {
+        "query": query,
+        "freshness": "noLimit",
+        "summary": True,
+        "count": min(max(limit, 1), 50),
+    }
+
+
+def _bocha_error_message(exc: urllib.error.HTTPError) -> str:
+    if exc.code in (401, 403):
+        return "搜索网关鉴权失败，请检查 API Key 配置"
+    if exc.code == HTTPStatus.TOO_MANY_REQUESTS:
+        return "搜索网关请求过于频繁，请稍后重试"
+    return f"搜索网关返回错误（HTTP {exc.code}），请稍后重试"
+
+
+def _bocha_web_results(data: Any) -> list[Any]:
+    if not isinstance(data, dict) or "code" not in data:
+        msg = "搜索网关返回结构不符合预期"
+        raise SearchError(msg)
+    code = data.get("code")
+    if code not in (200, "200"):
+        msg = f"搜索网关返回错误（业务码 {code}），请稍后重试"
+        raise SearchError(msg)
+    payload = data.get("data")
+    if not isinstance(payload, dict):
+        msg = "搜索网关返回结构不符合预期（缺少 webPages.value 列表）"
+        raise SearchError(msg)
+    web_pages = payload.get("webPages")
+    if not isinstance(web_pages, dict) or not isinstance(web_pages.get("value"), list):
+        msg = "搜索网关返回结构不符合预期（缺少 webPages.value 列表）"
+        raise SearchError(msg)
+    return web_pages["value"]
+
+
+class BochaSearchProvider:
+    """博查 Web Search：POST /v1/web-search，映射为内部搜索契约。"""
+
+    name = "bocha"
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        base_url: str = BOCHA_DEFAULT_BASE_URL,
+        timeout: float = 10.0,
+    ) -> None:
+        self.api_key = api_key.strip()
+        self.base_url = base_url.strip().rstrip("/")
+        self.timeout = timeout
+
+    def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
+        scheme = urllib.parse.urlsplit(self.base_url).scheme
+        if scheme not in ("http", "https"):
+            msg = "搜索网关地址必须是 http 或 https"
+            raise SearchError(msg)
+        if not self.api_key:
+            msg = "搜索网关未配置 API Key，请检查配置"
+            raise SearchError(msg)
+        body = _bocha_request_body(query, limit)
+        request = urllib.request.Request(  # noqa: S310 - scheme checked above
+            self.base_url,
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(  # noqa: S310 - scheme checked above
+                request, timeout=self.timeout
+            ) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            raise SearchError(_bocha_error_message(exc)) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            msg = "搜索网关连接失败或超时，请稍后重试"
+            raise SearchError(msg) from exc
+
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            msg = "搜索网关返回结构不符合预期"
+            raise SearchError(msg) from exc
+
+        items: list[dict[str, str]] = []
+        for entry in _bocha_web_results(data):
+            if not isinstance(entry, dict):
+                continue
+            item = _item(
+                {
+                    "title": entry.get("name"),
+                    "url": entry.get("url"),
+                    "snippet": entry.get("snippet"),
+                    "content": entry.get("summary"),
+                    "company": "",
+                }
+            )
+            if not item["title"] or not _valid_url(item["url"]):
+                continue
+            items.append(item)
+        return items[: max(0, limit)]
+
+
+def _search_timeout_from_env() -> float:
+    raw_timeout = os.environ.get("HRP_LEAD_SEARCH_TIMEOUT", "10").strip()
+    try:
+        return float(raw_timeout)
+    except ValueError:
+        return 10.0
+
+
+def get_search_provider() -> (
+    FakeSearchProvider | HttpSearchProvider | BochaSearchProvider
+):
+    """``HRP_LEAD_SEARCH_PROVIDER=bocha`` 走博查，否则保持原网关/夹具行为。"""
+    provider_name = os.environ.get("HRP_LEAD_SEARCH_PROVIDER", "").strip().lower()
+    if provider_name == "bocha":
+        base_url = os.environ.get("HRP_LEAD_SEARCH_BASE_URL", "").strip()
+        return BochaSearchProvider(
+            os.environ.get("HRP_LEAD_SEARCH_API_KEY", ""),
+            base_url=base_url or BOCHA_DEFAULT_BASE_URL,
+            timeout=_search_timeout_from_env(),
+        )
     base_url = os.environ.get("HRP_LEAD_SEARCH_BASE_URL", "").strip()
     if not base_url:
         return FakeSearchProvider()
-    raw_timeout = os.environ.get("HRP_LEAD_SEARCH_TIMEOUT", "10").strip()
-    try:
-        timeout = float(raw_timeout)
-    except ValueError:
-        timeout = 10.0
     return HttpSearchProvider(
         base_url,
         api_key=os.environ.get("HRP_LEAD_SEARCH_API_KEY", ""),
-        timeout=timeout,
+        timeout=_search_timeout_from_env(),
     )
