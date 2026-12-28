@@ -59,6 +59,7 @@ DEMO_PASSWORD="${HRP_DEMO_PASSWORD:-demo-pass-12345}"
 
 export DATABASE_URL="sqlite:///$WORK_DIR/flow.sqlite3"
 export DJANGO_SETTINGS_MODULE=config.settings.local
+export HRP_DISABLE_LOCAL_ENV=1
 export PYTHONDONTWRITEBYTECODE=1
 export HRP_DEMO_PASSWORD="$DEMO_PASSWORD"
 export HRP_LLM_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"

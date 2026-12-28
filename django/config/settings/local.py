@@ -6,6 +6,13 @@ from .base import INSTALLED_APPS
 from .base import MIDDLEWARE
 from .base import env
 
+# 本地真实环境变量: django/.env 已被 .gitignore 排除, 仅供本机开发自动加载.
+# 进程环境变量优先于 .env; 隔离验收脚本可用 HRP_DISABLE_LOCAL_ENV=1 跳过加载.
+if not env.bool("HRP_DISABLE_LOCAL_ENV", default=False):
+    LOCAL_ENV_FILE = BASE_DIR / ".env"
+    if LOCAL_ENV_FILE.is_file():
+        env.read_env(str(LOCAL_ENV_FILE), overwrite=False, parse_comments=True)
+
 # GENERAL
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#debug

@@ -81,7 +81,11 @@ corepack enable && corepack prepare pnpm@9.15.3 --activate
 | `docker/.env.development` | ❌ | compose 栈真实变量（含 `SECRET_KEY`），由 setup 脚本生成 |
 | `backend/env/.env.dev.example` | ✅ | 本机直跑后端的变量模板 |
 | `backend/env/.env.dev` | ❌ | 本机直跑后端的真实变量，由 setup 脚本生成 |
+| `django/.env.example` | ✅ | Django 本地真实环境变量模板（LLM / 博查等，不含 Key） |
+| `django/.env` | ❌ | Django 本地真实环境变量（含 Key），`config.settings.local` 自动加载，绝不提交 |
 | `frontend/web/.env*` | ✅ | Vite 前端配置（只有公开的 `VITE_*` 变量） |
+
+> Django 本地真实配置写进 `django/.env`（从 `django/.env.example` 复制，建议 `chmod 600`）：`config.settings.local` 会自动加载，无需每次 export；进程环境变量优先于 `.env`。`pytest` 使用 `config.settings.test` 不加载；隔离验收脚本会自动设置 `HRP_DISABLE_LOCAL_ENV=1` 跳过加载；手动强制 Fake/隔离时也可设 `HRP_DISABLE_LOCAL_ENV=1`。
 
 > **变量名必须与底座 `backend/app/config/setting.py` 一致**：
 > 数据库用 `DATABASE_TYPE` / `DATABASE_HOST` / `DATABASE_PORT` / `DATABASE_USER` /

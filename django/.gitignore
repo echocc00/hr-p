@@ -65,6 +65,10 @@ target/
 .venv
 venv/
 ENV/
+# Local runtime secrets (never commit; keep .env.example tracked as template)
+.env
+.env.*
+!.env.example
 
 # Rope project settings
 .ropeproject
