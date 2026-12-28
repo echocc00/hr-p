@@ -18,9 +18,10 @@ import { argv } from 'node:process';
 
 const VIEWPORT = { width: 1280, height: 720 };
 // 与 workbench.css 的节点 4 判定表规则保持同一阈值（16px 根字号下）。
+// 桌面细指针控件走紧凑尺寸 --control-compact-size: 2rem；触屏粗指针仍是 2.75rem。
 const MIN_SELECT_WIDTH = 88; // 5.5rem
 const MIN_INPUT_WIDTH = 256; // 16rem
-const MIN_CONTROL_HEIGHT = 44; // --control-min-size: 2.75rem
+const MIN_CONTROL_HEIGHT = 32; // --control-compact-size: 2rem
 
 function parseArgs() {
   const targets = [];
@@ -144,8 +145,8 @@ for (const file of files) {
       ['判定表不产生表内横向滚动', result.wrapScrollWidth <= result.wrapClientWidth + 1],
       ['select 最小宽 >= 5.5rem', result.minSelectWidth >= result.minSelect],
       ['input 最小宽 >= 16rem', result.minInputWidth >= result.minInput],
-      ['select 最小高 >= 2.75rem', result.minSelectHeight >= result.minHeight],
-      ['input 最小高 >= 2.75rem', result.minInputHeight >= result.minHeight],
+      ['select 最小高 >= 2rem', result.minSelectHeight >= result.minHeight],
+      ['input 最小高 >= 2rem', result.minInputHeight >= result.minHeight],
       ['所有控件在表格可见区内', result.outsideCount === 0],
       ['判定表含 20 行控件（40 select + 20 input）', result.selectCount === 40 && result.inputCount === 20],
     ];

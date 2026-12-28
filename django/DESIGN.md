@@ -48,16 +48,18 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
               14.4 / 6.8 / 5.8 on surface；亮/暗两套均由 design-audit 复测 0 对比度问题）
            ③ 暖色 token：所有颜色只来自 `--palette-cream/stone/ink/clay/red/green`，无裸色；
               dark 仅覆盖 semantic 层
-           ④ 圆角阶梯：xs 4 / sm 10 / md 16 / lg 24 / pill 999px 全部被使用，无 0px 大方角；
+           ④ 圆角阶梯：xs 4 / compact 6 / sm 10 / md 16 / lg 24 / pill 999px 全部被使用，无 0px 大方角；
               阴影只用 `--shadow-rest/raised/overlay` 三档
            ⑤ 正文行宽 ≤ 38rem；所有字号走 --text-*，无裸 font-size
            ⑥ 表格可读性：节点 2 事实表 5 列（事实 badge+内容 / 作用 / 来源 / 可信度 / 链接）；
               节点 3 动力/阻力表各 4 列（要点含预判+依据 / 试探问题含轻问+深问 / 命中信号 / 抓手或消除方向）；
               节点 4 判定表 5 列（要点 / 预判与依据 / 判定 / 强度 / 原话证据）；所有原字段与可见标签保留
            ⑦ 1280 节点 4 判定表：table.chain-points 在 .table-wrap 内无表内横向滚动，
-              40 select ≥5.5rem、20 input ≥16rem、控件高 ≥44px、全部在可见区内
+              40 select ≥5.5rem、20 input ≥16rem、桌面细指针控件高 ≥2rem（32px，14px 字号、6px 圆角
+              `--radius-compact` 与表格正文同比例；触屏粗指针回到 44px / 16px / 10px 圆角）、全部在可见区内
            ⑧ 390/1280/1440 均无根文档横向滚动；案件/评分表列表 ≤48rem 改为字段行卡片
-           ⑨ 触控目标 ≥44px；`:focus-visible` 2px 实线 focus + offset 2px
+           ⑨ 触控目标 ≥44px（按钮/链接与触屏粗指针控件；判定表内桌面细指针控件 2rem 高）；
+              `:focus-visible` 2px 实线 focus + offset 2px
            ⑩ 三把尺子：ui-source-audit 0 high / 0 medium；design-audit 0 high/critical/blocker；
               mobile-audit 0 high/medium；ci-gate 0 新增债务；wiring compare 0 缺失
            ⑪ 默认折叠态案件页高度：桌面 1440 ≤ 3500px；手机 390 ≤ 7000px
@@ -74,7 +76,7 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
     - 默认展开：当前节点（`current_node`）、状态 `ready`（待生成）、`stale`（已过期）、错误/检索结果所在节点；`expand=all` 时全部展开。
     - 默认折叠：状态 `generated`（且非当前节点）与 `missing`（上游未就绪）节点；`<summary>` 显示序号、节点标题（`id="node-title-<key>"`）、状态徽标、一行摘要与展开指示。
     - 节点卡为 24px 圆角白卡 + 淡边 + 轻暖影；展开态 summary 用 `--color-surface-subtle` 浅底并与内容区以 1px 淡线分隔；锚点 `#node-<key>` 或节点 5 子节锚点在 `hashchange`/首屏自动展开祖先 `<details>` 并滚动到目标。
-  - 节点 2/3/4 在桌面独占整行宽度（`web_research`/`analysis`/`talking_points` 单列网格）。节点 2 输入表单/社交检索助手限制为 `--measure-prose` 行宽，避免超宽输入框；输出事实表收束为 5 列（`事实（编号 / 内容）`、`作用`、`来源`、`可信度`、`链接`）。节点 3 动力/阻力表各收束为 4 列：`要点（预判 / 依据）`（编号徽标 + 名称 + 预判/依据子标签）、`试探问题（轻问 / 深问）`（定义列表）、`命中信号`、`放大抓手` 或 `消除方向`。节点 4 判定表 `.chain-points` 收束为 5 列：`要点`（编号 + 名称）、`预判与依据`、`判定`、`强度`、`原话 / 证据`；20 行 × 3 控件（40 select + 20 input）与 `for/id/name` 全部保留，标签以 `visually-hidden` 关联；`table.chain-points` 位于 `.table-wrap`，min-inline-size 52rem，select ≥5.5rem、input ≥16rem、高 ≥44px，1280 视口无表内滚动。
+  - 节点 2/3/4 在桌面独占整行宽度（`web_research`/`analysis`/`talking_points` 单列网格）。节点 2 输入表单/社交检索助手限制为 `--measure-prose` 行宽，避免超宽输入框；输出事实表收束为 5 列（`事实（编号 / 内容）`、`作用`、`来源`、`可信度`、`链接`）。节点 3 动力/阻力表各收束为 4 列：`要点（预判 / 依据）`（编号徽标 + 名称 + 预判/依据子标签）、`试探问题（轻问 / 深问）`（定义列表）、`命中信号`、`放大抓手` 或 `消除方向`。节点 4 判定表 `.chain-points` 收束为 5 列：`要点`（编号 + 名称）、`预判与依据`、`判定`、`强度`、`原话 / 证据`；20 行 × 3 控件（40 select + 20 input）与 `for/id/name` 全部保留，标签以 `visually-hidden` 关联；`table.chain-points` 位于 `.table-wrap`，min-inline-size 52rem，select ≥5.5rem、input ≥16rem，桌面细指针下控件高 ≥2rem（32px）、字号 14px（`--text-sm`）、圆角 6px（`--radius-compact`）与 14px 表格正文同比例，触屏粗指针（`@media (pointer: coarse)`）恢复 44px / 16px 触控目标与 10px 圆角，1280 视口无表内滚动。
   - 动作：`POST + CSRF + PRG`（成功重定向回归属页面 `#node-<key>`；失败按 400/404/502 重渲染错误横幅 `.form-errors` 并展开出错节点）。
   - 节点 2 社交平台检索助手（Maigret）：`data-social-search` 表单 HTMX POST 到 `#social-search-results`（`hx-swap="innerHTML"`），命中结果以 `htmx-settling` 淡入交接；确认后仍走 `firstcall_material_add` 写入材料。
   - 次级入口：`/cases/<pk>/interview/` 6 步面试流程（`data-step` ×6，`aria-current="step"`，`hx-get/hx-target="#step-panel"/hx-swap="innerHTML"`），步骤卡改为 16px 圆角，当前步使用陶土浅底 + 描边；步骤切换由 `#step-panel.htmx-settling` 的 content-crossfade 承接。
@@ -109,17 +111,17 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 | 字号 | `--text-xs/sm/md/lg/xl/2xl/3xl` | `0.75 / 0.875 / 1 / 1.1875 / 1.4375 / 1.875 / 2.5 rem`（12/14/16/19/23/30/40px，7 档全部被使用；非 1.25 默认标尺） |
 | 行高/字重/字距 | `--line-tight/snug/normal`、`--weight-regular/medium/semibold`、`--tracking-display/label` | `1.2 / 1.55 / 1.72`、`400 / 500 / 600`、`-0.02em / 0.04em` |
 | 间距 | `--space-1..8` | `0.25 / 0.5 / 0.75 / 1 / 1.5 / 2 / 3 / 4 rem` |
-| 圆角 | `--radius-xs/sm/md/lg/pill` | `4px / 10px / 16px / 24px / 999px` |
+| 圆角 | `--radius-xs/compact/sm/md/lg/pill` | `4px / 6px / 10px / 16px / 24px / 999px` |
 | 阴影 | `--shadow-rest/raised/overlay` | 三层暖棕 rgba(88,68,44,…) 阴影；rest 用于面板、raised 用于最终简报/登录卡、overlay 用于浮层 |
 | 动效 | `--duration-instant/fast/base/slow`、`--ease-standard/enter/exit` | `0 / 120 / 200 / 280ms`、三档缓动；`prefers-reduced-motion: reduce` 归零 |
-| 布局 | `--rail-width`、`--content-max`、`--measure-prose`、`--measure-note`、`--control-min-size`、`--border-width`、`--rule-strong-width` | `14.5rem`、`68rem`、`38rem`、`34rem`、`2.75rem`、`1px`、`2px` |
+| 布局 | `--rail-width`、`--content-max`、`--measure-prose`、`--measure-note`、`--control-min-size`、`--control-compact-size`、`--border-width`、`--rule-strong-width` | `14.5rem`、`68rem`、`38rem`、`34rem`、`2.75rem`、`2rem`、`1px`、`2px` |
 
 ## 规则
 
 1. 组件样式只读 `var(--…)` token，不写裸色/裸 px 字号/裸圆角/裸时长；新值先进入 token 层。
 2. 禁止 `transition: all`；只过渡具体属性（background-color、border-color、color、transform、opacity）；hover 反馈只留给通用链接、默认按钮、主按钮三类（`a:hover`、`.btn:hover`、`.btn--primary:hover`），不做卡片上浮。
 3. 状态覆盖：default / hover / focus-visible / active / disabled / loading（`.htmx-indicator` 待检索提示）/ empty（空态文案 + 下一步）/ error（`.form-errors`）。
-4. `:focus-visible` 统一 `2px solid var(--color-border-focus)` + `outline-offset: 2px`；触控目标 ≥ `--control-min-size`（44px）。
+4. `:focus-visible` 统一 `2px solid var(--color-border-focus)` + `outline-offset: 2px`；触控目标 ≥ `--control-min-size`（44px；按钮/链接与触屏粗指针控件，判定表内桌面细指针控件用 `--control-compact-size` 32px、14px 字号与 `--radius-compact` 6px 圆角与表格正文同比例）。
 5. 所有 input/select/textarea 有 `<label for>` 关联；状态不只靠颜色（`aria-current` + 文字徽标 + `data-node-status`）。
 6. 无固定像素宽度布局：`min-inline-size: 0`、`flex-wrap`、`max-inline-size`；390/1280/1440 页面无横向滚动。
 7. 文案一律保留原意与事实；不新增营销语、不造数据；新增的界面文字仅限结构性提示（「展开全部节点」「收起全部节点」「话术目录」「展开查看详情」等）。

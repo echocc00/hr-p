@@ -1330,9 +1330,25 @@ code {
   color: var(--color-text);
 }
 
+/* 判定表控件与 14px 表格正文同比例：桌面细指针用紧凑控件（32px 高 / 14px 字 / 6px 圆角，
+   对齐 Ant middle、Fluent 2 medium、Carbon small 的桌面 32px 控件档），
+   触屏粗指针恢复 44px 触控目标、16px 字号与 10px 圆角（避免 iOS 聚焦缩放） */
 .chain-points .field__select,
 .chain-points .field__input {
-  min-block-size: var(--control-min-size);
+  min-block-size: var(--control-compact-size);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  border-radius: var(--radius-compact);
+}
+
+@media (pointer: coarse) {
+  .chain-points .field__select,
+  .chain-points .field__input {
+    min-block-size: var(--control-min-size);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-md);
+    border-radius: var(--radius-sm);
+  }
 }
 
 .chain-points .field__select {

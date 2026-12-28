@@ -1,4 +1,4 @@
-# Mobile audit — http://127.0.0.1:52287/admin_index.html
+# Mobile audit — http://127.0.0.1:62392/admin_index.html
 
 Viewports: mobile-390 (390×844), landscape-844 (844×390) · 5 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-mobile/admin_index`
 

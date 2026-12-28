@@ -94,8 +94,9 @@
   --space-7: 3rem;
   --space-8: 4rem;
 
-  /* radius（Claude 暖色：inline 4px，控件 10px，容器 16px，面板 24px，胶囊） */
+  /* radius（Claude 暖色：inline 4px，紧凑控件 6px，控件 10px，容器 16px，面板 24px，胶囊） */
   --radius-xs: 4px;
+  --radius-compact: 6px;
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 24px;
@@ -124,6 +125,7 @@
   --measure-prose: 38rem;
   --measure-note: 34rem;
   --control-min-size: 2.75rem;
+  --control-compact-size: 2rem;
   --border-width: 1px;
   --rule-strong-width: 2px;
 }

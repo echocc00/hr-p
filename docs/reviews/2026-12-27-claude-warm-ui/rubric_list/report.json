@@ -1,5 +1,5 @@
 {
-  "target": "http://127.0.0.1:51259/rubric_list.html",
+  "target": "http://127.0.0.1:61821/rubric_list.html",
   "findings": [],
   "coverage": {
     "viewports": [
