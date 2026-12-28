@@ -285,7 +285,7 @@ phase: 2026-12-28-outreach-lookup
 4. **中文/国内平台覆盖**：本轮 Q07（李佳琦/美腕）top5 无美腕与个人主页，仅第 1、2 条 `summary` 顺带提及，覆盖弱；Q01/Q06 只出现今日头条文章 URL（A 路会按 `toutiao.com` 记为“今日头条”社交候选，但并非个人主页）；博查不保证覆盖微信、微博、知乎、小红书、抖音等站内资料。
 5. **ToS 第 4.1 条**：服务协议禁止「从博查搜索服务中抓取、挖掘或收集数据」、干扰服务、规避付费机制；A 路会把候选标题/片段/来源 URL 作为证据写入候选表。生产启用前应向博查/法务确认常规查询与候选证据留存是否被允许、是否需要额外授权；不批量沉淀原始搜索结果、不转售、不共享 Key。
 6. **PIPL/隐私合规**：查询会把真实姓名、公司、职位发给第三方；验收只用公开人物与虚构负例。生产使用前需完成隐私评估、告知/授权与数据留存边界确认；本文件不构成法律意见。
-7. **共享 provider 的影响**：`get_search_provider()` 也被线索比对使用；启用博查后需单独回归线索比对，或拆分配置避免互相影响。
+7. **共享 provider 的影响**：`get_search_provider()` 也被线索比对使用。2026-12-29 已完成回归验证（`django/tests/test_leads_adapters.py` 的 `test_match_lead_uses_bocha_provider_when_env_enabled`、`test_match_lead_bocha_errors_return_502_without_leftovers`）：启用博查后线索比对可按 `get_search_provider()` 正常检索、字段映射、URL 去重、经 LLM 对齐落库（`run.provider="bocha"`，快照与错误不含 Key）；401/429/连接失败按 502 返回且无 run/候选残留。注意事项：线索比对每次最多发起 4 条查询（`MAX_SEARCH_QUERIES`），即最多 4 次博查调用；本地 `FakeLLMClient` 与 `scripts/mock_llm_gateway.py` 仅按结果 `company` 字段分组，而博查映射 `company=""`，因此本地假模型下产物为 0 候选（真实 LLM 输入快照含 title/snippet/content，是否稳定推断公司名未用真实 LLM 验证）。若要保持线索比对搜索源不变，后续仍可拆分 provider 选择配置。
 8. **A 路边界不变**：不抓取社交平台站内页、不绕登录/验证码/robots、不猜测/拼接邮箱；博查只增加候选页来源，不改变上述边界与「只出待核实候选」的信任边界。
 9. **Key 安全**：本轮 Key 只经进程环境传入，未写入仓库、文档或输出；验收使用后建议到控制台轮换/重新生成，并仅配置到服务端环境变量。
 

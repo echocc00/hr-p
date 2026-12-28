@@ -14,6 +14,7 @@ import pytest
 from hrp.accounts.models import DataScope
 from hrp.accounts.models import Team
 from hrp.accounts.models import User
+from hrp.audit.models import AuditLog
 from hrp.integrations.llm import FakeLLMClient
 from hrp.integrations.llm import OpenAICompatibleClient
 from hrp.integrations.llm import get_llm_client
@@ -487,3 +488,162 @@ def test_match_lead_with_llm_gateway_failure_has_no_leftovers(org, monkeypatch):
     assert exc.value.status == HTTPStatus.BAD_GATEWAY
     assert LeadMatchRun.objects.count() == 0
     assert EmployerCandidate.objects.count() == 0
+
+
+# ── 线索比对走 get_search_provider() 的博查回归 ────────────────────────────
+
+
+class _GroundedLLM:
+    name = "stub"
+
+    def chat_json(self, system: str, user: str) -> dict:
+        payload = json.loads(user.split("INPUT_JSON: ", 1)[1])
+        result = payload["results"][0]
+        return {
+            "candidates": [
+                {
+                    "company": "沪东期货有限公司",
+                    "confidence": "高",
+                    "evidence": [
+                        {
+                            "url": result["url"],
+                            "title": result["title"],
+                            "snippet": result["snippet"],
+                        }
+                    ],
+                }
+            ]
+        }
+
+
+def test_match_lead_uses_bocha_provider_when_env_enabled(org, monkeypatch):
+    monkeypatch.setenv("HRP_LEAD_SEARCH_PROVIDER", "bocha")
+    monkeypatch.setenv("HRP_LEAD_SEARCH_API_KEY", "bocha-secret")
+    monkeypatch.delenv("HRP_LEAD_SEARCH_BASE_URL", raising=False)
+    monkeypatch.setenv("HRP_LEAD_SEARCH_TIMEOUT", "3.5")
+    payload = _bocha_payload(
+        [
+            {
+                "name": "沪东期货有限公司 招聘 量化研究员",
+                "url": "https://example.com/jobs/hudong-quant",
+                "snippet": "沪东期货有限公司招聘量化研究员",
+                "summary": "负责期货、期权量化策略研究与交易模型开发。",
+            },
+            {
+                "name": "",
+                "url": "https://example.com/jobs/bad-title",
+                "snippet": "空标题应被丢弃",
+                "summary": "",
+            },
+            {
+                "name": "非法链接",
+                "url": "ftp://example.com/jobs/bad-url",
+                "snippet": "非法协议应被丢弃",
+                "summary": "",
+            },
+        ]
+    )
+    recorder = _BochaRecorder(response=json.dumps(payload, ensure_ascii=False))
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    lead = LeadPost.objects.create(
+        team=org["team"],
+        owner=org["user"],
+        title="量化研究员",
+        description="负责期货、期权量化策略研究，熟悉 Python。",
+        city="上海",
+        dedup_key="bocha-match",
+    )
+
+    run = services.match_lead(lead=lead, user=org["user"], llm=_GroundedLLM())
+
+    assert run.provider == "bocha"
+    assert run.llm_provider == "stub"
+    assert run.result_count == 1
+    assert run.candidate_count == 1
+    assert run.queries
+    assert len(recorder.requests) == len(run.queries)
+    for (request, timeout), query in zip(recorder.requests, run.queries, strict=True):
+        assert request.full_url == "https://api.bocha.cn/v1/web-search"
+        assert request.get_method() == "POST"
+        assert request.get_header("Authorization") == "Bearer bocha-secret"
+        assert timeout == 3.5
+        assert json.loads(request.data.decode("utf-8")) == {
+            "query": query,
+            "freshness": "noLimit",
+            "summary": True,
+            "count": 5,
+        }
+    expected_result = {
+        "title": "沪东期货有限公司 招聘 量化研究员",
+        "url": "https://example.com/jobs/hudong-quant",
+        "snippet": "沪东期货有限公司招聘量化研究员",
+        "content": "负责期货、期权量化策略研究与交易模型开发。",
+        "company": "",
+    }
+    assert run.input_snapshot["results"] == [expected_result]
+    assert "bocha-secret" not in json.dumps(run.input_snapshot, ensure_ascii=False)
+    candidate = run.candidates.get()
+    assert candidate.status == EmployerCandidate.Status.PENDING
+    assert candidate.company == "沪东期货有限公司"
+    assert candidate.evidence == [
+        {
+            "title": "沪东期货有限公司 招聘 量化研究员",
+            "url": "https://example.com/jobs/hudong-quant",
+            "snippet": "沪东期货有限公司招聘量化研究员",
+        }
+    ]
+    lead.refresh_from_db()
+    assert lead.status == LeadPost.Status.PENDING_CONFIRM
+    audit = AuditLog.objects.get(action="lead_match")
+    assert audit.after["provider"] == "bocha"
+    assert audit.after["result_count"] == 1
+    assert "bocha-secret" not in json.dumps(audit.after, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("status_code", "needle"),
+    [
+        (401, "搜索网关鉴权失败"),
+        (429, "搜索网关请求过于频繁"),
+        (None, "搜索网关连接失败或超时"),
+    ],
+)
+def test_match_lead_bocha_errors_return_502_without_leftovers(
+    org, monkeypatch, status_code, needle
+):
+    monkeypatch.setenv("HRP_LEAD_SEARCH_PROVIDER", "bocha")
+    monkeypatch.setenv("HRP_LEAD_SEARCH_API_KEY", "bocha-secret")
+    monkeypatch.delenv("HRP_LEAD_SEARCH_BASE_URL", raising=False)
+    if status_code is None:
+        error = urllib.error.URLError("refused")
+    else:
+        error = urllib.error.HTTPError(
+            "https://api.bocha.cn/v1/web-search",
+            status_code,
+            "err",
+            {},
+            io.BytesIO(b""),
+        )
+    recorder = _BochaRecorder(error=error)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    lead = LeadPost.objects.create(
+        team=org["team"],
+        owner=org["user"],
+        title="量化研究员",
+        description="负责期货、期权量化策略研究。",
+        city="上海",
+        dedup_key=f"bocha-fail-{status_code or 'network'}",
+    )
+
+    with pytest.raises(LeadError) as exc:
+        services.match_lead(lead=lead, user=org["user"], llm=_GroundedLLM())
+
+    assert exc.value.status == HTTPStatus.BAD_GATEWAY
+    assert needle in exc.value.message
+    assert "bocha-secret" not in exc.value.message
+    assert len(recorder.requests) == 1
+    assert LeadMatchRun.objects.count() == 0
+    assert EmployerCandidate.objects.count() == 0
+    lead.refresh_from_db()
+    assert lead.status == LeadPost.Status.NEW
+    assert not AuditLog.objects.filter(action="lead_match").exists()
