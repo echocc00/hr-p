@@ -285,9 +285,24 @@ phase: 2026-12-28-outreach-lookup
 4. **中文/国内平台覆盖**：本轮 Q07（李佳琦/美腕）top5 无美腕与个人主页，仅第 1、2 条 `summary` 顺带提及，覆盖弱；Q01/Q06 只出现今日头条文章 URL（A 路会按 `toutiao.com` 记为“今日头条”社交候选，但并非个人主页）；博查不保证覆盖微信、微博、知乎、小红书、抖音等站内资料。
 5. **ToS 第 4.1 条**：服务协议禁止「从博查搜索服务中抓取、挖掘或收集数据」、干扰服务、规避付费机制；A 路会把候选标题/片段/来源 URL 作为证据写入候选表。生产启用前应向博查/法务确认常规查询与候选证据留存是否被允许、是否需要额外授权；不批量沉淀原始搜索结果、不转售、不共享 Key。
 6. **PIPL/隐私合规**：查询会把真实姓名、公司、职位发给第三方；验收只用公开人物与虚构负例。生产使用前需完成隐私评估、告知/授权与数据留存边界确认；本文件不构成法律意见。
-7. **共享 provider 的影响**：`get_search_provider()` 也被线索比对使用。2026-12-29 已完成回归验证（`django/tests/test_leads_adapters.py` 的 `test_match_lead_uses_bocha_provider_when_env_enabled`、`test_match_lead_bocha_errors_return_502_without_leftovers`）：启用博查后线索比对可按 `get_search_provider()` 正常检索、字段映射、URL 去重、经 LLM 对齐落库（`run.provider="bocha"`，快照与错误不含 Key）；401/429/连接失败按 502 返回且无 run/候选残留。注意事项：线索比对每次最多发起 4 条查询（`MAX_SEARCH_QUERIES`），即最多 4 次博查调用；本地 `FakeLLMClient` 与 `scripts/mock_llm_gateway.py` 仅按结果 `company` 字段分组，而博查映射 `company=""`，因此本地假模型下产物为 0 候选（真实 LLM 输入快照含 title/snippet/content，是否稳定推断公司名未用真实 LLM 验证）。若要保持线索比对搜索源不变，后续仍可拆分 provider 选择配置。
+7. **共享 provider 的影响**：`get_search_provider()` 也被线索比对使用。2026-12-29 已完成回归验证（`django/tests/test_leads_adapters.py` 的 `test_match_lead_uses_bocha_provider_when_env_enabled`、`test_match_lead_bocha_errors_return_502_without_leftovers`）：启用博查后线索比对可按 `get_search_provider()` 正常检索、字段映射、URL 去重、经 LLM 对齐落库（`run.provider="bocha"`，快照与错误不含 Key）；401/429/连接失败按 502 返回且无 run/候选残留。注意事项：线索比对每次最多发起 4 条查询（`MAX_SEARCH_QUERIES`），即最多 4 次博查调用；本地 `FakeLLMClient` 与 `scripts/mock_llm_gateway.py` 仅按结果 `company` 字段分组，而博查映射 `company=""`，因此本地假模型下产物为 0 候选；真实 LLM 已在隔离环境实测可产出非零候选并落库（详见 §7.1）。若要保持线索比对搜索源不变，后续仍可拆分 provider 选择配置。
 8. **A 路边界不变**：不抓取社交平台站内页、不绕登录/验证码/robots、不猜测/拼接邮箱；博查只增加候选页来源，不改变上述边界与「只出待核实候选」的信任边界。
 9. **Key 安全**：本轮 Key 只经进程环境传入，未写入仓库、文档或输出；验收使用后建议到控制台轮换/重新生成，并仅配置到服务端环境变量。
+
+### 7.1 真实 LLM 线索比对验证记录（2026-12-29）
+
+- **目的与环境**：确认启用博查后线索比对经真实 LLM 能产出非零候选并落库。使用隔离临时目录 + 临时 SQLite（未读写 `django/db.sqlite3`），配置经仓库外 env 文件注入（`HRP_LEAD_SEARCH_PROVIDER=bocha`、`HRP_LLM_BASE_URL=https://api.minimaxi.com/v1`、`HRP_LLM_MODEL=DeepSeek-Flash`）；未落盘原始搜索/模型响应，未记录任何 Key。
+- **运行 1（诊断）**：线索标题「大模型算法工程师（猎头发布）」、城市北京；`provider=bocha`、`llm_provider=gateway`、4 条查询、`result_count=15`、耗时 8.25s、`candidate_count=0`，run 正常落库。该轮未捕获原始模型输出，0 候选原因未定性（可能受标题中「（猎头发布）」影响查询质量或模型判断）。
+- **运行 2（确认非零候选）**：线索标题「大模型算法工程师」、城市北京、同 JD；4 条查询为 `北京 大模型算法工程师 招聘`、`大模型算法工程师 pytorch`、`北京 pytorch transformer`、`大模型算法工程师 cuda 公司`；`provider=bocha`、`llm_provider=gateway`、`result_count=15`、耗时 19.79s、`candidate_count=4`，真实模型输出 4 个候选且全部通过服务端对齐落库：
+
+| 排名 | 候选公司 | 置信度 | 匹配分 | 状态 | 证据数 |
+|---|---|---|---|---|---|
+| 1 | 滴滴 | medium（中） | 80 | pending | 1 |
+| 2 | 字节跳动 | low（低） | 75 | pending | 2 |
+| 3 | 小米科技 | low（低） | 75 | pending | 1 |
+| 4 | 潞晨科技 | low（低） | 75 | pending | 2 |
+
+- **质量观察**：该次博查结果含明显无关的本地生活招聘页（如「北京烤鸭京新广场招聘信息」「盐田金地大百汇招聘信息」），模型依据结果页面文本仍产出如「滴滴」（来自「北京海淀区滴滴新橙海大厦附近招聘信息」）等候选。链路可产出非零候选，但候选相关性与噪声明显受搜索排名影响，仍必须由顾问人工核实；标题带「（猎头发布）」时出现 0 候选，建议导入/建单时清洗标题或后续优化查询构造。仅 1 次成功样本，不构成准确率或稳定性结论。
 
 ## 附录 A：10 条验收探针（只读环境变量，不落盘）
 
