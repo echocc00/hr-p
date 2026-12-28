@@ -1,0 +1,177 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2026-12-28T20:45:00.000Z",
+  "subject": "HRP 触达工作台 · 自动查找联系方式（工作台 outreach 三页 + 详情页自动查找面板；warm-tactile 案卷台）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_list/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_list/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_new/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_new/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_new/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-360.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "laptop-1024.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-mobile/outreach_detail/mobile-390-dynamic-type.png",
+      "viewport": 390
+    },
+    {
+      "file": "landscape-844-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-mobile/outreach_detail/landscape-844-dynamic-type.png",
+      "viewport": 844
+    },
+    {
+      "file": "mobile-390-keyboard.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-mobile/outreach_new/mobile-390-keyboard.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "path": "docs/reviews/2026-12-28-outreach-lookup-mobile/outreach_list/mobile-390-safe-area.png",
+      "viewport": 390
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 5,
+      "evidence": "三页延续同一个「触达案卷 + 人工把关」想法并把新能力纳入同一句：自动查找仅人工触发、结果一律是待人工核实候选、不自动采纳/写入目标、演示数据显式标「演示数据」、未配置给出可读提示不伪造、采纳电话按「记录拿到电话」并停止剩余轮次；面板位于目标信息之后、事实素材之前，符合「先看目标 → 再查联系方式 → 再补事实 → 生成序列」的案卷节奏；纸面圆角面板、墨色衬线标题、陶土强调与墨色药丸主操作沿用既有语言。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 4,
+      "evidence": "outreach_detail 1440 顺序清晰：目标面板（林嘉 + 状态徽标 + 元信息含「其他社交主页」+ 回复/拿电话/拒绝表单）→ 自动查找联系方式（标题 + 待确认计数徽标 + 边界说明 + 第三方状态行 + 来源勾选 fieldset + 公开链接/候选用户名双列 + 墨色药丸「开始自动查找」）→ 最近一次查找行 + 候选卡（徽标行 / 值 / 提供方·来源链接 / 证据 / 采纳+忽略）→ 已知事实素材 → 多轮序列 → 4 轮卡片；390 单列，说明与候选徽标换行无挤压。扣分点：详情页更长（1440 全页约 6303px，390 约 8216px），自动查找面板位于首屏之下。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 4,
+      "evidence": "7 档字号、4px 间距、圆角梯队与暖棕阴影一致；修复移动端 5 个 <24px 点击目标（3 个来源复选框 16px→24px、2 个候选值链接 min-block 24px）后 design-audit 0 medium；复选框改用 --color-accent 后与陶土强调一致；三页 mobile-audit `{}`（390 与横屏 844 的 200% 根字号无横向溢出）；「待核实」「演示数据」、错误条目、已处理折叠区、空态齐全；残留 low：详情 13 个 24–43px 触控目标（含 3 个 24px 复选框与行内链接）、9/14 面板共享 card-kit 签名、新建页 1 个行内链接。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 5,
+      "evidence": "面板只属于「猎头联系方式查找」：三种来源（公开网页 SSRF 只读公网页 / 第三方数据未配置不伪造 / 社交检索需英文用户名·中文姓名不能直查）、候选类型徽标（邮箱/电话/领英/GitHub/其他社交主页）、提供方与来源链接、证据片段、采纳电话会停止剩余轮次、已处理（已采纳/已忽略）、其他社交主页写入目标元信息；换成别的产品语义不成立。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 4,
+      "evidence": "单一陶土强调色相（#A84A2E）只落在 logomark、当前导航、面包屑、来源/候选值链接与复选框（accent-color）；主操作（开始自动查找、采纳邮箱/领英/GitHub/社交主页/电话）为墨色药丸，次操作（忽略）为 ghost；状态色只作语义（演示数据=stale、待核实=missing、已采纳/已忽略、错误横幅）；无渐变、无新增 hover 规则；扣分为 9/14 面板统一圆角/阴影密度的 low。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 4,
+      "evidence": "在既有统计卡 / 筛选 / 目标表 / 新建表单 / 事实卡 / 序列轮次卡之外新增「来源勾选 fieldset（每行勾选 + 粗体来源名 + 弱化说明）+ URL/用户名双列表单 + 候选卡列表（徽标行 + 值 + 提供方 + 证据 + 采纳/忽略双按钮）+ 已处理折叠区」；3 张候选卡同构但按类型/来源各有不同徽标与按钮文案（采纳邮箱 / 采纳 GitHub / 采纳社交主页），属有意节奏；三页形态不重复。"
+    }
+  ],
+  "verdict": "Ship（可交付）：自动查找联系方式面板长在既有 outreach 案卷台上，三把尺子 0 high / 0 medium，六轴 26/30；下一步可按需压缩详情页到自动查找面板的距离，并保持行内链接触控舒适度。",
+  "notes": "沿用 A 案卷台 · Claude 暖色修订（D23），新增自动查找面板签名记录于 django/DESIGN.md §4.1 与 D35；修复 design-audit medium tap-target（.lookup-source input 24px + .lookup-candidate__value a min-block 24px）、复选框 accent-color 改用 --color-accent、outreach_new 旧文案与自动查找能力矛盾。",
+  "coverage": {
+    "shotsFound": 16,
+    "shotsDir": "docs/reviews/2026-12-28-outreach-lookup-ui + docs/reviews/2026-12-28-outreach-lookup-mobile",
+    "axes": 6,
+    "note": "Every screenshot listed was opened and reviewed before the sheet was filled in."
+  }
+}

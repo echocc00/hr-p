@@ -1,0 +1,446 @@
+{% extends "workbench/base.html" %}
+{% block title %}{{ target.name }} · 触达 - HRP{% endblock title %}
+{% block heading %}{{ target.name }}{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:outreach_list' %}">触达</a>
+    <span aria-hidden="true">/</span>
+    <span>{{ target.name }}</span>
+  </nav>
+  {% if error_message %}
+    <div class="form-errors" role="alert">{{ error_message }}</div>
+  {% endif %}
+  {% if notice_message %}
+    <div class="placeholder-note" role="status" data-outreach-notice>{{ notice_message }}</div>
+  {% endif %}
+
+  <section class="panel" data-target-id="{{ target.pk }}" data-target-status="{{ target.status }}" aria-labelledby="outreach-target-heading">
+    <div class="panel__head">
+      <h2 id="outreach-target-heading" class="panel__title">{{ target.name }}</h2>
+      <span class="badge {{ target.badge_class }}" data-target-status-badge>{{ target.get_status_display }}</span>
+    </div>
+    <dl class="meta-list outreach-meta">
+      <dt>公司</dt>
+      <dd>{{ target.company|default:"未填写" }}</dd>
+      <dt>职位</dt>
+      <dd>{{ target.position|default:"未填写" }}</dd>
+      <dt>邮箱</dt>
+      <dd>{{ target.email|default:"未填写" }}</dd>
+      <dt>领英</dt>
+      <dd>
+        {% if target.linkedin_url %}
+          <a href="{{ target.linkedin_url }}" target="_blank" rel="noreferrer noopener">{{ target.linkedin_url }}</a>
+        {% else %}
+          未填写
+        {% endif %}
+      </dd>
+      <dt>GitHub</dt>
+      <dd>
+        {% if target.github_url %}
+          <a href="{{ target.github_url }}" target="_blank" rel="noreferrer noopener">{{ target.github_url }}</a>
+        {% else %}
+          未填写
+        {% endif %}
+      </dd>
+      <dt>其他社交主页</dt>
+      <dd data-social-profiles>
+        {% if target.social_profiles %}
+          {% for profile in target.social_profiles %}
+            <a href="{{ profile.url }}" target="_blank" rel="noreferrer noopener" data-social-profile-link>{{ profile.platform|default:"社交主页" }}</a>
+          {% endfor %}
+        {% else %}
+          未填写
+        {% endif %}
+      </dd>
+      <dt>电话</dt>
+      <dd data-phone>{{ target.phone|default:"尚未拿到" }}</dd>
+      <dt>负责人</dt>
+      <dd>{% if target.owner %}{{ target.owner.username }}{% else %}未分配{% endif %}</dd>
+      {% if target.notes %}
+        <dt>备注</dt>
+        <dd>{{ target.notes|linebreaksbr }}</dd>
+      {% endif %}
+    </dl>
+
+    {% if target.is_stopped %}
+      <p class="placeholder-note" role="status" data-target-stopped>目标已停止触达（{{ target.get_status_display }}）：剩余待执行轮次已停止，不能重新生成、确认或发送。</p>
+    {% else %}
+      <div class="outreach-subgrid" data-result-forms>
+        <form class="form" method="post" action="{% url 'workbench:outreach_reply' target.pk %}" data-reply-form>
+          {% csrf_token %}
+          <div class="field">
+            <label class="field__label" for="outreach-reply-note">回复备注</label>
+            <input class="field__input" id="outreach-reply-note" name="note" type="text" maxlength="500" placeholder="对方回复了什么" />
+          </div>
+          <div class="outreach-actions">
+            <button class="btn" type="submit">记录回复</button>
+          </div>
+        </form>
+        <form class="form" method="post" action="{% url 'workbench:outreach_phone' target.pk %}" data-phone-form>
+          {% csrf_token %}
+          <div class="field">
+            <label class="field__label" for="outreach-phone">电话号码（必填）</label>
+            <input class="field__input" id="outreach-phone" name="phone" type="tel" maxlength="32" placeholder="例如 138-0000-0000 或 +86 138 0000 0000" required />
+          </div>
+          <div class="field">
+            <label class="field__label" for="outreach-phone-note">拿到电话备注</label>
+            <input class="field__input" id="outreach-phone-note" name="note" type="text" maxlength="500" placeholder="沟通要点/约定时间" />
+          </div>
+          <div class="outreach-actions">
+            <button class="btn btn--primary" type="submit">记录拿到电话</button>
+          </div>
+        </form>
+        <form class="form" method="post" action="{% url 'workbench:outreach_decline' target.pk %}" data-decline-form>
+          {% csrf_token %}
+          <div class="field">
+            <label class="field__label" for="outreach-decline-note">拒绝备注</label>
+            <input class="field__input" id="outreach-decline-note" name="note" type="text" maxlength="500" placeholder="对方表示暂不考虑等" />
+          </div>
+          <div class="outreach-actions">
+            <button class="btn btn--ghost" type="submit">记录拒绝</button>
+          </div>
+        </form>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="outreach-lookup-heading" data-outreach-lookup>
+    <div class="panel__head">
+      <h2 id="outreach-lookup-heading" class="panel__title">自动查找联系方式</h2>
+      <span class="badge" data-lookup-pending-count>待确认 {{ lookup_candidates|length }} 条</span>
+    </div>
+    <p class="panel__text">
+      仅人工触发：勾选来源后点击「开始自动查找」，结果全部是待人工核实的候选，不会自动采纳或写入目标。公开网页只抓取你贴入或搜索返回的公网页面（跳过社交平台站内）；第三方数据未配置时给出可读提示而不是假数据；社交检索复用 Maigret，需要英文用户名/邮箱前缀（中文姓名不能直接检索）。采纳电话会按「记录拿到电话」处理并停止剩余轮次。
+    </p>
+    <p class="chain-muted" data-lookup-provider-status>第三方数据：{{ lookup_provider_hint }}</p>
+    <form class="form" method="post" action="{% url 'workbench:outreach_lookup_run' target.pk %}" data-lookup-form>
+      {% csrf_token %}
+      <fieldset class="lookup-sources">
+        <legend class="field__label">查找来源（至少勾选一种）</legend>
+        {% for option in lookup_source_options %}
+          <label class="lookup-source" for="lookup-source-{{ option.value }}">
+            <input id="lookup-source-{{ option.value }}" type="checkbox" name="sources" value="{{ option.value }}"{% if option.checked %} checked{% endif %} />
+            <span><strong>{{ option.label }}</strong><span class="chain-muted"> {{ option.description }}</span></span>
+          </label>
+        {% endfor %}
+      </fieldset>
+      <div class="outreach-subgrid">
+        <div class="field">
+          <label class="field__label" for="lookup-public-urls">公开链接（可选，每行一条，最多 5 条）</label>
+          <textarea class="field__textarea" id="lookup-public-urls" name="public_urls" rows="3" placeholder="https://... 每行一条，最多 5 条"></textarea>
+        </div>
+        <div class="field">
+          <label class="field__label" for="lookup-usernames">候选用户名（可选，英文用户名/邮箱前缀）</label>
+          <input class="field__input" id="lookup-usernames" name="usernames" type="text" maxlength="200" placeholder="例如 lin.jia, linjia-demo（姓名不能直查）" />
+        </div>
+      </div>
+      <div class="outreach-actions">
+        <button class="btn btn--primary" type="submit">开始自动查找</button>
+      </div>
+    </form>
+
+    {% if latest_lookup_run %}
+      <div class="lookup-run" data-lookup-run data-run-id="{{ latest_lookup_run.pk }}" data-run-sources="{{ latest_lookup_run.sources|join:',' }}">
+        <p class="chain-muted">最近一次查找：{{ latest_lookup_run.created_at }} · 来源：{{ latest_lookup_run.source_labels|join:"、" }}</p>
+        {% if lookup_run_errors %}
+          <ul class="lookup-errors" role="status" data-lookup-errors>
+            {% for err in lookup_run_errors %}
+              <li class="lookup-error" data-lookup-error data-lookup-error-source="{{ err.source }}"><span class="badge badge--missing">{{ err.source_label|default:err.source }}</span> <span>{{ err.message }}</span></li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% if lookup_candidates %}
+      <ul class="lookup-candidates" data-lookup-candidates>
+        {% for candidate in lookup_candidates %}
+          <li class="lookup-candidate" data-lookup-candidate data-candidate-id="{{ candidate.pk }}" data-candidate-kind="{{ candidate.kind }}" data-candidate-source="{{ candidate.source }}" data-candidate-status="{{ candidate.status }}">
+            <div class="lookup-candidate__head">
+              <span class="badge">{{ candidate.kind_label }}</span>
+              <span class="badge">{{ candidate.source_label }}</span>
+              {% if candidate.is_demo %}<span class="badge badge--stale" data-candidate-demo>演示数据</span>{% endif %}
+              <span class="badge badge--missing" data-candidate-pending>待核实</span>
+              {% if candidate.label %}<span class="chain-muted">{{ candidate.label }}</span>{% endif %}
+            </div>
+            <p class="lookup-candidate__value">
+              {% if candidate.is_link %}<a href="{{ candidate.value }}" target="_blank" rel="noreferrer noopener" data-candidate-link>{{ candidate.value }}</a>{% else %}<span data-candidate-value>{{ candidate.value }}</span>{% endif %}
+            </p>
+            <p class="lookup-candidate__meta chain-muted">提供方：{{ candidate.provider|default:"—" }}{% if candidate.source_url %} · <a href="{{ candidate.source_url }}" target="_blank" rel="noreferrer noopener">来源链接</a>{% endif %}</p>
+            {% if candidate.evidence %}<p class="lookup-candidate__evidence">{{ candidate.evidence|linebreaksbr }}</p>{% endif %}
+            <div class="outreach-actions">
+              <form method="post" action="{% url 'workbench:outreach_lookup_adopt' target.pk candidate.pk %}" data-lookup-adopt-form>
+                {% csrf_token %}
+                <button class="btn btn--primary" type="submit">{{ candidate.adopt_label }}</button>
+              </form>
+              <form method="post" action="{% url 'workbench:outreach_lookup_dismiss' target.pk candidate.pk %}" data-lookup-dismiss-form>
+                {% csrf_token %}
+                <button class="btn btn--ghost" type="submit">忽略</button>
+              </form>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="chain-muted" data-lookup-empty>还没有待确认候选：选择来源后点击「开始自动查找」，结果会显示在这里等待你核实。</p>
+    {% endif %}
+
+    {% if lookup_processed %}
+      <details class="lookup-processed" data-lookup-processed>
+        <summary>已处理候选（{{ lookup_processed|length }}）</summary>
+        <ul class="lookup-candidates">
+          {% for candidate in lookup_processed %}
+            <li class="lookup-candidate" data-lookup-processed-item data-candidate-id="{{ candidate.pk }}" data-candidate-status="{{ candidate.status }}">
+              <div class="lookup-candidate__head">
+                <span class="badge">{{ candidate.kind_label }}</span>
+                <span class="badge">{{ candidate.source_label }}</span>
+                <span class="badge {{ candidate.badge_class }}">{{ candidate.status_label }}</span>
+              </div>
+              <p class="lookup-candidate__value">{{ candidate.value }}</p>
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  </section>
+
+  {% if events %}
+    <section class="panel" aria-labelledby="outreach-events-heading">
+      <h2 id="outreach-events-heading" class="panel__title">最近结果记录</h2>
+      <ul class="chain-list" data-outreach-events>
+        {% for event in events %}
+          <li data-event-kind="{{ event.kind }}">
+            <span class="badge">{{ event.kind_label }}</span>
+            {% if event.channel %}<span class="badge">{{ event.channel }}</span>{% endif %}
+            {% if event.phone %}<span data-event-phone>{{ event.phone }}</span>{% endif %}
+            {% if event.detail %}<span class="chain-muted">{{ event.detail }}</span>{% endif %}
+            <span class="chain-muted">{{ event.created_at }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  <section class="panel" aria-labelledby="outreach-facts-heading">
+    <div class="panel__head">
+      <h2 id="outreach-facts-heading" class="panel__title">已知事实素材</h2>
+      <span class="badge">{{ facts|length }} 条</span>
+    </div>
+    <p class="panel__text">
+      个性化依据只能来自这里录入的事实，并由服务端派生标题、摘要与来源链接；没有事实时每轮依据会标为「通用」。自动查找结果只作为待人工核实候选，不猜测/不拼接；采纳后才写入目标，仍不自动外发。
+    </p>
+    {% if facts %}
+      <ul class="outreach-facts" data-fact-list>
+        {% for fact in facts %}
+          <li class="outreach-fact" data-fact-id="{{ fact.pk }}">
+            <div class="outreach-fact__head">
+              <strong>{{ fact.title }}</strong>
+              <span class="badge">可信度 {{ fact.get_credibility_display }}</span>
+              {% if fact.source_url %}
+                <a href="{{ fact.source_url }}" target="_blank" rel="noreferrer noopener">来源链接</a>
+              {% endif %}
+            </div>
+            <p class="outreach-fact__text">{{ fact.content|linebreaksbr }}</p>
+            <form method="post" action="{% url 'workbench:outreach_fact_delete' target.pk fact.pk %}" data-fact-delete-form>
+              {% csrf_token %}
+              <button class="btn btn--ghost" type="submit">删除事实</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="chain-muted">还没有事实素材：不填事实也可生成序列，但 4 轮依据都会标为「通用（无事实依据）」。</p>
+    {% endif %}
+    <form class="form" method="post" action="{% url 'workbench:outreach_fact_add' target.pk %}" data-fact-form>
+      {% csrf_token %}
+      <div class="outreach-subgrid">
+        <div class="field">
+          <label class="field__label" for="fact-title">事实标题（必填）</label>
+          <input class="field__input" id="fact-title" name="title" type="text" maxlength="200" required placeholder="例如：公开演讲/开源项目/署名文章" />
+        </div>
+        <div class="field">
+          <label class="field__label" for="fact-source">来源链接</label>
+          <input class="field__input" id="fact-source" name="source_url" type="url" maxlength="500" placeholder="https://..." />
+        </div>
+        <div class="field">
+          <label class="field__label" for="fact-credibility">可信度</label>
+          <select class="field__select" id="fact-credibility" name="credibility">
+            {% for value, label in credibility_options %}
+              <option value="{{ value }}"{% if value == "medium" %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field__label" for="fact-content">事实内容（必填）</label>
+        <textarea class="field__textarea" id="fact-content" name="content" rows="3" maxlength="2000" required placeholder="写清楚已知事实本身，不要写推测"></textarea>
+      </div>
+      <div class="outreach-actions">
+        <button class="btn" type="submit">添加事实素材</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="outreach-generate-heading">
+    <h2 id="outreach-generate-heading" class="panel__title">多轮个性化触达序列</h2>
+    <p class="panel__text">
+      固定 4 轮节奏由服务端生成结构：D1 邮件初次触达 → D3 领英/GitHub 社交短消息（无社交链接回落邮件）→ D5 邮件补充价值 → D7 邮件收尾轻推。AI 只填写文案草稿，依据由服务端从事实派生，最终编辑、确认与外发均由顾问人工完成。
+    </p>
+    {% if target.is_stopped %}
+      <p class="chain-muted">目标已停止触达，不能重新生成序列。</p>
+    {% else %}
+      <form class="form" method="post" action="{% url 'workbench:outreach_generate' target.pk %}" data-generate-form>
+        {% csrf_token %}
+        <div class="outreach-actions">
+          <button class="btn btn--primary" type="submit">{% if latest_sequence %}重新生成序列{% else %}生成多轮触达序列{% endif %}</button>
+        </div>
+      </form>
+    {% endif %}
+  </section>
+
+  {% if latest_sequence %}
+    <section class="panel" data-sequence-id="{{ latest_sequence.pk }}" data-sequence-status="{{ latest_sequence.status }}" data-sequence-version="{{ latest_sequence.version }}" aria-labelledby="outreach-sequence-heading">
+      <div class="panel__head">
+        <h2 id="outreach-sequence-heading" class="panel__title">最新触达序列 v{{ latest_sequence.version }}</h2>
+        <span class="badge {{ latest_sequence.badge_class }}" data-sequence-status-badge>{{ latest_sequence.get_status_display }}</span>
+      </div>
+      <dl class="meta-list outreach-meta">
+        <dt>模型提供方</dt>
+        <dd>{{ latest_sequence.provider|default:"—" }}</dd>
+        <dt>生成时间</dt>
+        <dd>{{ latest_sequence.created_at }}</dd>
+        {% if latest_sequence.confirmed_at %}
+          <dt>确认</dt>
+          <dd>{% if latest_sequence.confirmed_by %}{{ latest_sequence.confirmed_by.username }} · {% endif %}{{ latest_sequence.confirmed_at }}</dd>
+        {% endif %}
+      </dl>
+      {% if latest_sequence.status == "draft" and not target.is_stopped %}
+        <form class="form" method="post" action="{% url 'workbench:outreach_sequence_confirm' target.pk latest_sequence.pk %}" data-sequence-confirm-form>
+          {% csrf_token %}
+          <div class="outreach-actions">
+            <button class="btn btn--primary" type="submit">确认序列</button>
+          </div>
+        </form>
+      {% elif latest_sequence.status == "confirmed" %}
+        <p class="panel__text">序列已确认：可人工外发每一轮后点击「标记已发送」；邮件轮在显式配置 SMTP 前默认关闭系统发送。</p>
+      {% endif %}
+    </section>
+
+    {% for touch in touches %}
+      <article class="panel outreach-touch" data-touch data-touch-id="{{ touch.pk }}" data-touch-round="{{ touch.round_no }}" data-touch-day="{{ touch.day_offset }}" data-touch-channel="{{ touch.channel }}" data-touch-status="{{ touch.status }}">
+        <div class="outreach-touch__head">
+          <h3 class="outreach-touch__title">第 {{ touch.round_no }} 轮 · D{{ touch.day_offset }} · {{ touch.channel_label }}</h3>
+          <span class="badge {{ touch.badge_class }}" data-touch-status-badge>{{ touch.status_label }}</span>
+        </div>
+        <p class="outreach-touch__meta">本轮目标：{{ touch.goal }}</p>
+
+        {% if is_editable_sequence and touch.status == "pending" %}
+          <form class="form outreach-edit" method="post" action="{% url 'workbench:outreach_touch_edit' target.pk touch.pk %}" data-touch-edit-form>
+            {% csrf_token %}
+            <div class="field">
+              <label class="field__label" for="touch-angle-{{ touch.pk }}">切入角度</label>
+              <input class="field__input" id="touch-angle-{{ touch.pk }}" name="angle" type="text" value="{{ touch.angle }}" maxlength="120" required />
+            </div>
+            {% if touch.channel == "email" %}
+              <div class="outreach-subgrid">
+                <div class="field">
+                  <label class="field__label" for="touch-subject-{{ touch.pk }}">邮件标题</label>
+                  <input class="field__input" id="touch-subject-{{ touch.pk }}" name="subject" type="text" value="{{ touch.subject }}" maxlength="200" required />
+                </div>
+                <div class="field">
+                  <label class="field__label" for="touch-subject-alt-{{ touch.pk }}">备选标题（A/B）</label>
+                  <input class="field__input" id="touch-subject-alt-{{ touch.pk }}" name="subject_alt" type="text" value="{{ touch.subject_alt }}" maxlength="200" />
+                </div>
+              </div>
+            {% endif %}
+            <div class="field">
+              <label class="field__label" for="touch-body-{{ touch.pk }}">正文</label>
+              <textarea class="field__textarea" id="touch-body-{{ touch.pk }}" name="body" rows="5" maxlength="4000" required>{{ touch.body }}</textarea>
+            </div>
+            <div class="field">
+              <label class="field__label" for="touch-cta-{{ touch.pk }}">CTA（下一步行动号召）</label>
+              <input class="field__input" id="touch-cta-{{ touch.pk }}" name="cta" type="text" value="{{ touch.cta }}" maxlength="200" required />
+            </div>
+            <div class="outreach-actions">
+              <button class="btn" type="submit">保存本轮</button>
+            </div>
+          </form>
+          <div class="outreach-touch__basis">
+            <h4 class="chain-col__title">个性化依据</h4>
+            {% if touch.basis %}
+              <ul class="outreach-basis" data-touch-basis>
+                {% for item in touch.basis %}
+                  <li class="outreach-basis__item" data-basis-fact="{{ item.fact_id }}">
+                    <span class="badge">{{ item.title }}</span>
+                    <span class="chain-muted">{{ item.excerpt }}</span>
+                    {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noreferrer noopener">来源</a>{% endif %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <span class="badge badge--missing" data-basis-generic>通用（无事实依据）</span>
+            {% endif %}
+          </div>
+        {% else %}
+          <dl class="meta-list outreach-meta">
+            <dt>切入角度</dt>
+            <dd>{{ touch.angle }}</dd>
+            {% if touch.channel == "email" %}
+              <dt>邮件标题</dt>
+              <dd data-touch-subject>{{ touch.subject }}</dd>
+              <dt>备选标题</dt>
+              <dd>{{ touch.subject_alt|default:"—" }}</dd>
+            {% endif %}
+            <dt>正文</dt>
+            <dd class="outreach-touch__body" data-touch-body>{{ touch.body|linebreaksbr }}</dd>
+            <dt>CTA</dt>
+            <dd data-touch-cta>{{ touch.cta }}</dd>
+            <dt>个性化依据</dt>
+            <dd>
+              {% if touch.basis %}
+                <ul class="outreach-basis" data-touch-basis>
+                  {% for item in touch.basis %}
+                    <li class="outreach-basis__item" data-basis-fact="{{ item.fact_id }}">
+                      <span class="badge">{{ item.title }}</span>
+                      <span class="chain-muted">{{ item.excerpt }}</span>
+                      {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noreferrer noopener">来源</a>{% endif %}
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <span class="badge badge--missing" data-basis-generic>通用（无事实依据）</span>
+              {% endif %}
+            </dd>
+          </dl>
+          {% if is_sendable_sequence and touch.status == "pending" and target.status == "active" %}
+            <div class="outreach-actions">
+              <form method="post" action="{% url 'workbench:outreach_touch_send' target.pk touch.pk %}" data-touch-send-form>
+                {% csrf_token %}
+                <button class="btn btn--primary" type="submit">标记已发送</button>
+              </form>
+              {% if touch.channel == "email" %}
+                <form method="post" action="{% url 'workbench:outreach_touch_email_send' target.pk touch.pk %}" data-touch-email-send-form>
+                  {% csrf_token %}
+                  <button class="btn" type="submit">SMTP 发送邮件（默认关闭）</button>
+                </form>
+              {% endif %}
+            </div>
+          {% elif touch.status == "skipped" %}
+            <p class="chain-muted">目标已回复/已拿电话/已拒绝，本轮已停止。</p>
+          {% endif %}
+        {% endif %}
+      </article>
+    {% endfor %}
+  {% endif %}
+
+  {% if sequences|length > 1 %}
+    <section class="panel" aria-labelledby="outreach-history-heading" data-sequence-history>
+      <h2 id="outreach-history-heading" class="panel__title">序列历史版本</h2>
+      <ul class="chain-list">
+        {% for sequence in sequences %}
+          <li>v{{ sequence.version }} · {{ sequence.get_status_display }} · {{ sequence.created_at }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock content %}

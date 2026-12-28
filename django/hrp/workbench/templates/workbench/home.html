@@ -14,6 +14,12 @@
       <p class="panel__text">待确认雇主 {{ pending_lead_count }} 条</p>
       <a class="btn" href="{% url 'workbench:lead_list' %}">打开职位线索</a>
     </article>
+    <article class="panel stat" data-home-outreach data-outreach-total="{{ visible_outreach_count }}" data-outreach-phone="{{ phone_obtained_count }}">
+      <h2 class="stat__label">触达目标</h2>
+      <p class="stat__value">{{ visible_outreach_count }}</p>
+      <p class="panel__text">已拿电话 {{ phone_obtained_count }} 个</p>
+      <a class="btn" href="{% url 'workbench:outreach_list' %}">打开触达工作台</a>
+    </article>
     <article class="panel stat">
       <h2 class="stat__label">评分表版本</h2>
       <p class="stat__value">{{ rubric_version_count }}</p>

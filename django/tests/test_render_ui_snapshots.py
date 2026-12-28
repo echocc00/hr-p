@@ -13,13 +13,18 @@ from hrp.cases.models import Case
 from hrp.firstcall.models import FirstCallNode
 from hrp.leads.models import LeadMatchRun
 from hrp.leads.models import LeadPost
+from hrp.outreach.models import OutreachFact
+from hrp.outreach.models import OutreachLookupCandidate
+from hrp.outreach.models import OutreachSequence
+from hrp.outreach.models import OutreachTarget
 
 pytestmark = pytest.mark.django_db
 
 EXPECTED_NODE_COUNT = 5
+EXPECTED_LOOKUP_CANDIDATES = 3
 
 
-def test_render_ui_snapshots(tmp_path):
+def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
     team = Team.objects.create(name="华东一组", code="east")
     user = User.objects.create_user(
         username="snap", team=team, data_scope=DataScope.SELF
@@ -38,6 +43,25 @@ def test_render_ui_snapshots(tmp_path):
         dedup_key="snap-lead-1",
         source_kind="paste",
     )
+    outreach_target = OutreachTarget.objects.create(
+        team=team,
+        owner=user,
+        created_by=user,
+        name="林嘉",
+        company="某新能源科技",
+        position="算法负责人",
+        email="lin.jia@example.com",
+        linkedin_url="https://www.linkedin.com/in/linjia-demo",
+        github_url="https://github.com/linjia-demo",
+    )
+    OutreachFact.objects.create(
+        target=outreach_target,
+        title="公开演讲：电池寿命预测模型",
+        content="在峰会分享电池寿命预测模型，强调工程落地与线上验证。",
+        source_url="https://example.com/news/linjia-talk",
+        credibility="high",
+        created_by=user,
+    )
     User.objects.create_superuser(
         username="snap_admin", team=team, data_scope=DataScope.ALL
     )
@@ -50,6 +74,7 @@ def test_render_ui_snapshots(tmp_path):
         username="snap",
         with_chain=True,
         with_leads=True,
+        with_outreach=True,
         admin_username="snap_admin",
     )
 
@@ -66,6 +91,9 @@ def test_render_ui_snapshots(tmp_path):
         "leads",
         "lead_import",
         "lead_detail",
+        "outreach_list",
+        "outreach_new",
+        "outreach_detail",
         "admin_login",
         "admin_index",
         "admin_case_list",
@@ -90,6 +118,25 @@ def test_render_ui_snapshots(tmp_path):
     assert "data-evidence-link" in lead_detail
     assert LeadMatchRun.objects.filter(lead=lead).count() == 1
 
+    outreach_html = (out / "outreach_detail.html").read_text(encoding="utf-8")
+    assert "data-fact-form" in outreach_html
+    assert "data-generate-form" in outreach_html
+    assert "data-touch" in outreach_html
+    assert 'data-touch-round="1"' in outreach_html
+    assert 'data-touch-round="4"' in outreach_html
+    assert "data-touch-basis" in outreach_html
+    assert "公开演讲：电池寿命预测模型" in outreach_html
+    assert "data-outreach-lookup" in outreach_html
+    assert "data-lookup-form" in outreach_html
+    assert "data-lookup-candidate" in outreach_html
+    assert "data-candidate-demo" in outreach_html
+    assert "自动查找联系方式" in outreach_html
+    assert OutreachSequence.objects.filter(target=outreach_target).count() == 1
+    lookup_count = OutreachLookupCandidate.objects.filter(
+        target=outreach_target
+    ).count()
+    assert lookup_count == EXPECTED_LOOKUP_CANDIDATES
+
     # 再次运行应保持幂等且不新增版本
     call_command(
         "render_ui_snapshots",
@@ -98,10 +145,16 @@ def test_render_ui_snapshots(tmp_path):
         username="snap",
         with_chain=True,
         with_leads=True,
+        with_outreach=True,
         admin_username="snap_admin",
     )
     assert FirstCallNode.objects.count() == EXPECTED_NODE_COUNT
     assert LeadMatchRun.objects.filter(lead=lead).count() == 1
+    assert OutreachSequence.objects.filter(target=outreach_target).count() == 1
+    assert (
+        OutreachLookupCandidate.objects.filter(target=outreach_target).count()
+        == lookup_count
+    )
 
     login = (out / "login.html").read_text(encoding="utf-8")
     assert "http://127.0.0.1:9999/static/workbench/css/tokens.css" in login
@@ -123,6 +176,9 @@ def test_render_ui_snapshots(tmp_path):
         "leads",
         "lead_import",
         "lead_detail",
+        "outreach_list",
+        "outreach_new",
+        "outreach_detail",
         "admin_login",
         "admin_index",
         "admin_case_list",

@@ -23,6 +23,10 @@ from hrp.integrations.llm import FakeLLMClient
 from hrp.leads import services as lead_services
 from hrp.leads.models import LeadPost
 from hrp.leads.search_providers import FakeSearchProvider
+from hrp.outreach import lookup_providers
+from hrp.outreach import lookup_services as outreach_lookup_services
+from hrp.outreach import services as outreach_services
+from hrp.outreach.models import OutreachTarget
 
 STATIC_RE = re.compile(r'(?P<quote>["\'])/static/')
 SNAPSHOT_RESUME_TEXT = "快照用合成简历\n负责核心服务设计与交付"
@@ -59,12 +63,20 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--with-outreach",
+            action="store_true",
+            help=(
+                "用本地假模型为最前一条可见触达目标生成 4 轮序列草稿"
+                "（幂等：已有序列则跳过）"
+            ),
+        )
+        parser.add_argument(
             "--admin-username",
             default="demo_admin",
             help="用于渲染管理后台快照的 staff 用户名(用户不存在或非 staff 时跳过)",
         )
 
-    def handle(self, *args, **options) -> None:
+    def handle(self, *args, **options) -> None:  # noqa: C901
         out_dir = Path(options["out"])
         out_dir.mkdir(parents=True, exist_ok=True)
         static_base = str(options["static_base"]).rstrip("/")
@@ -84,6 +96,10 @@ class Command(BaseCommand):
         lead = LeadPost.objects.for_user(user).order_by("id").first()
         if options["with_leads"] and lead is not None:
             self._ensure_lead_match(lead, user)
+        outreach_target = OutreachTarget.objects.for_user(user).order_by("id").first()
+        if options["with_outreach"] and outreach_target is not None:
+            self._ensure_outreach_sequence(outreach_target, user)
+            self._ensure_outreach_lookup(outreach_target, user)
 
         manifest = []
         anonymous = Client(SERVER_NAME="127.0.0.1")
@@ -116,6 +132,15 @@ class Command(BaseCommand):
         if lead is not None:
             pages.append(
                 ("lead_detail", reverse("workbench:lead_detail", args=[lead.pk]))
+            )
+        pages.append(("outreach_list", reverse("workbench:outreach_list")))
+        pages.append(("outreach_new", reverse("workbench:outreach_new")))
+        if outreach_target is not None:
+            pages.append(
+                (
+                    "outreach_detail",
+                    reverse("workbench:outreach_detail", args=[outreach_target.pk]),
+                )
             )
         for name, url in pages:
             manifest.append(self._write(out_dir, name, authed.get(url), static_base))
@@ -157,6 +182,9 @@ class Command(BaseCommand):
             "admin_username": admin_user.username if admin_user is not None else None,
             "case_id": case.pk,
             "lead_id": lead.pk if lead is not None else None,
+            "outreach_target_id": (
+                outreach_target.pk if outreach_target is not None else None
+            ),
             "pages": manifest,
         }
         (out_dir / "manifest.json").write_text(
@@ -182,6 +210,25 @@ class Command(BaseCommand):
             ),
         ):
             lead_services.match_lead(lead=lead, user=user)
+
+    def _ensure_outreach_sequence(self, target: OutreachTarget, user) -> None:
+        if target.sequences.exists():
+            return
+        with patch(
+            "hrp.outreach.services.get_llm_client",
+            return_value=FakeLLMClient(),
+        ):
+            outreach_services.generate_sequence(target=target, user=user)
+
+    def _ensure_outreach_lookup(self, target: OutreachTarget, user) -> None:
+        if target.lookup_candidates.exists():
+            return
+        outreach_lookup_services.run_lookup(
+            target=target,
+            user=user,
+            sources=["third_party"],
+            contact_provider=lookup_providers.FakeContactProvider(),
+        )
 
     def _ensure_chain(self, case: Case, user) -> None:
         with patch(

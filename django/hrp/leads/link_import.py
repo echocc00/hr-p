@@ -173,6 +173,11 @@ def _default_fetch(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> FetchedPage
         raise LeadImportError(msg) from exc
 
 
+def fetch_public_page(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> FetchedPage:
+    """公开网页安全抓取入口（自动查找复用；与职位导入共用 SSRF 防护与大小上限）。"""
+    return _default_fetch(url, timeout=timeout)
+
+
 def _coerce_page(result: Any, url: str) -> FetchedPage:
     if isinstance(result, FetchedPage):
         return result

@@ -25,6 +25,7 @@ class LLMError(Exception):
 
 
 MIN_CODE_FENCE_LINES = 2
+OUTREACH_SOCIAL_ROUND = 2
 LEAD_CONFIDENCE_HIGH_HITS = 4
 LEAD_CONFIDENCE_MEDIUM_HITS = 2
 
@@ -262,6 +263,55 @@ class FakeLLMClient:
             }
         )
         return {"candidates": candidates}
+
+    def _build_outreach_sequence(self, payload: dict[str, Any]) -> dict[str, Any]:
+        target = payload.get("target") or {}
+        name = str(target.get("name") or "候选人")
+        company = str(target.get("company") or "贵公司")
+        facts = [f for f in (payload.get("facts") or []) if isinstance(f, dict)]
+        rounds = [r for r in (payload.get("rounds") or []) if isinstance(r, dict)]
+        touches: list[dict[str, Any]] = []
+        for index, spec in enumerate(rounds, start=1):
+            round_no = int(spec.get("round_no") or index)
+            channel = str(spec.get("channel") or "email")
+            goal = str(spec.get("goal") or "")
+            fact = facts[(round_no - 1) % len(facts)] if facts else None
+            fact_id = str(fact.get("id") or "") if fact else ""
+            basis_ids = [fact_id] if fact_id else []
+            if round_no == OUTREACH_SOCIAL_ROUND:
+                # 故意附带白名单外 ID 供服务端对齐丢弃
+                basis_ids = [*basis_ids, "F999"]
+            if fact:
+                fact_title = str(fact.get("title") or "")
+                fact_content = str(fact.get("content") or "")
+                angle = f"{goal}：围绕「{fact_title}」切入"
+                body = (
+                    f"{name}您好，留意到您这边与「{fact_title}」相关——"
+                    f"{fact_content[:80]}。结合{company}的方向，想和您简单交流一下。"
+                )
+                subject = f"关于「{fact_title}」的一点请教"
+                subject_alt = f"想和您确认一件事：{fact_title}"
+            else:
+                angle = f"{goal}：通用表达（未提供事实素材）"
+                body = (
+                    f"{name}您好，冒昧打扰。想结合您近期在{company}的方向"
+                    "简单请教一个问题，不占用太多时间。"
+                )
+                subject = "想和您简短交流一个方向"
+                subject_alt = "关于您近期方向的一点请教"
+            touches.append(
+                {
+                    "round_no": round_no,
+                    "angle": angle,
+                    "subject": subject if channel == "email" else "不应采用的标题",
+                    "subject_alt": subject_alt if channel == "email" else "",
+                    "body": body,
+                    "cta": str(spec.get("default_cta") or "方便的话回复我。"),
+                    "basis_fact_ids": basis_ids,
+                    "status": "confirmed",
+                }
+            )
+        return {"touches": touches, "status": "confirmed"}
 
     def _build_script(self, payload: dict[str, Any]) -> dict[str, Any]:
         upstream = payload.get("upstream") or {}

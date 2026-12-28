@@ -1,0 +1,68 @@
+{
+  "entries": [
+    {
+      "keywords": ["周明"],
+      "candidates": [
+        {
+          "kind": "email",
+          "value": "zhou.ming@example.com",
+          "label": "演示邮箱",
+          "source_url": "https://example.com/team/zhouming",
+          "evidence": "合成演示数据：团队页公开邮箱（仅用于本地演示）"
+        },
+        {
+          "kind": "linkedin",
+          "value": "https://www.linkedin.com/in/zhouming-demo",
+          "label": "领英",
+          "source_url": "https://www.linkedin.com/in/zhouming-demo",
+          "evidence": "合成演示数据：领英主页（仅用于本地演示）"
+        },
+        {
+          "kind": "social",
+          "value": "https://x.com/zhouming_demo",
+          "label": "X（Twitter）",
+          "source_url": "https://x.com/zhouming_demo",
+          "evidence": "合成演示数据：X 主页（仅用于本地演示）"
+        }
+      ]
+    },
+    {
+      "keywords": ["陈岚"],
+      "candidates": [
+        {
+          "kind": "phone",
+          "value": "+86 138 0000 1234",
+          "label": "演示电话",
+          "source_url": "https://example.com/contact",
+          "evidence": "合成演示数据：公开工作电话（仅用于本地演示）"
+        }
+      ]
+    },
+    {
+      "keywords": ["林嘉"],
+      "candidates": [
+        {
+          "kind": "email",
+          "value": "lin.jia@example.com",
+          "label": "演示邮箱",
+          "source_url": "https://example.com/team/linjia",
+          "evidence": "合成演示数据：团队页公开邮箱（仅用于本地演示）"
+        },
+        {
+          "kind": "github",
+          "value": "https://github.com/linjia-demo",
+          "label": "GitHub",
+          "source_url": "https://github.com/linjia-demo",
+          "evidence": "合成演示数据：GitHub 主页（仅用于本地演示）"
+        },
+        {
+          "kind": "social",
+          "value": "https://x.com/linjia_demo",
+          "label": "X（Twitter）",
+          "source_url": "https://x.com/linjia_demo",
+          "evidence": "合成演示数据：X 主页（仅用于本地演示）"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{% extends "workbench/base.html" %}
+{% block title %}触达 - HRP{% endblock title %}
+{% block heading %}触达{% endblock heading %}
+{% block content %}
+  <section class="cards outreach-stats" aria-label="触达统计" data-outreach-stats data-total="{{ stats.total }}" data-active="{{ stats.active }}" data-replied="{{ stats.replied }}" data-phone-obtained="{{ stats.phone_obtained }}">
+    <article class="panel stat">
+      <h2 class="stat__label">目标总数</h2>
+      <p class="stat__value">{{ stats.total }}</p>
+      <a class="btn btn--primary" href="{% url 'workbench:outreach_new' %}">新建目标</a>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">触达中</h2>
+      <p class="stat__value">{{ stats.active }}</p>
+      <p class="panel__text">待触达 {{ stats.new }} · 已拒绝 {{ stats.declined }}</p>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">已回复</h2>
+      <p class="stat__value">{{ stats.replied }}</p>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">已拿电话</h2>
+      <p class="stat__value" data-phone-obtained-count>{{ stats.phone_obtained }}</p>
+      <p class="panel__text">观察性转化 {{ stats.conversion_rate }}%（已拿电话 / 目标总数，仅统计当前可见记录，非行业基准）</p>
+    </article>
+  </section>
+  <section class="panel" aria-labelledby="outreach-filter-heading">
+    <h2 id="outreach-filter-heading" class="panel__title">筛选目标</h2>
+    <form class="form outreach-filters" method="get" action="{% url 'workbench:outreach_list' %}">
+      <div class="field">
+        <label class="field__label" for="outreach-filter-status">状态</label>
+        <select class="field__select" id="outreach-filter-status" name="status">
+          <option value="">全部状态</option>
+          {% for value, label in status_options %}
+            <option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="outreach-filter-q">关键词</label>
+        <input class="field__input" id="outreach-filter-q" name="q" type="search" value="{{ selected_q }}" placeholder="姓名 / 公司 / 职位 / 邮箱 / 电话" />
+      </div>
+      <div class="outreach-actions">
+        <button class="btn btn--primary" type="submit">筛选</button>
+      </div>
+    </form>
+  </section>
+  {% if targets %}
+    <section class="panel" aria-labelledby="outreach-table-heading">
+      <h2 id="outreach-table-heading" class="panel__title">目标列表</h2>
+      <div class="table-wrap">
+        <table class="data-table data-table--stack">
+          <caption class="visually-hidden">可见触达目标列表</caption>
+          <thead>
+            <tr>
+              <th scope="col">目标</th>
+              <th scope="col">已知联系方式</th>
+              <th scope="col">状态</th>
+              <th scope="col">最新序列</th>
+              <th scope="col">负责人</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for target in targets %}
+              <tr data-outreach-id="{{ target.pk }}" data-target-id="{{ target.pk }}" data-target-status="{{ target.status }}">
+                <td data-label="目标">
+                  <strong>{{ target.name }}</strong>
+                  {% if target.company or target.position %}
+                    <div class="chain-muted">{{ target.company|default:"—" }}{% if target.position %} · {{ target.position }}{% endif %}</div>
+                  {% endif %}
+                </td>
+                <td data-label="已知联系方式">
+                  <div class="outreach-channels">
+                    {% if target.email %}<span class="badge">{{ target.email }}</span>{% endif %}
+                    {% if target.linkedin_url %}<span class="badge">领英</span>{% endif %}
+                    {% if target.github_url %}<span class="badge">GitHub</span>{% endif %}
+                    {% if target.phone %}<span class="badge">电话 {{ target.phone }}</span>{% endif %}
+                    {% if not target.email and not target.linkedin_url and not target.github_url and not target.phone %}—{% endif %}
+                  </div>
+                </td>
+                <td data-label="状态"><span class="badge {{ target.badge_class }}">{{ target.get_status_display }}</span></td>
+                <td data-label="最新序列">
+                  {% if target.latest_seq %}
+                    <span class="badge">v{{ target.latest_seq.version }} · {{ target.latest_seq.get_status_display }}</span>
+                    <span class="chain-muted">已发送 {{ target.latest_sent_count }} / 4</span>
+                  {% else %}
+                    <span class="chain-muted">尚未生成</span>
+                  {% endif %}
+                </td>
+                <td data-label="负责人">{% if target.owner %}{{ target.owner.username }}{% else %}未分配{% endif %}</td>
+                <td data-label="操作"><a class="link-action" href="{% url 'workbench:outreach_detail' target.pk %}">打开目标</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <section class="empty-state" aria-labelledby="empty-outreach-heading">
+      <h2 id="empty-outreach-heading" class="empty-state__title">还没有触达目标</h2>
+      <p class="empty-state__text">
+        新建一位只有姓名/公司/方向与公开素材的目标人选，录入已知事实素材后生成 4 轮个性化触达序列；也可运行 <code>uv run python manage.py seed_demo</code> 注入演示目标。
+      </p>
+      <a class="btn btn--primary" href="{% url 'workbench:outreach_new' %}">新建目标</a>
+    </section>
+  {% endif %}
+{% endblock content %}

@@ -100,6 +100,26 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 - 量测（契约 #66 AC-7..10）：上述三页在 360/390/768/1024/1440/1920 六视口截图于 `docs/reviews/2026-12-28-lead-mining-ui/<page>/`，mobile-audit 于 `docs/reviews/2026-12-28-lead-mining-mobile/`；三把审计器 0 Blocker/0 High/0 Medium（源码 0 high）；390 无根文档横向滚动、触控目标 ≥44px、`:focus-visible` 2px 焦点环。
 - 量测（契约 #67 AC-7..10，链接导入 + 实抓）：`lead_import` 在 360/390/768/1024/1440/1920 六视口截图于 `docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/`，mobile-audit 于 `docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/`；源码审计 `docs/reviews/2026-12-28-lead-mining-fetch-ui-source.md`（0 high / 0 medium / 1 既有 low）；六轴评审 `docs/reviews/2026-12-28-lead-mining-fetch-ui-review.md` 与 `...-ui-rubric.json`。
 
+### 4. 多轮个性化触达（outreach，契约 #69）
+
+- 导航入口：工作台侧栏 `#rail-links` 新增「触达」链接（`/outreach/`，`outreach_list` / `outreach_new` / `outreach_detail` 路由下 `aria-current="page"`）；首页 `home` 新增「触达目标」统计卡（可见目标数 / 已拿电话数 + 「打开触达工作台」入口，容器含 `data-home-outreach` / `data-outreach-total` / `data-outreach-phone`）。
+- 目标库 `/outreach/`（`outreach_list`）：4 张白色圆角统计卡（`data-outreach-stats`：目标总数含「新建目标」主按钮、触达中、已回复、已拿电话 + 观察性转化率文字「观察性转化 X%（已拿电话 / 目标总数，仅统计当前可见记录，非行业基准）」）→ 筛选面板（状态 select / 关键词 search，`.outreach-filters` 可换行且 `min-inline-size: 0`）→ 目标列表（复用 `.table-wrap` + `.data-table--stack`，6 列：目标（姓名/公司·职位）/ 已知联系方式（邮箱/领英/GitHub/电话徽标）/ 状态徽标 / 最新序列（版本·状态 + 已发送 n/4）/ 负责人 / 打开目标；每行 `data-outreach-id`/`data-target-id`/`data-target-status`；≤48rem 改 `data-label` 字段行卡片）→ 空态（说明 + 新建按钮）。
+- 新建 `/outreach/new/`（`outreach_new`）：面包屑 + 表单面板（`data-target-form`：姓名（必填）/ 公司 / 职位 / 邮箱 / 领英链接 / GitHub 链接 / 备注，`.outreach-subgrid` 双列可换行 + 「创建目标」主按钮 + 「返回触达列表」）；错误 400 以 `.form-errors[role=alert]` 横幅重渲染并保留已填内容；成功后 PRG `/outreach/<pk>/?notice=target_created`。
+- 详情 `/outreach/<pk>/`（`outreach_detail`）：面包屑 → 目标面板（`data-target-id`/`data-target-status`，姓名 + 状态徽标 + `outreach-meta` 元信息：公司/职位/邮箱/领英/GitHub/电话 `data-phone`/负责人/备注；未停止时显示 `data-result-forms` 三组表单：`data-reply-form` 记录回复、`data-phone-form` 电话必填 + 记录拿到电话、`data-decline-form` 记录拒绝；停止后显示 `data-target-stopped` 说明）→ 最近结果记录（`data-outreach-events`，每条 `data-event-kind`，含电话 `data-event-phone`）→「已知事实素材」面板（`data-fact-list` 各条 `data-fact-id` 含可信度徽标/标题/内容/来源链接/`data-fact-delete-form`；`data-fact-form` 添加：标题/来源链接/可信度 select/内容）→「多轮个性化触达序列」面板（`data-generate-form` 主按钮「生成多轮触达序列」/「重新生成序列」+ 固定节奏说明；目标停止时隐藏表单）→ 最新序列面板（`data-sequence-id`/`data-sequence-status`/`data-sequence-version`：版本标题 + 状态徽标 + 模型提供方/生成时间/确认信息；草稿显示 `data-sequence-confirm-form`「确认序列」）→ 4 轮触达卡片（`article.panel.outreach-touch`，`data-touch` + `data-touch-id`/`data-touch-round`/`data-touch-day`/`data-touch-channel`/`data-touch-status`：头部「第 N 轮 · D{day_offset} · 渠道」+ 状态徽标 + 本轮目标；草稿待执行轮显示 `data-touch-edit-form`（切入角度、邮件轮显示邮件标题/备选标题、正文 textarea、CTA、保存本轮）并在表单下方展示依据；已确认/已发送显示只读 `outreach-meta`（切入角度/邮件标题/备选标题/正文 `data-touch-body`/CTA `data-touch-cta`/个性化依据）；依据列表 `data-touch-basis` 每条 `data-basis-fact` 含事实标题徽标 + 摘要 + 来源链接，空时 `data-basis-generic`「通用（无事实依据）」；已确认且目标触达中且待执行显示 `data-touch-send-form`「标记已发送」与邮件轮 `data-touch-email-send-form`「SMTP 发送邮件（默认关闭）」；skipped 显示已停止说明）→ 历史版本面板（`data-sequence-history`）。所有 POST 成功 PRG 回详情并显示 `data-outreach-notice`（`?notice=target_created|fact_add|fact_delete|generate|touch_edit|confirm|sent|email_sent|reply|phone_obtained|declined`）；错误按 400/404/502 重渲染详情错误横幅 `.form-errors`。
+- 样式：仅 `workbench.css` 末尾追加 `.outreach-stats`/`.outreach-filters`/`.outreach-meta`/`.outreach-actions`/`.outreach-subgrid`/`.outreach-channels`/`.outreach-facts`/`.outreach-fact*`/`.outreach-touch*`/`.outreach-basis*`/`.outreach-edit` 等 token-only 类（无裸色/裸 px 字号/裸圆角/固定像素宽度/`transition: all`），复用既有 `panel`/`cards`/`stat`/`field`/`form`/`btn`/`badge`/`meta-list`/`chain-actions`/`chain-list`/`data-table--stack`。
+- 量测（契约 #69 AC-7..10，2026-12-28 运行结果）：source 41 files 0 high/0 medium/1 low（既有 hover）；design 三页 0 high/0 medium（`outreach_list` 0 findings、`outreach_new` 1 low、`outreach_detail` 2 low）；mobile 三页 0 findings（修复 200% 根字号下依据徽标 `white-space: nowrap` 溢出：给 `.outreach-basis__item .badge`/`.outreach-meta .badge` 加 `max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere`）；review 校验通过（引用 27 张截图，六轴 26/30）。截图于 `docs/reviews/2026-12-28-outreach-ui/<page>/`、`docs/reviews/2026-12-28-outreach-mobile/`；源码审计 `docs/reviews/2026-12-28-outreach-ui-source.md/.json`；评审 `docs/reviews/2026-12-28-outreach-ui-review.md` + `docs/reviews/2026-12-28-outreach-ui-rubric.json`。
+
+### 4.1 自动查找联系方式（lookup，契约 #70）
+
+- 详情页 `/outreach/<pk>/` 在目标面板与最近结果记录之间新增「自动查找联系方式」面板（`data-outreach-lookup`，标题旁徽标 `data-lookup-pending-count`「待确认 N 条」）：说明文字（仅人工触发/候选待核实/不自动采纳/不抓社交平台站内/第三方未配置给提示/社交检索需英文用户名）+ 第三方配置状态 `data-lookup-provider-status`（`未配置第三方数据服务…` 或 `已配置第三方数据服务：http_json|people_data_labs|fake_demo`）+ 表单 `data-lookup-form`：来源勾选 `lookup-sources`（三个 `lookup-source` 复选框 `sources=public_web|third_party|social`，默认全选，各带一句说明）+ `.outreach-subgrid` 双列（公开链接 textarea `lookup-public-urls`「每行一条，最多 5 条」、候选用户名 input `lookup-usernames`「例如 lin.jia, linjia-demo（姓名不能直查）」）+ 主按钮「开始自动查找」。
+- 最近一次查找 `data-lookup-run`（`data-run-id`/`data-run-sources`）：时间 + 来源标签；失败/提示列表 `data-lookup-errors`（`role="status"`），每条 `data-lookup-error` + `data-lookup-error-source="{source}"`，含来源徽标 + 可读中文消息（如 SSRF 拒绝「仅支持公网 http/https 地址…」、未配置第三方「未配置第三方数据服务…」、跳过社交平台站内抓取等）。
+- 待确认候选 `data-lookup-candidates`（每条 `li.lookup-candidate` `data-lookup-candidate` + `data-candidate-id`/`data-candidate-kind`/`data-candidate-source`/`data-candidate-status`）：头部类型徽标 + 来源徽标 + `data-candidate-demo`「演示数据」（provider 以 fake 开头时）+「待核实」徽标 + 标签；值行（邮箱/电话为纯文本 `data-candidate-value`，链接为 `data-candidate-link` 新窗口打开）；元信息「提供方：provider · 来源链接」；证据摘要；操作区 `data-lookup-adopt-form`（按钮文案按类型：采纳邮箱/采纳电话（标记已拿电话）/采纳领英/采纳 GitHub/采纳社交主页）+ `data-lookup-dismiss-form`「忽略」。空态 `data-lookup-empty`。
+- 已处理候选折叠区 `data-lookup-processed`（`<details>`，每条 `data-lookup-processed-item` + 状态徽标 已采纳/已忽略）。目标元信息新增「其他社交主页」`data-social-profiles`（已采纳其他社交主页时显示 `data-social-profile-link` 链接）。
+- 新路由（`workbench/urls.py`，均 POST + CSRF + 登录 + 行级范围校验，跨范围 403 + `permission_denied` 审计，目标不存在 404）：`outreach/<pk>/lookup/`（`outreach_lookup_run`）、`outreach/<pk>/lookup/candidates/<id>/adopt/`（`outreach_lookup_adopt`）、`outreach/<pk>/lookup/candidates/<id>/dismiss/`（`outreach_lookup_dismiss`）。成功 PRG `?notice=lookup_run|lookup_adopt|lookup_dismiss`（`data-outreach-notice`）；失败按 400/404/502 重渲染详情 `.form-errors`（跨目标候选 404「候选不存在」、已忽略再采纳 400「该候选已忽略，不能采纳」、已拒绝目标 400「目标已拒绝，不能采纳联系方式」）。
+- 文案更新：去掉「系统不会自动抓取社交平台或猜测联系方式」，改为「自动查找结果只作为待人工核实候选，不猜测/不拼接；采纳后才写入目标，仍不自动外发。」；`outreach_new.html` 的引导说明同步改为「创建后可在目标详情页使用『自动查找联系方式』获取待人工核实的候选（不会自动采纳、枚举或猜测邮箱与电话）」。
+- 样式：`workbench.css` 末尾追加 `.lookup-sources`/`.lookup-source`/`.lookup-run`/`.lookup-errors`/`.lookup-error`/`.lookup-candidates`/`.lookup-candidate*`/`.lookup-processed` token-only 类（`overflow-wrap: anywhere`、徽标 `max-inline-size: 100%; white-space: normal`，200% 字号不溢出；来源复选框 `inline-size`/`block-size: var(--space-5)`（24px）并 `accent-color: var(--color-accent)`；候选值链接 `inline-flex; min-block-size: var(--space-5)` 满足 24px 触控下限；复用 `panel`/`field`/`form`/`btn`/`badge`/`outreach-actions`/`outreach-subgrid`）。
+- 快照：`render_ui_snapshots --with-outreach`（`UI_SNAPSHOT_WITH_OUTREACH=1`）在生成序列后幂等注入演示候选（`run_lookup(sources=["third_party"], contact_provider=FakeContactProvider())`，仅本地写库、不发外部请求；已有候选则跳过）。
+
 ## Tokens（`tokens.css` 为唯一来源）
 
 | 类别 | token | 值 |
@@ -175,3 +195,32 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
     bash scripts/verify_django_ui_audit.sh review
   ```
   产物落 `docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/`、`docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/`、`docs/reviews/2026-12-28-lead-mining-fetch-ui-source.md/.json`；评审报告与六轴评分落 `docs/reviews/2026-12-28-lead-mining-fetch-ui-review.md`、`...-ui-rubric.json`。
+
+- 多轮个性化触达（契约 #69，AC-7..10，页面 `outreach_list outreach_new outreach_detail`，快照带 `--with-outreach`）：
+  ```bash
+  UI_AUDIT_PREFIX=2026-12-28-outreach bash scripts/verify_django_ui_audit.sh source
+  UI_AUDIT_PREFIX=2026-12-28-outreach UI_AUDIT_PAGES="outreach_list outreach_new outreach_detail" UI_SNAPSHOT_WITH_OUTREACH=1 \
+    bash scripts/verify_django_ui_audit.sh design
+  UI_AUDIT_PREFIX=2026-12-28-outreach UI_AUDIT_PAGES="outreach_list outreach_new outreach_detail" UI_SNAPSHOT_WITH_OUTREACH=1 \
+    bash scripts/verify_django_ui_audit.sh mobile
+  UI_AUDIT_PREFIX=2026-12-28-outreach UI_AUDIT_PAGES="outreach_list outreach_new outreach_detail" UI_SNAPSHOT_WITH_OUTREACH=1 \
+    UI_REVIEW_FILE=docs/reviews/2026-12-28-outreach-ui-review.md \
+    UI_REVIEW_RUBRIC=docs/reviews/2026-12-28-outreach-ui-rubric.json \
+    bash scripts/verify_django_ui_audit.sh review
+  ```
+  产物落 `docs/reviews/2026-12-28-outreach-ui/`（6 视口 report + png）、`docs/reviews/2026-12-28-outreach-mobile/`、`docs/reviews/2026-12-28-outreach-ui-source.md/.json`；评审报告与六轴评分落 `docs/reviews/2026-12-28-outreach-ui-review.md`、`...-ui-rubric.json`。
+
+- 自动查找联系方式（契约 #70，AC-7..10，页面 `outreach_list outreach_new outreach_detail`，快照带 `--with-outreach` 注入演示候选）：
+  ```bash
+  UI_AUDIT_PREFIX=2026-12-28-outreach-lookup bash scripts/verify_django_ui_audit.sh source
+  UI_AUDIT_PREFIX=2026-12-28-outreach-lookup UI_AUDIT_PAGES="outreach_list outreach_new outreach_detail" UI_SNAPSHOT_WITH_OUTREACH=1 \
+    bash scripts/verify_django_ui_audit.sh design
+  UI_AUDIT_PREFIX=2026-12-28-outreach-lookup UI_AUDIT_PAGES="outreach_list outreach_new outreach_detail" UI_SNAPSHOT_WITH_OUTREACH=1 \
+    bash scripts/verify_django_ui_audit.sh mobile
+  UI_AUDIT_PREFIX=2026-12-28-outreach-lookup UI_AUDIT_PAGES="outreach_list outreach_new outreach_detail" UI_SNAPSHOT_WITH_OUTREACH=1 \
+    UI_REVIEW_FILE=docs/reviews/2026-12-28-outreach-lookup-ui-review.md \
+    UI_REVIEW_RUBRIC=docs/reviews/2026-12-28-outreach-lookup-ui-rubric.json \
+    bash scripts/verify_django_ui_audit.sh review
+  ```
+  产物落 `docs/reviews/2026-12-28-outreach-lookup-ui/`（6 视口 report + png）、`docs/reviews/2026-12-28-outreach-lookup-mobile/`、`docs/reviews/2026-12-28-outreach-lookup-ui-source.md/.json`；评审报告与六轴评分落 `docs/reviews/2026-12-28-outreach-lookup-ui-review.md`、`...-ui-rubric.json`。
+

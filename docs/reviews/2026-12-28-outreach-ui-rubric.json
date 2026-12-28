@@ -1,0 +1,177 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2026-12-28T20:30:00.000Z",
+  "subject": "HRP 多轮个性化触达（工作台 outreach 三页 + 首页卡片；warm-tactile 案卷台）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_list/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_list/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_new/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_new/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_new/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "mobile-360.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_detail/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_detail/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_detail/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "laptop-1024.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_detail/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_detail/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-28-outreach-ui/outreach_detail/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-outreach-mobile/outreach_detail/mobile-390-dynamic-type.png",
+      "viewport": 390
+    },
+    {
+      "file": "landscape-844-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-outreach-mobile/outreach_detail/landscape-844-dynamic-type.png",
+      "viewport": 844
+    },
+    {
+      "file": "mobile-390-keyboard.png",
+      "path": "docs/reviews/2026-12-28-outreach-mobile/outreach_new/mobile-390-keyboard.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "path": "docs/reviews/2026-12-28-outreach-mobile/outreach_list/mobile-390-safe-area.png",
+      "viewport": 390
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 5,
+      "evidence": "三页共用同一个「触达案卷 + 人工把关」想法：奶油底 #F0EEE6 + 白纸圆角面板 + 墨色衬线标题 + 陶土强调 + 墨色药丸主操作；目标库是 2×2 统计卡（含仅观察性计数说明）→ 筛选 → 目标表；新建页是一张三列纸面表单；详情页按『目标信息与结果记录 → 已知事实素材 → 生成序列 → 4 轮卡片（草稿可编辑/已确认只读+发送）』线性推进，AI 只填草稿、依据由事实派生，全部沿用既有工作台纸面语言。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 4,
+      "evidence": "outreach_list 1440 顺序清晰：标题「触达」→ 2×2 统计卡（首卡带「新建目标」）→ 筛选（状态/关键词/筛选）→ 目标列表（目标/联系方式/状态/最新序列/负责人/操作）；outreach_new 1440 是大面板三列表单（姓名/公司/职位、邮箱/领英/GitHub、备注）→ 墨色药丸「创建目标」+ ghost 返回；outreach_detail 1440 顺序为目标面板（元信息 + 回复/拿电话/拒绝表单）→ 已知事实素材 → 多轮个性化触达序列（生成）→ 最新序列 v1 → 4 张轮次卡（第 1/2/3/4 轮带 D1/D3/D5/D7 与渠道）；390/768 顺序不变，元信息改单列、目标表改字段行卡片、表单折叠单列。扣分点：detail 信息密度大（1440 全页高 4882px），「生成多轮触达序列」与第 1 轮卡片在首屏之下。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 4,
+      "evidence": "7 档字号、4px 间距与圆角/暖棕阴影一致；本轮修复 200% 根字号下事实标题徽标（white-space: nowrap 撑到 411px）溢出：mobile-audit 三页 0 findings，390 与横屏 844 dynamic-type 均无横向滚动；表单错误/提示横幅、草稿可编辑 vs 已确认只读+发送、停止态提示齐全；残留 low：详情 8 个行内链接 24–43px 触控高度、8/10 面板共享同一 card-kit 签名、新建页 1 个行内链接。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 5,
+      "evidence": "版式与词汇只属于「无电话候选人多轮触达」：已知联系方式（邮箱/领英/GitHub 胶囊）、观察性转化（已拿电话/目标总数，非行业基准）、已知事实素材（可信度徽标+来源链接+删除）、固定 4 轮 D1 邮件 / D3 领英·GitHub / D5 补充价值 / D7 收尾轻推、每轮的切入角度/标题/备选标题/正文/CTA/个性化依据（事实标题+摘要+来源）、标记已发送 / SMTP 默认关闭 / 记录回复·拿到电话·拒绝、序列历史版本；换成别的产品不成立。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 4,
+      "evidence": "单一陶土强调色相（#A84A2E）只落在 logomark、当前导航「触达」、面包屑「触达」、来源/打开链接；主操作（新建目标、筛选、创建目标、记录拿到电话、生成序列、确认序列、标记已发送）为墨色药丸，次操作为 ghost；状态色只作语义（待执行/已发送/已停止、已回复、已拿电话、已拒绝徽标与错误横幅）；无渐变、无新增 hover 规则；扣分为面板统一圆角/阴影密度的 low。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 4,
+      "evidence": "形状有节奏：2×2 统计卡网格、单行筛选表单、软边数据表（≤48rem 字段行卡片）、三列新建表单、详情页元信息 dl + 三列表单组、事实素材卡列表（标题/可信度/来源/正文/删除）、生成说明面板 + 确认条、4 张轮次卡（草稿态含编辑表单 + 下方依据列表；已确认态只读 dl + 发送操作行）、事件列表与序列历史行；4 张轮次卡虽同构但分别标注轮次/D日/渠道/目标，属于有意节奏。"
+    }
+  ],
+  "verdict": "Ship（可交付）：触达三页在 warm-tactile 案卷台上成立，三把尺子 0 high/0 medium，六轴 26/30；下一步可压缩详情页首屏到「生成序列」的距离，并保持行内链接的触控舒适度。",
+  "notes": "沿用 A 案卷台 · Claude 暖色修订（D23），新增触达页签名记录于 django/DESIGN.md §4 与 D34；修复 200% 根字号下依据徽标横向溢出（.outreach-basis__item .badge / .outreach-meta .badge 允许换行）。",
+  "coverage": {
+    "shotsFound": 16,
+    "shotsDir": "docs/reviews/2026-12-28-outreach-ui + docs/reviews/2026-12-28-outreach-mobile",
+    "axes": 6,
+    "note": "Every screenshot listed was opened and reviewed before the sheet was filled in."
+  }
+}

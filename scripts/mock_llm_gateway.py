@@ -634,11 +634,72 @@ def build_lead_match_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return {"candidates": candidates}
 
 
+def build_outreach_sequence_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """构造「多轮个性化触达」outreach_sequence 节点的 4 轮文案载荷。
+
+    从 INPUT_JSON 的 target/facts/valid_fact_ids/rounds 生成 4 轮：邮件轮有标题/备选，
+    社交轮带一个应被忽略的标题；第 2 轮故意附带白名单外 basis ID（F999）与模型越权
+    status 字段，供服务端对齐丢弃（不进入落库依据、不改变草稿状态）。
+    """
+    target = payload.get("target") or {}
+    name = str(target.get("name") or "候选人")
+    company = str(target.get("company") or "贵公司")
+    facts = [f for f in (payload.get("facts") or []) if isinstance(f, dict)]
+    by_id = {str(f.get("id") or ""): f for f in facts if str(f.get("id") or "")}
+    valid_ids = [str(item) for item in (payload.get("valid_fact_ids") or []) if str(item)]
+    rounds = [r for r in (payload.get("rounds") or []) if isinstance(r, dict)]
+    touches: list[dict[str, Any]] = []
+    for index, spec in enumerate(rounds, start=1):
+        round_no = int(spec.get("round_no") or index)
+        channel = str(spec.get("channel") or "email")
+        goal = str(spec.get("goal") or "")
+        fact_id = valid_ids[(round_no - 1) % len(valid_ids)] if valid_ids else ""
+        fact = by_id.get(fact_id) or (facts[0] if facts else None)
+        if fact is not None and not fact_id:
+            fact_id = str(fact.get("id") or "")
+        basis = [fact_id] if fact_id else []
+        if round_no == 2:
+            basis = [*basis, "F999"]
+        if fact is not None:
+            title = str(fact.get("title") or "")
+            content = str(fact.get("content") or "")
+            angle = f"[mock] {goal}：围绕「{title}」切入"
+            body = (
+                f"[mock] {name}您好，看到「{title}」——{content[:80]}。"
+                f"想结合{company}的方向简单交流一下。"
+            )
+            subject = f"[mock] 关于「{title}」的一点请教"
+            subject_alt = f"[mock] 想和您确认一件事：{title}"
+        else:
+            angle = f"[mock] {goal}：通用表达（未提供事实素材）"
+            body = (
+                f"[mock] {name}您好，冒昧打扰。想结合{company}的方向"
+                "简单请教一个问题，不占用太多时间。"
+            )
+            subject = "[mock] 想和您简短交流一个方向"
+            subject_alt = "[mock] 关于您近期方向的一点请教"
+        touches.append(
+            {
+                "round_no": round_no,
+                "angle": angle,
+                "subject": subject if channel == "email" else "[mock] 社交轮不应有标题",
+                "subject_alt": subject_alt if channel == "email" else "",
+                "body": body,
+                "cta": f"[mock] {spec.get('default_cta') or '方便的话回复我。'}",
+                "basis_fact_ids": basis,
+                "status": "confirmed",
+            }
+        )
+    return {"touches": touches, "status": "confirmed"}
+
+
 def build_chain_payload(user_message: str) -> dict[str, Any]:
     """构造「首轮 5 节点链路」各节点的合法 JSON（含 1 条非法来源与未知 key 供对齐验证）。"""
     node, payload = _chain_parse(user_message)
     if node == "lead_match":
         return build_lead_match_payload(payload)
+    if node == "outreach_sequence":
+        return build_outreach_sequence_payload(payload)
     key_pairs = _FIRSTCALL_KEY_RE.findall(user_message)
     # system 与 user 都带模板清单 -> 按 key 去重保序，避免同 key 重复导致对齐失败
     unique_pairs: list[tuple[str, str]] = []

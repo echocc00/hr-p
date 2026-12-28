@@ -1,0 +1,56 @@
+{% extends "workbench/base.html" %}
+{% block title %}新建触达目标 - HRP{% endblock title %}
+{% block heading %}新建触达目标{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:outreach_list' %}">触达</a>
+    <span aria-hidden="true">/</span>
+    <span>新建目标</span>
+  </nav>
+  {% if error_message %}
+    <div class="form-errors" role="alert">{{ error_message }}</div>
+  {% endif %}
+  <section class="panel" aria-labelledby="outreach-new-heading">
+    <h2 id="outreach-new-heading" class="panel__title">目标人选信息</h2>
+    <p class="panel__text">
+      只填写你已知的公开信息与顾问手工整理的信息；创建后可在目标详情页使用「自动查找联系方式」获取待人工核实的候选（不会自动采纳、枚举或猜测邮箱与电话）。姓名必填，其余可稍后补充。
+    </p>
+    <form class="form" method="post" action="{% url 'workbench:outreach_new' %}" data-target-form>
+      {% csrf_token %}
+      <div class="outreach-subgrid">
+        <div class="field">
+          <label class="field__label" for="outreach-name">姓名（必填）</label>
+          <input class="field__input" id="outreach-name" name="name" type="text" value="{{ form_data.name }}" maxlength="100" required />
+        </div>
+        <div class="field">
+          <label class="field__label" for="outreach-company">公司</label>
+          <input class="field__input" id="outreach-company" name="company" type="text" value="{{ form_data.company }}" maxlength="200" />
+        </div>
+        <div class="field">
+          <label class="field__label" for="outreach-position">职位</label>
+          <input class="field__input" id="outreach-position" name="position" type="text" value="{{ form_data.position }}" maxlength="200" />
+        </div>
+        <div class="field">
+          <label class="field__label" for="outreach-email">邮箱</label>
+          <input class="field__input" id="outreach-email" name="email" type="email" value="{{ form_data.email }}" maxlength="254" placeholder="name@example.com" />
+        </div>
+        <div class="field">
+          <label class="field__label" for="outreach-linkedin">领英链接</label>
+          <input class="field__input" id="outreach-linkedin" name="linkedin_url" type="url" value="{{ form_data.linkedin_url }}" maxlength="500" placeholder="https://www.linkedin.com/in/..." />
+        </div>
+        <div class="field">
+          <label class="field__label" for="outreach-github">GitHub 链接</label>
+          <input class="field__input" id="outreach-github" name="github_url" type="url" value="{{ form_data.github_url }}" maxlength="500" placeholder="https://github.com/..." />
+        </div>
+      </div>
+      <div class="field">
+        <label class="field__label" for="outreach-notes">备注</label>
+        <textarea class="field__textarea" id="outreach-notes" name="notes" rows="3" maxlength="2000">{{ form_data.notes }}</textarea>
+      </div>
+      <div class="outreach-actions">
+        <button class="btn btn--primary" type="submit">创建目标</button>
+        <a class="btn btn--ghost" href="{% url 'workbench:outreach_list' %}">返回触达列表</a>
+      </div>
+    </form>
+  </section>
+{% endblock content %}

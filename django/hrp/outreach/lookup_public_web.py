@@ -1,0 +1,554 @@
+# ruff: noqa: RUF001, RUF002, RUF003
+"""自动查找 · A 公开网页：安全抓取（复用 link_import 公网校验）与明示信息抽取。"""
+
+from __future__ import annotations
+
+import re
+import urllib.parse
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from typing import Any
+
+from hrp.leads.importers import LeadImportError
+from hrp.leads.link_import import FetchedPage
+from hrp.leads.link_import import fetch_public_page
+from hrp.leads.link_import import validate_public_url
+from hrp.leads.search_providers import get_search_provider
+
+from .constants import EMAIL_MAX
+from .constants import EMAIL_RE
+from .constants import LOOKUP_EVIDENCE_MAX
+from .constants import LOOKUP_KINDS
+from .constants import LOOKUP_LABEL_MAX
+from .constants import LOOKUP_MAX_PUBLIC_URLS
+from .constants import LOOKUP_VALUE_MAX
+from .constants import PHONE_MAX
+from .constants import PHONE_MAX_DIGITS
+from .constants import PHONE_MIN_DIGITS
+from .constants import PHONE_RE
+from .constants import URL_MAX
+
+SEARCH_LIMIT = 5
+EVIDENCE_SNIPPET_MAX = 200
+MAX_EXTRACTED_CANDIDATES = 60
+ALLOWED_PAGE_CONTENT_TYPES = ("", "text/html", "application/xhtml+xml", "text/plain")
+SHORT_URL_MAX = 90
+MIN_TLD_LEN = 2
+MIN_DOMAIN_LABELS = 2
+MAX_TLD_LEN = 24
+
+SOCIAL_DOMAINS: tuple[str, ...] = (
+    "linkedin.com",
+    "x.com",
+    "twitter.com",
+    "facebook.com",
+    "instagram.com",
+    "weibo.com",
+    "zhihu.com",
+    "maimai.cn",
+    "douyin.com",
+    "xiaohongshu.com",
+    "weixin.qq.com",
+    "t.me",
+    "telegram.me",
+    "bilibili.com",
+    "douban.com",
+)
+SOCIAL_HOST_LABELS: tuple[tuple[str, str], ...] = (
+    ("x.com", "X（Twitter）"),
+    ("twitter.com", "X（Twitter）"),
+    ("facebook.com", "Facebook"),
+    ("instagram.com", "Instagram"),
+    ("weibo.com", "微博"),
+    ("zhihu.com", "知乎"),
+    ("douban.com", "豆瓣"),
+    ("bilibili.com", "哔哩哔哩"),
+    ("t.me", "Telegram"),
+    ("telegram.me", "Telegram"),
+    ("youtube.com", "YouTube"),
+    ("xiaohongshu.com", "小红书"),
+    ("maimai.cn", "脉脉"),
+    ("douyin.com", "抖音"),
+    ("weixin.qq.com", "微信"),
+)
+GITHUB_RESERVED: frozenset[str] = frozenset(
+    {
+        "about",
+        "account",
+        "apps",
+        "codespaces",
+        "collections",
+        "contact",
+        "copilot",
+        "customer-stories",
+        "dashboard",
+        "enterprise",
+        "events",
+        "explore",
+        "features",
+        "issues",
+        "join",
+        "login",
+        "marketplace",
+        "models",
+        "new",
+        "notifications",
+        "orgs",
+        "organizations",
+        "pricing",
+        "pulls",
+        "readme",
+        "resources",
+        "search",
+        "security",
+        "settings",
+        "signup",
+        "site",
+        "solutions",
+        "sponsors",
+        "team",
+        "topics",
+        "trending",
+        "users",
+    }
+)
+FILE_TLDS = frozenset(
+    {
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "svg",
+        "ico",
+        "css",
+        "js",
+        "mjs",
+        "json",
+        "pdf",
+        "zip",
+        "gz",
+        "mp3",
+        "mp4",
+        "mov",
+        "woff",
+        "woff2",
+        "ttf",
+    }
+)
+
+EMAIL_PATTERN = re.compile(EMAIL_RE)
+EMAIL_TEXT_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+PHONE_PATTERN = re.compile(PHONE_RE)
+CN_MOBILE_RE = re.compile(r"(?<!\d)1[3-9]\d(?:[-\s]?\d{4}){2}(?!\d)")
+LANDLINE_RE = re.compile(r"(?<!\d)0\d{2,3}[-\s]?\d{7,8}(?!\d)")
+INTL_PHONE_RE = re.compile(
+    r"(?<![\d+])\+\d{1,3}[\s-]?\d{1,4}[\s-]?\d{3,4}[\s-]?\d{3,4}(?!\d)"
+)
+LINKEDIN_SLUG_RE = re.compile(r"[A-Za-z0-9\-_%]{2,100}")
+GITHUB_USER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
+
+
+@dataclass(frozen=True)
+class PublicWebCandidate:
+    kind: str
+    value: str
+    label: str = ""
+    source_url: str = ""
+    evidence: str = ""
+
+
+@dataclass
+class PublicWebResult:
+    candidates: list[PublicWebCandidate]
+    errors: list[str]
+
+
+class _PageCollector(HTMLParser):
+    """收集标题、可见文本与锚点（跳过 script/style/noscript/template）。"""
+
+    SKIP_TAGS = ("script", "style", "noscript", "template")
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title_parts: list[str] = []
+        self.text_parts: list[str] = []
+        self.hrefs: list[tuple[str, str]] = []
+        self._in_title = False
+        self._skip_depth = 0
+        self._anchor_href: str | None = None
+        self._anchor_text: list[str] = []
+
+    def _flush_anchor(self) -> None:
+        if self._anchor_href is None:
+            return
+        anchor_text = re.sub(r"\s+", " ", "".join(self._anchor_text)).strip()
+        self.hrefs.append((self._anchor_href, anchor_text))
+        self._anchor_href = None
+        self._anchor_text = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        name = tag.lower()
+        if name in self.SKIP_TAGS:
+            self._skip_depth += 1
+            return
+        if name == "title":
+            self._in_title = True
+            return
+        if name == "a":
+            self._flush_anchor()
+            for key, value in attrs:
+                if key.lower() == "href" and value and value.strip():
+                    self._anchor_href = value.strip()
+                    self._anchor_text = []
+                    break
+
+    def handle_endtag(self, tag: str) -> None:
+        name = tag.lower()
+        if name in self.SKIP_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if name == "title":
+            self._in_title = False
+            return
+        if name == "a":
+            self._flush_anchor()
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0:
+            return
+        if self._in_title:
+            self.title_parts.append(data)
+            return
+        stripped = data.strip()
+        if stripped:
+            self.text_parts.append(stripped)
+        if self._anchor_href is not None:
+            self._anchor_text.append(data)
+
+    def finish(self) -> None:
+        self._flush_anchor()
+
+
+def _normalize_host(url: str) -> str:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def is_social_domain(url: str) -> bool:
+    """是否属于不抓取站内页面的社交平台域名（仅作为外链候选）。"""
+    host = _normalize_host(url)
+    if not host:
+        return False
+    for domain in SOCIAL_DOMAINS:
+        if host == domain or host.endswith(f".{domain}"):
+            return True
+    return False
+
+
+def _social_platform(host: str) -> str:
+    for domain, label in SOCIAL_HOST_LABELS:
+        if host == domain or host.endswith(f".{domain}"):
+            return label
+    return ""
+
+
+def _valid_email(raw: str) -> str:  # noqa: PLR0911
+    email = raw.strip().strip("<>()[]\"'.,;:，。；：")
+    if not email or len(email) > EMAIL_MAX:
+        return ""
+    if not EMAIL_PATTERN.fullmatch(email):
+        return ""
+    if not EMAIL_TEXT_RE.fullmatch(email):
+        return ""
+    domain = email.rsplit("@", 1)[1]
+    labels = domain.split(".")
+    if len(labels) < MIN_DOMAIN_LABELS or any(not label for label in labels):
+        return ""
+    tld = labels[-1].lower()
+    if not (MIN_TLD_LEN <= len(tld) <= MAX_TLD_LEN and tld.isalpha()):
+        return ""
+    if tld in FILE_TLDS:
+        return ""
+    return email
+
+
+def _valid_phone(raw: str) -> str:
+    phone = re.sub(r"\s+", " ", raw or "").strip().strip(",;，。；")
+    if not phone or len(phone) > PHONE_MAX:
+        return ""
+    if not PHONE_PATTERN.fullmatch(phone):
+        return ""
+    digits = sum(1 for ch in phone if ch.isdigit())
+    if digits < PHONE_MIN_DIGITS or digits > PHONE_MAX_DIGITS:
+        return ""
+    return phone
+
+
+def _evidence(title: str, snippet: str) -> str:
+    clean = re.sub(r"\s+", " ", snippet or "").strip()
+    text = f"{title}｜{clean}" if title and clean else (title or clean)
+    return text[:EVIDENCE_SNIPPET_MAX]
+
+
+def extract_candidates(  # noqa: C901, PLR0912, PLR0915
+    html: str, page_url: str
+) -> list[PublicWebCandidate]:
+    """从公开页面明示内容抽取邮箱/电话/领英/GitHub/其他社交外链；不猜测/不拼接。"""
+    collector = _PageCollector()
+    collector.feed(html or "")
+    collector.close()
+    collector.finish()
+
+    title = re.sub(r"\s+", " ", "".join(collector.title_parts)).strip()[:80]
+    text = re.sub(r"\s+", " ", " ".join(collector.text_parts)).strip()
+
+    items: list[PublicWebCandidate] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(kind: str, value: str, label: str, snippet: str) -> None:
+        if len(items) >= MAX_EXTRACTED_CANDIDATES:
+            return
+        if kind not in LOOKUP_KINDS:
+            return
+        key = (kind, value)
+        if key in seen:
+            return
+        seen.add(key)
+        items.append(
+            PublicWebCandidate(
+                kind=kind,
+                value=value[:LOOKUP_VALUE_MAX],
+                label=label[:LOOKUP_LABEL_MAX],
+                source_url=page_url[:LOOKUP_VALUE_MAX],
+                evidence=_evidence(title, snippet)[:LOOKUP_EVIDENCE_MAX],
+            )
+        )
+
+    # 1) 外链：mailto / tel / 社交主页
+    for href, anchor in collector.hrefs:
+        lowered = href.lower()
+        if lowered.startswith("mailto:"):
+            raw_email = urllib.parse.unquote(href[7:].split("?", 1)[0])
+            email = _valid_email(raw_email)
+            if email:
+                add("email", email, "公开网页", f"mailto:{email}")
+            continue
+        if lowered.startswith("tel:"):
+            raw_phone = urllib.parse.unquote(href[4:].split("?", 1)[0])
+            phone = _valid_phone(raw_phone)
+            if phone:
+                add("phone", phone, "公开网页", f"tel:{phone}")
+            continue
+        if lowered.startswith(("javascript:", "#", "data:")):
+            continue
+        absolute = urllib.parse.urljoin(page_url, href)
+        parsed = urllib.parse.urlsplit(absolute)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            continue
+        host = _normalize_host(absolute)
+        if host == "linkedin.com" or host.endswith(".linkedin.com"):
+            path = parsed.path or ""
+            if "/in/" not in path:
+                continue
+            slug = path.split("/in/", 1)[1].strip("/").split("/")[0]
+            if not slug or not LINKEDIN_SLUG_RE.fullmatch(slug):
+                continue
+            add(
+                "linkedin",
+                f"https://www.linkedin.com/in/{slug}",
+                "领英",
+                anchor or "领英主页链接",
+            )
+            continue
+        if host == "github.com":
+            segments = [seg for seg in (parsed.path or "").split("/") if seg]
+            if not segments:
+                continue
+            first = segments[0]
+            if first.lower() in GITHUB_RESERVED:
+                continue
+            if not GITHUB_USER_RE.fullmatch(first):
+                continue
+            add(
+                "github",
+                f"https://github.com/{first}",
+                "GitHub",
+                anchor or "GitHub 主页链接",
+            )
+            continue
+        platform = _social_platform(host)
+        if platform:
+            clean_url = absolute.split("#", 1)[0]
+            if len(clean_url) <= URL_MAX:
+                add("social", clean_url, platform, anchor or f"{platform} 主页链接")
+
+    # 2) 文本邮箱（要求完整明示地址，缺域名不产出）
+    for match in EMAIL_TEXT_RE.finditer(text):
+        email = _valid_email(match.group(0))
+        if not email:
+            continue
+        start = max(0, match.start() - 30)
+        end = min(len(text), match.end() + 30)
+        add("email", email, "公开网页", text[start:end])
+
+    # 3) 文本电话（国际号优先，避免被国内手机号规则重复命中）
+    intl_spans: list[tuple[int, int]] = []
+    for match in INTL_PHONE_RE.finditer(text):
+        phone = _valid_phone(match.group(0))
+        if not phone:
+            continue
+        intl_spans.append((match.start(), match.end()))
+        start = max(0, match.start() - 30)
+        end = min(len(text), match.end() + 30)
+        add("phone", phone, "公开网页", text[start:end])
+    for pattern in (CN_MOBILE_RE, LANDLINE_RE):
+        for match in pattern.finditer(text):
+            overlaps = any(
+                s <= match.start() < e or s < match.end() <= e for s, e in intl_spans
+            )
+            if overlaps:
+                continue
+            phone = _valid_phone(match.group(0))
+            if not phone:
+                continue
+            start = max(0, match.start() - 30)
+            end = min(len(text), match.end() + 30)
+            add("phone", phone, "公开网页", text[start:end])
+
+    return items
+
+
+def _short_url(url: str) -> str:
+    clean = url.strip()
+    if len(clean) <= SHORT_URL_MAX:
+        return clean
+    return f"{clean[:SHORT_URL_MAX]}…"
+
+
+def _coerce_page(result: Any, url: str) -> FetchedPage:
+    if isinstance(result, FetchedPage):
+        return result
+    if isinstance(result, str):
+        return FetchedPage(url=url, content_type="text/html", text=result)
+    if isinstance(result, dict):
+        return FetchedPage(
+            url=str(result.get("url") or url),
+            content_type=str(result.get("content_type") or ""),
+            text=str(result.get("text") or ""),
+        )
+    msg = "链接抓取返回结构不合法"
+    raise LeadImportError(msg)
+
+
+def _collect_search_urls(
+    target: Any,
+    *,
+    existing: list[str],
+    errors: list[str],
+    search_provider: Any = None,
+) -> list[str]:
+    if len(existing) >= LOOKUP_MAX_PUBLIC_URLS:
+        return []
+    query = " ".join(
+        str(part).strip()
+        for part in (target.name, target.company, target.position)
+        if str(part or "").strip()
+    )
+    if not query:
+        return []
+    provider = search_provider if search_provider is not None else get_search_provider()
+    try:
+        results = provider.search(query, limit=SEARCH_LIMIT)
+    except Exception as exc:  # noqa: BLE001 - 搜索来源失败不阻断贴入链接
+        message = str(getattr(exc, "message", "") or exc)
+        errors.append(f"公开搜索失败：{message}")
+        return []
+    found: list[str] = []
+    for item in results or []:
+        if not isinstance(item, dict):
+            continue
+        raw_url = str(item.get("url") or "").strip()
+        if not raw_url.lower().startswith(("http://", "https://")):
+            continue
+        if raw_url in existing or raw_url in found:
+            continue
+        if is_social_domain(raw_url):
+            continue
+        if len(existing) + len(found) >= LOOKUP_MAX_PUBLIC_URLS:
+            break
+        found.append(raw_url)
+    return found
+
+
+def collect_public_web_candidates(  # noqa: C901
+    target: Any,
+    *,
+    urls: list[str] | None = None,
+    fetcher: Any = None,
+    search_provider: Any = None,
+) -> PublicWebResult:
+    """抓取公开链接（贴入/搜索返回）并抽取候选；跳过社交平台站内抓取。"""
+    errors: list[str] = []
+    candidates: list[PublicWebCandidate] = []
+    seen: set[tuple[str, str]] = set()
+
+    raw_urls = [str(item).strip() for item in (urls or []) if str(item).strip()]
+    if len(raw_urls) > LOOKUP_MAX_PUBLIC_URLS:
+        errors.append(
+            f"一次最多填写 {LOOKUP_MAX_PUBLIC_URLS} 条公开链接，已忽略多余链接"
+        )
+        raw_urls = raw_urls[:LOOKUP_MAX_PUBLIC_URLS]
+    urls_to_fetch: list[str] = []
+    for raw_url in raw_urls:
+        if raw_url not in urls_to_fetch:
+            urls_to_fetch.append(raw_url)
+
+    search_urls = _collect_search_urls(
+        target,
+        existing=urls_to_fetch,
+        errors=errors,
+        search_provider=search_provider,
+    )
+    urls_to_fetch.extend(search_urls)
+
+    fetch = fetcher or fetch_public_page
+    for raw_url in urls_to_fetch:
+        if is_social_domain(raw_url):
+            errors.append(
+                f"已跳过社交平台站内抓取（{_short_url(raw_url)}）："
+                "请改用社交检索或手工录入"
+            )
+            continue
+        try:
+            safe_url = validate_public_url(raw_url)
+        except LeadImportError as exc:
+            errors.append(f"{_short_url(raw_url)}：{exc.message}")
+            continue
+        try:
+            page = _coerce_page(fetch(safe_url), safe_url)
+        except LeadImportError as exc:
+            errors.append(f"{_short_url(safe_url)}：{exc.message}")
+            continue
+        except Exception as exc:  # noqa: BLE001 - 单链接失败不阻断其他链接
+            errors.append(f"{_short_url(safe_url)}：抓取失败（{exc}）")
+            continue
+        content_type = (page.content_type or "").split(";")[0].strip().lower()
+        if content_type not in ALLOWED_PAGE_CONTENT_TYPES:
+            errors.append(
+                f"{_short_url(safe_url)}：链接返回的不是网页内容"
+                f"（{content_type}），已跳过"
+            )
+            continue
+        page_url = page.url or safe_url
+        for cand in extract_candidates(page.text, page_url):
+            key = (cand.kind, cand.value)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(cand)
+
+    return PublicWebResult(candidates=candidates, errors=errors)

@@ -36,6 +36,7 @@ from hrp.leads.features import build_search_queries
 from hrp.leads.features import extract_features
 from hrp.leads.models import LeadPost
 from hrp.leads.services import LeadError
+from hrp.outreach.models import OutreachTarget
 from hrp.rubric.models import RubricVersion
 
 from .steps import STEP_HINTS
@@ -69,6 +70,11 @@ class HomeView(LoginRequiredMixin, TemplateView):
         context["visible_lead_count"] = visible_leads.count()
         context["pending_lead_count"] = visible_leads.filter(
             status=LeadPost.Status.PENDING_CONFIRM
+        ).count()
+        visible_targets = OutreachTarget.objects.for_user(user)
+        context["visible_outreach_count"] = visible_targets.count()
+        context["phone_obtained_count"] = visible_targets.filter(
+            status=OutreachTarget.Status.PHONE_OBTAINED
         ).count()
         return context
 

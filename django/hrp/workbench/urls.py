@@ -1,5 +1,21 @@
 from django.urls import path
 
+from .outreach_lookup_views import OutreachLookupAdoptView
+from .outreach_lookup_views import OutreachLookupDismissView
+from .outreach_lookup_views import OutreachLookupRunView
+from .outreach_views import OutreachDeclineView
+from .outreach_views import OutreachDetailView
+from .outreach_views import OutreachFactAddView
+from .outreach_views import OutreachFactDeleteView
+from .outreach_views import OutreachGenerateView
+from .outreach_views import OutreachListView
+from .outreach_views import OutreachNewView
+from .outreach_views import OutreachPhoneView
+from .outreach_views import OutreachReplyView
+from .outreach_views import OutreachSequenceConfirmView
+from .outreach_views import OutreachTouchEditView
+from .outreach_views import OutreachTouchEmailSendView
+from .outreach_views import OutreachTouchSendView
 from .views import CaseDetailView
 from .views import CaseListView
 from .views import FirstCallMaterialAddView
@@ -84,4 +100,68 @@ urlpatterns = [
     path("leads/<int:pk>/priority/", LeadPriorityView.as_view(), name="lead_priority"),
     path("leads/<int:pk>/exclude/", LeadExcludeView.as_view(), name="lead_exclude"),
     path("leads/<int:pk>/convert/", LeadConvertView.as_view(), name="lead_convert"),
+    path("outreach/", OutreachListView.as_view(), name="outreach_list"),
+    path("outreach/new/", OutreachNewView.as_view(), name="outreach_new"),
+    path("outreach/<int:pk>/", OutreachDetailView.as_view(), name="outreach_detail"),
+    path(
+        "outreach/<int:pk>/facts/add/",
+        OutreachFactAddView.as_view(),
+        name="outreach_fact_add",
+    ),
+    path(
+        "outreach/<int:pk>/facts/<int:fact_id>/delete/",
+        OutreachFactDeleteView.as_view(),
+        name="outreach_fact_delete",
+    ),
+    path(
+        "outreach/<int:pk>/generate/",
+        OutreachGenerateView.as_view(),
+        name="outreach_generate",
+    ),
+    path(
+        "outreach/<int:pk>/touches/<int:touch_id>/edit/",
+        OutreachTouchEditView.as_view(),
+        name="outreach_touch_edit",
+    ),
+    path(
+        "outreach/<int:pk>/sequences/<int:sequence_id>/confirm/",
+        OutreachSequenceConfirmView.as_view(),
+        name="outreach_sequence_confirm",
+    ),
+    path(
+        "outreach/<int:pk>/touches/<int:touch_id>/send/",
+        OutreachTouchSendView.as_view(),
+        name="outreach_touch_send",
+    ),
+    path(
+        "outreach/<int:pk>/touches/<int:touch_id>/send-email/",
+        OutreachTouchEmailSendView.as_view(),
+        name="outreach_touch_email_send",
+    ),
+    path(
+        "outreach/<int:pk>/reply/", OutreachReplyView.as_view(), name="outreach_reply"
+    ),
+    path(
+        "outreach/<int:pk>/phone/", OutreachPhoneView.as_view(), name="outreach_phone"
+    ),
+    path(
+        "outreach/<int:pk>/decline/",
+        OutreachDeclineView.as_view(),
+        name="outreach_decline",
+    ),
+    path(
+        "outreach/<int:pk>/lookup/",
+        OutreachLookupRunView.as_view(),
+        name="outreach_lookup_run",
+    ),
+    path(
+        "outreach/<int:pk>/lookup/candidates/<int:candidate_id>/adopt/",
+        OutreachLookupAdoptView.as_view(),
+        name="outreach_lookup_adopt",
+    ),
+    path(
+        "outreach/<int:pk>/lookup/candidates/<int:candidate_id>/dismiss/",
+        OutreachLookupDismissView.as_view(),
+        name="outreach_lookup_dismiss",
+    ),
 ]

@@ -1,0 +1,36 @@
+{
+  "problem": "猎头顾问的「触达/拿电话」场景需要一个多轮个性化触达工作台：记录目标人选与事实素材、生成邮件+领英/GitHub 多轮序列并服务端对齐个性化依据、人工确认/记录发送与结果（回复/拿到电话）、查看转化漏斗；不自动外发、不登录社交平台、不抓取联系方式，需嵌入现有 Django 工作台与既有设计系统。",
+  "criteria": [
+    {"id": "license", "weight": 0.25},
+    {"id": "stack_fit", "weight": 0.25},
+    {"id": "capability_fit", "weight": 0.3},
+    {"id": "maintenance", "weight": 0.2}
+  ],
+  "candidates": [
+    {
+      "name": "本仓库自研 hrp/outreach（Django 纵切）",
+      "scores": {"license": 5, "stack_fit": 5, "capability_fit": 4.5, "maintenance": 4.5}
+    },
+    {
+      "name": "coldforge (Makeph/coldforge)",
+      "scores": {"license": 5, "stack_fit": 1.5, "capability_fit": 2, "maintenance": 4},
+      "rejected_reason": "MIT、Python CLI/MCP，仅邮件冷触达（无社交渠道、无 Django 工作台/数据范围/UI 审计体系），无安全停发与人工审阅工作台；接入需另起运行时且无法复用既有 accounts/audit/LLM 适配器。"
+    },
+    {
+      "name": "Linki (moaljumaa/linki)",
+      "scores": {"license": 2, "stack_fit": 1, "capability_fit": 3.5, "maintenance": 3.5},
+      "rejected_reason": "Source-available（非 OSI 许可，受限）；Node.js 栈与 Django 不符；核心依赖领英账号登录/浏览器自动化（账号封禁与平台 ToS 风险，直接违反非目标）。"
+    },
+    {
+      "name": "OutreachAI (outreachai-hq/outreachai)",
+      "scores": {"license": 4.5, "stack_fit": 1, "capability_fit": 3, "maintenance": 2},
+      "rejected_reason": "Apache-2.0 但 Next.js/Prisma + Chrome 扩展注入领英页面自动发送，需外部 AI key 与 SMTP，栈不契合且自动化加好友/私信违反非目标；0 star、早期项目。"
+    },
+    {
+      "name": "OpenOutreach (eracle/OpenOutreach)",
+      "scores": {"license": 4.5, "stack_fit": 1.5, "capability_fit": 2, "maintenance": 3.5},
+      "rejected_reason": "Apache-2.0、Python 但以 Playwright/stealth 抓取并操作领英自动加人发私信，违反不抓取/不自动操作社交平台的非目标；无邮件多轮序列/依据对齐/可交付工作台。"
+    }
+  ],
+  "winner": "本仓库自研 hrp/outreach（Django 纵切）"
+}

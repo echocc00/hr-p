@@ -16,6 +16,8 @@ from hrp.cases.models import Resume
 from hrp.leads.importers import compute_dedup_key
 from hrp.leads.importers import parse_posts
 from hrp.leads.models import LeadPost
+from hrp.outreach.models import OutreachFact
+from hrp.outreach.models import OutreachTarget
 from hrp.rubric.models import RubricCriterion
 from hrp.rubric.models import RubricVersion
 
@@ -174,9 +176,11 @@ class Command(BaseCommand):
         )
 
         self._ensure_leads(consultant=consultant, team=team_hq)
+        self._ensure_outreach(consultant=consultant, team=team_hq)
 
         message = (
-            "演示数据就绪: 2 团队 / 3 用户 / 2 案件 / 1 评分表 / 2 职位线索 "
+            "演示数据就绪: 2 团队 / 3 用户 / 2 案件 / 1 评分表 / "
+            "2 职位线索 / 1 触达目标 "
             f"(用户 demo_consultant, demo_lead, demo_admin; 密码取 {DEMO_PASSWORD_ENV} "
             f"或本地默认值, {DEMO_PASSWORD_NOTE})"
         )
@@ -209,6 +213,45 @@ class Command(BaseCommand):
                     "priority": LeadPost.Priority.MEDIUM,
                 },
             )
+
+    def _ensure_outreach(self, *, consultant: User, team: Team) -> None:
+        target, _ = OutreachTarget.objects.get_or_create(
+            team=team,
+            owner=consultant,
+            name="林嘉",
+            company="某新能源科技",
+            defaults={
+                "position": "算法负责人",
+                "email": "lin.jia@example.com",
+                "linkedin_url": "https://www.linkedin.com/in/linjia-demo",
+                "github_url": "https://github.com/linjia-demo",
+                "notes": "合成脱敏演示目标：电池寿命预测/算法方向，"
+                "用于演示多轮个性化触达流程。",
+                "status": OutreachTarget.Status.NEW,
+            },
+        )
+        OutreachFact.objects.get_or_create(
+            target=target,
+            title="公开演讲：电池寿命预测模型",
+            defaults={
+                "content": "在 2026 新能源汽车算法峰会分享电池寿命预测模型，"
+                "强调工程落地与线上验证。",
+                "source_url": "https://example.com/news/linjia-talk",
+                "credibility": OutreachFact.Credibility.HIGH,
+                "created_by": consultant,
+            },
+        )
+        OutreachFact.objects.get_or_create(
+            target=target,
+            title="开源项目 batlife",
+            defaults={
+                "content": "GitHub 开源电池寿命预测项目，1200+ star，"
+                "含可复现实验脚本。",
+                "source_url": "https://github.com/linjia-demo/batlife",
+                "credibility": OutreachFact.Credibility.MEDIUM,
+                "created_by": consultant,
+            },
+        )
 
     def _ensure_user(self, username: str, *, password: str, fields: dict) -> User:
         user, created = User.objects.get_or_create(username=username, defaults=fields)

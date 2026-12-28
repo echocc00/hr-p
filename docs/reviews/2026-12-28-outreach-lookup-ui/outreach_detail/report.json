@@ -1,0 +1,131 @@
+{
+  "target": "http://127.0.0.1:54242/outreach_detail.html",
+  "findings": [
+    {
+      "severity": "low",
+      "check": "touch-target-comfort",
+      "message": "13 target(s) pass WCAG AA (24px) but sit under the 44px (WCAG AAA / Apple HIG) and 48px (Material Design) platform guidelines.",
+      "detail": "a, a, input, input, input, a",
+      "viewports": [
+        "mobile-360",
+        "mobile-390"
+      ],
+      "judges": null
+    },
+    {
+      "severity": "low",
+      "check": "card-kit",
+      "message": "9/14 rounded/shadowed surfaces share one signature.",
+      "detail": "24px|rgba(88, 68, 44, 0.06) 0px 1px 2px 0px, rgba(88, 68, 44, 0.14) 0px 8px 20px -16px|16px — if this is your one depth mechanism, keep it; otherwise vary the treatment by role (raised, outlined, flat, tinted).",
+      "viewports": [
+        "mobile-360",
+        "mobile-390",
+        "tablet-768",
+        "laptop-1024",
+        "desktop-1440",
+        "wide-1920"
+      ],
+      "judges": null
+    }
+  ],
+  "coverage": {
+    "viewports": [
+      {
+        "name": "mobile-360",
+        "width": 360,
+        "height": 800
+      },
+      {
+        "name": "mobile-390",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "name": "tablet-768",
+        "width": 768,
+        "height": 1024
+      },
+      {
+        "name": "laptop-1024",
+        "width": 1024,
+        "height": 768
+      },
+      {
+        "name": "desktop-1440",
+        "width": 1440,
+        "height": 900
+      },
+      {
+        "name": "wide-1920",
+        "width": 1920,
+        "height": 1080
+      }
+    ],
+    "checksRun": [
+      "page.not-rendered",
+      "horizontal-overflow",
+      "broken-images",
+      "unsized-media",
+      "img-alt",
+      "tap-target",
+      "touch-target-comfort",
+      "focus-visible",
+      "accessible-name",
+      "glyph-only-control",
+      "headings",
+      "heading-order",
+      "viewport-meta",
+      "html-lang",
+      "title",
+      "palette-count",
+      "font-families",
+      "type-scale",
+      "type.scale-unstepped",
+      "type.measure-length",
+      "type.measure-inconsistent",
+      "text-contrast",
+      "contrast-unmeasurable",
+      "clipped-text",
+      "link-text",
+      "card-kit",
+      "slow-transition",
+      "palette.uncommitted",
+      "font-local-unresolved",
+      "console-errors",
+      "evaluate",
+      "pseudo.not-generated",
+      "system.page-spoofs-auditor",
+      "waiver.rejected",
+      "waiver.malformed",
+      "waiver.house-style"
+    ],
+    "thresholdsUsed": {
+      "TAP_TARGET_FAIL": 24,
+      "TAP_TARGET_RECOMMEND": 44,
+      "TAP_TARGET_PLATFORM": 48,
+      "TEXT_CONTRAST_NORMAL": 4.5,
+      "TEXT_CONTRAST_LARGE": 3
+    },
+    "screenshots": 6,
+    "skipped": [],
+    "auditorTrust": {
+      "automated": true,
+      "available": true,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36",
+      "webdriverFlag": true,
+      "headlessInUserAgent": true,
+      "pageTamperedWithAutomationSurface": false,
+      "evidence": [],
+      "note": "This audit ran in an automated browser, so the page could have noticed and shown something else. These fields say whether it did. A page that changes the automation surface makes every other number here describe a screen no person will see."
+    },
+    "note": "Findings are defects this auditor can measure. It does not measure whether the design is good — read the screenshots."
+  },
+  "screenshots": [
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/mobile-360.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/mobile-390.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/tablet-768.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/laptop-1024.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/desktop-1440.png",
+    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-lookup-ui/outreach_detail/wide-1920.png"
+  ]
+}
