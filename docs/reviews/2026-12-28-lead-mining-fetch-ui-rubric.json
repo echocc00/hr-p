@@ -1,0 +1,147 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2026-12-28T13:30:00.000Z",
+  "subject": "HRP 职位线索导入页（链接导入入口；warm-tactile 案卷台）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "mobile-360.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/mobile-390-safe-area.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-keyboard.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/mobile-390-keyboard.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/mobile-390-dynamic-type.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "landscape-844-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/landscape-844-dynamic-type.png",
+      "viewport": 844
+    },
+    {
+      "file": "laptop-1024.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/wide-1920.png",
+      "viewport": 1920
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 4,
+      "evidence": "页面就是案卷台的「导入窗」：奶油底 #F0EEE6 + 单张白纸圆角面板（24px 圆角 + 暖棕轻影）+ 墨色衬线标题 + 陶土面包屑当前项 + 墨色药丸主操作；说明、格式下拉、文本域、按钮按「说清口径 → 选格式 → 贴内容 → 导入」一条动线排布。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 4,
+      "evidence": "1440/1920 落点顺序：页标题「导入职位线索」→ 面包屑「职位线索 / 导入」→ 面板标题「导入猎头发布职位」→ 口径说明 → 导入格式 → 职位内容 → 导入/返回；390 与 768 单列后顺序不变。扣分点：说明段 4 行，视觉权重接近字段标签。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 5,
+      "evidence": "7 档字号、4px 间距、圆角 4/6/10/16/24/999 与暖棕阴影一致；label for 关联导入格式与职位内容；下拉与文本域 390/768/1440 满宽不溢出；200% 根字号 390/844 无横向滚动、无裁切；design-audit 与 mobile-audit 均 {} 0 findings。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 4,
+      "evidence": "文案只属于猎头职位线索导入：猎聘 /a/<id>.shtml 与 /job/<id>.shtml 示例、链接导入拒绝内网/非法地址、缺标题或缺 JD 正文整批拒绝、按外部 ID/来源链接/规范化指纹去重、HTML 快照优先 JSON-LD JobPosting。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 5,
+      "evidence": "全页单一陶土强调只落在 logomark 与面包屑当前项；主操作「导入」为墨色药丸，「返回线索库」为 ghost；无渐变、无新增 hover、无额外色相；select/textarea 复用既有 field 组件。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 3,
+      "evidence": "单页只有「说明 + 表单」两个区块，节奏靠字号（标题 40px/23px、正文 16px、标签 14px）与留白区分；作为单职能导入页够用，但形状种类少于列表/详情页，扣分在变化有限而非失衡。"
+    }
+  ],
+  "verdict": "Ship（可交付）：lead_import 页链接导入入口与说明落位清晰，design/mobile 两把审计 0 findings，源码审计仅 1 条既有 hover low，六轴 25/30；下一步可在说明过长时折叠为「查看口径」。",
+  "notes": "沿用 A 案卷台 · Claude 暖色修订（D23），本轮为 lead_import 增加「链接导入」选项与示例占位、补充链接导入口径说明（D29/D30）；未改设计方向与 token。",
+  "coverage": {
+    "shotsFound": 10,
+    "shotsDir": "docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import + docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import",
+    "axes": 6,
+    "note": "Every screenshot listed was opened and reviewed before the sheet was filled in."
+  }
+}

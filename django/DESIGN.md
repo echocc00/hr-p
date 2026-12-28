@@ -88,6 +88,16 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 - 移动端头部：≤48rem 时 shell 改为 `auto 1fr` 两行网格（消除 rail 空白拉伸），rail 折叠为顶部条，`HRP 工作台` 品牌行与 `导航` 按钮同排；`#rail-links` 展开后占一行。
 - 管理后台：Unfold 通过 `UNFOLD["COLORS"]`（base 50–300 奶油纸/淡边、base 400–950 暖墨可读阶梯；primary 为陶土色系）与 `STYLES` 注入 `workbench/css/admin.css`；后台 `--border-radius` 指向 10px 使 `rounded-default` 控件圆角与工作台一致；登录卡 24px 圆角 + 淡边 + 暖影；站点 logo/主按钮/链接改为陶土深阶以保持 AA；保留 Unfold 自带暗色切换，并在 `html.dark` 下覆盖 `--hrp-admin-*`（paper #262624 / ink #FAF9F5 / muted #B0AEA5 / accent #E08A6B / danger 底 #B3403A；`on-accent` 保持纸白以压住 primary-600 背景），同时把 Unfold 暗色下仍固定在 primary-500 / base-600 的标题、链接、`viewlink`、`text-icon`、`text-icon-action` 与 `dark:text-base-500` 提到可达 AA 的陶土亮阶/暖灰，批量操作栏箭头保持纸白。项目级模板覆盖 `unfold/helpers/navigation_user.html`（用户菜单 `role="menu"` + 键盘可达 + 显示 `username`）与 `unfold/widgets/related_widget_wrapper.html`（关联对象弹层 `role="menu"` + 键盘可达），不改 Unfold 源码。
 
+### 3. 职位线索挖掘（leads，契约 #66 / #67）
+
+- 导航入口：工作台侧栏 `#rail-links` 新增「线索」链接（`/leads/`，`lead_*` 路由下 `aria-current="page"`）；首页 `home` 新增「职位线索」统计卡（可见线索数 / 待确认雇主数 + 「进入线索库」入口）。
+- 线索库 `/leads/`（`lead_list`）：4 张白色圆角统计卡（线索总数含「导入职位线索」主按钮、待确认雇主、已确认雇主、已转案件，衬线大数字）→ 筛选面板（状态 / 优先级 select、关键词 search、墨色药丸「筛选」，`.lead-filters` 可换行且 `min-inline-size: 0`）→ 线索列表（复用 `.table-wrap` + `.data-table--stack`，7 列：职位 / 发布猎头 / 城市/薪资 / 状态徽标 / 优先级 / 负责人 / 打开线索；≤48rem 改 `data-label` 字段行卡片；每行 `data-lead-id`/`data-lead-status`/`data-lead-priority`）→ 空态（说明 + 导入按钮）。导入成功提示 `data-lead-notice`「已导入 N 条线索，跳过重复 M 条。」。
+- 导入 `/leads/import/`（`lead_import`）：面包屑 + 导入面板（`data-import-form`，`导入格式` select 粘贴文本/链接导入/CSV/JSON/HTML 快照 + `职位内容` textarea（说明与 placeholder 含链接导入示例与拒绝内网/非法地址提示） + 墨色药丸「导入」与「返回线索库」）；错误 400 以 `.form-errors[role=alert]` 横幅重渲染并保留已填内容；成功后 PRG `/leads/?imported=N&duplicates=M`。
+- 详情 `/leads/<pk>/`（`lead_detail`）：面包屑 → 线索面板（`data-lead-id`/`data-lead-status`，标题 + 状态徽标 + 优先级/来源徽标 + 已转案件时 `data-case-link`「打开关联案件 LEAD-xxxx」+ `meta-list` 元信息含已确认雇主 `data-confirmed-company`；已确认未转案件时显示 `data-convert-form` 墨色药丸「转为案件」）→「JD 正文」面板 →「JD 特征与搜索查询」面板（职位词/关键词/短语 badge 行 + 城市/学历/年限 + ≤4 条查询列表）→「AI 全网比对」面板（`data-match-form` 主按钮「开始 AI 比对」/「重新比对」+ 最新版本徽标 + 版本/提供方/查询数·结果数·候选数）→ 候选雇主卡（`article.panel.lead-candidate`，`data-candidate` + `data-candidate-id/status/company/confidence/score`；头部序号 + 公司名 + 状态徽标 + `data-candidate-confidence` 置信度徽标 + `data-candidate-score` 匹配分徽标；`.lead-subgrid` 两列：命中点/存疑点列表、证据链接列表 `data-evidence-link`（标题 + 摘要）；操作区 `data-confirm-form`「确认雇主」与 `data-exclude-form`「排除候选」）→「顾问确认与线索处理」面板（`data-manual-form` 手工确认雇主、`data-priority-form` 优先级、`data-lead-exclude-form` 排除线索）。所有 POST 成功 PRG 回详情并显示 `data-lead-notice`（`?notice=match|confirm|exclude|confirm_manual|priority|exclude_lead`）；转案件 302 `/cases/<pk>/`；错误按 400/404/502 重渲染详情错误横幅 `.form-errors`。
+- 样式：仅 `workbench.css` 末尾追加 `.lead-filters` / `.lead-actions` / `.lead-candidate*` / `.lead-subgrid` / `.lead-points` / `.lead-evidence*` 等 token-only 类（无裸色/裸 px 字号/裸圆角/固定像素宽度/`transition: all`），复用既有 `panel`/`cards`/`stat`/`field`/`form`/`btn`/`badge`/`meta-list`/`chain-actions`/`chain-list`/`data-table--stack`。
+- 量测（契约 #66 AC-7..10）：上述三页在 360/390/768/1024/1440/1920 六视口截图于 `docs/reviews/2026-12-28-lead-mining-ui/<page>/`，mobile-audit 于 `docs/reviews/2026-12-28-lead-mining-mobile/`；三把审计器 0 Blocker/0 High/0 Medium（源码 0 high）；390 无根文档横向滚动、触控目标 ≥44px、`:focus-visible` 2px 焦点环。
+- 量测（契约 #67 AC-7..10，链接导入 + 实抓）：`lead_import` 在 360/390/768/1024/1440/1920 六视口截图于 `docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/`，mobile-audit 于 `docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/`；源码审计 `docs/reviews/2026-12-28-lead-mining-fetch-ui-source.md`（0 high / 0 medium / 1 既有 low）；六轴评审 `docs/reviews/2026-12-28-lead-mining-fetch-ui-review.md` 与 `...-ui-rubric.json`。
+
 ## Tokens（`tokens.css` 为唯一来源）
 
 | 类别 | token | 值 |
@@ -136,4 +146,30 @@ Measure:   ① 表面分离：surface #FFFFFF 与 bg #F0EEE6 的 OKLCH ΔL = 0.0
 - 回归门禁：`node "$UI/ci-gate.mjs" --root django --baseline docs/reviews/2026-12-27-claude-warm-baseline.json`（0 新增债务）与 `wiring-inventory.mjs --compare docs/reviews/2026-12-27-claude-warm-baseline.wiring.json --root django`（0 缺失）。
 - 覆盖率：`verification-coverage.mjs --project . --out docs/reviews/2026-12-27-claude-warm-coverage.json --md`。
 - 人工视觉评审落 `docs/reviews/2026-12-27-claude-warm-ui-review.md`（`## 截图路径`、`## 六轴评分`、`## 首屏落点`、`## accent 数量`、`## 是否通用`、`## 遗留问题`），由 `... verify_django_ui_audit.sh review` 校验；六轴评分 `docs/reviews/2026-12-27-claude-warm-ui-rubric.json` 过 `judge-rubric --check`。
-- 工程回归：`uv run pytest -q`、`uv run ruff check --no-fix .`、`uv run ruff format --check .`、`manage.py check`、`makemigrations --check --dry-run`、`bash scripts/verify_django_skeleton_flow.sh`、`bash scripts/verify_firstcall_chain_flow.sh`。
+- 工程回归：`uv run pytest -q`、`uv run ruff check --no-fix .`、`uv run ruff format --check .`、`manage.py check`、`makemigrations --check --dry-run`、`bash scripts/verify_django_skeleton_flow.sh`、`bash scripts/verify_firstcall_chain_flow.sh`、`bash scripts/verify_lead_mining_flow.sh`。
+- 职位线索挖掘（契约 #66，AC-7..10，页面 `home leads lead_import lead_detail`，快照带 `--with-leads`）：
+  ```bash
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining bash scripts/verify_django_ui_audit.sh source
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining UI_AUDIT_PAGES="home leads lead_import lead_detail" UI_SNAPSHOT_WITH_LEADS=1 \
+    bash scripts/verify_django_ui_audit.sh design
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining UI_AUDIT_PAGES="home leads lead_import lead_detail" UI_SNAPSHOT_WITH_LEADS=1 \
+    bash scripts/verify_django_ui_audit.sh mobile
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining UI_AUDIT_PAGES="home leads lead_import lead_detail" UI_SNAPSHOT_WITH_LEADS=1 \
+    UI_REVIEW_FILE=docs/reviews/2026-12-28-lead-mining-ui-review.md \
+    UI_REVIEW_RUBRIC=docs/reviews/2026-12-28-lead-mining-ui-rubric.json \
+    bash scripts/verify_django_ui_audit.sh review
+  ```
+  产物落 `docs/reviews/2026-12-28-lead-mining-ui/`（6 视口 report + png）、`docs/reviews/2026-12-28-lead-mining-mobile/`（安全区/键盘/200% 动态字号）、`docs/reviews/2026-12-28-lead-mining-ui-source.md/.json`；评审报告与六轴评分落 `docs/reviews/2026-12-28-lead-mining-ui-review.md`、`...-ui-rubric.json`。
+- 职位线索挖掘追加（契约 #67，链接导入 + 实抓猎聘，页面 `lead_import`）：
+  ```bash
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining-fetch bash scripts/verify_django_ui_audit.sh source
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining-fetch UI_AUDIT_PAGES="lead_import" UI_SNAPSHOT_WITH_LEADS=1 \
+    bash scripts/verify_django_ui_audit.sh design
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining-fetch UI_AUDIT_PAGES="lead_import" UI_SNAPSHOT_WITH_LEADS=1 \
+    bash scripts/verify_django_ui_audit.sh mobile
+  UI_AUDIT_PREFIX=2026-12-28-lead-mining-fetch UI_AUDIT_PAGES="lead_import" UI_SNAPSHOT_WITH_LEADS=1 \
+    UI_REVIEW_FILE=docs/reviews/2026-12-28-lead-mining-fetch-ui-review.md \
+    UI_REVIEW_RUBRIC=docs/reviews/2026-12-28-lead-mining-fetch-ui-rubric.json \
+    bash scripts/verify_django_ui_audit.sh review
+  ```
+  产物落 `docs/reviews/2026-12-28-lead-mining-fetch-ui/lead_import/`、`docs/reviews/2026-12-28-lead-mining-fetch-mobile/lead_import/`、`docs/reviews/2026-12-28-lead-mining-fetch-ui-source.md/.json`；评审报告与六轴评分落 `docs/reviews/2026-12-28-lead-mining-fetch-ui-review.md`、`...-ui-rubric.json`。

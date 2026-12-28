@@ -1,0 +1,192 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2026-12-28T12:00:00.000Z",
+  "subject": "HRP 职位线索挖掘（工作台 leads 三页 + 首页卡片；warm-tactile 案卷台）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "mobile-360.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/leads/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/home/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/leads/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/lead_import/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/lead_detail/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-mobile/lead_detail/mobile-390-dynamic-type.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-mobile/lead_detail/mobile-390-safe-area.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-keyboard.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-mobile/lead_import/mobile-390-keyboard.png",
+      "viewport": 390
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-mobile/leads/mobile-390-dynamic-type.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/leads/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "tablet-768.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/lead_detail/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "landscape-844-dynamic-type.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-mobile/lead_detail/landscape-844-dynamic-type.png",
+      "viewport": 844
+    },
+    {
+      "file": "laptop-1024.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/leads/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/home/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/leads/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/lead_import/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "desktop-1440.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/lead_detail/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/leads/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "wide-1920.png",
+      "path": "docs/reviews/2026-12-28-lead-mining-ui/lead_detail/wide-1920.png",
+      "viewport": 1920
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 5,
+      "evidence": "三页共用一个「线索案卷台」想法：奶油底 #F0EEE6 + 白纸圆角面板（24/16/10px + 暖棕轻影）+ 墨色衬线标题 + 陶土强调 + 墨色药丸主操作；统计卡、筛选行、软边表格、元信息浅底盒、候选卡两列证据与确认/排除操作，全部沿用既有工作台纸面语言，无新方向漂移。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 4,
+      "evidence": "leads 1440 顺序清晰：标题 → 2×2 统计卡（首卡带「导入职位线索」）→ 单行筛选面板 → 7 列软边表格；lead_detail 顺序为标题/状态 → 元信息 → JD 正文 → 特征与查询 → AI 比对 → 候选卡（序号+公司名+状态/置信度/匹配分+命中/存疑+证据链接+确认/排除）→ 顾问确认与处理 → 比对历史；390 顺序不变、元信息单列、表格改字段行卡片。扣分点：1440×900 首屏在 JD 特征处结束，「开始 AI 比对」需下滚一屏。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 4,
+      "evidence": "7 档字号、4px 间距、圆角 4/6/10/16/24/999 与暖棕阴影一致；徽标胶囊不换行但 200% 根字号下容器可换行，390 与横屏 844 dynamic-type 均 0 溢出；lead_detail 残留 2 条 low（移动端 3 个行内链接高度不足 44px、8 个面板共享同一 card-kit 签名）与源码 1 条既有 hover low；表单错误/提示横幅与 PRG 状态可见。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 5,
+      "evidence": "版式与词汇只属于猎头职位线索：发布猎头/薪酬/经验/学历/来源链接元信息、JD 特征与 ≤4 条搜索查询、AI 比对「搜索 fake · 模型 fake」提供方与版本、候选雇主卡置信度/匹配分/命中点/存疑点/证据链接、手工确认雇主/优先级/排除线索/转为案件与「打开关联案件 LEAD-xxxx」回链；换成别的产品不成立。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 4,
+      "evidence": "单一陶土强调色相（#A84A2E）只落在 logomark、当前导航、面包屑/证据链接与少量描边；主操作（导入、筛选、开始/重新比对、确认雇主、转为案件）为墨色药丸，次操作为 ghost；状态色只作语义（待确认/已确认/已排除徽标、错误横幅）；无渐变、无新增 hover 规则；扣分点为面板统一圆角/阴影密度的 low。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 4,
+      "evidence": "形状有节奏：2×2 统计卡网格、单行筛选表单、7 列软边数据表（≤48rem 字段行卡片）、详情页的元信息 dl、JD 段落、徽标行 + 查询列表、比对信息面板、候选卡（两列 subgrid + 操作行）、双列表单（手工确认 + 优先级）、比对历史行；详情页长但各区角色不同，没有重复同一组件到满屏。"
+    }
+  ],
+  "verdict": "Ship（可交付）：线索库/导入/详情三页在 warm-tactile 案卷台上成立，三把尺子 0 high/0 medium，六轴 26/30；下一步可缩小详情首屏到比对按钮的距离，并保持行内证据链接的触控舒适度。",
+  "notes": "沿用 A 案卷台 · Claude 暖色修订（D23），新增线索页签名记录于 django/DESIGN.md §3 与 D27；修正了筛选面板 flex-direction、统计卡 2×2、元信息 200% 字号溢出与已排除候选残留确认按钮。",
+  "coverage": {
+    "shotsFound": 19,
+    "shotsDir": "docs/reviews/2026-12-28-lead-mining-ui + docs/reviews/2026-12-28-lead-mining-mobile",
+    "axes": 6,
+    "note": "Every screenshot listed was opened and reviewed before the sheet was filled in."
+  }
+}

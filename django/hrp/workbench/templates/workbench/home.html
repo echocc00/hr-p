@@ -9,6 +9,12 @@
       <a class="btn" href="{% url 'workbench:case_list' %}">打开案件列表</a>
     </article>
     <article class="panel stat">
+      <h2 class="stat__label">职位线索</h2>
+      <p class="stat__value">{{ visible_lead_count }}</p>
+      <p class="panel__text">待确认雇主 {{ pending_lead_count }} 条</p>
+      <a class="btn" href="{% url 'workbench:lead_list' %}">打开职位线索</a>
+    </article>
+    <article class="panel stat">
       <h2 class="stat__label">评分表版本</h2>
       <p class="stat__value">{{ rubric_version_count }}</p>
       <a class="btn" href="{% url 'workbench:rubric_list' %}">查看评分表</a>

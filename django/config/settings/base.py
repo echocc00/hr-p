@@ -107,6 +107,7 @@ LOCAL_APPS = [
     "hrp.recording",
     "hrp.verdict",
     "hrp.firstcall",
+    "hrp.leads",
     "hrp.feedback",
     "hrp.integrations",
     "hrp.workbench",

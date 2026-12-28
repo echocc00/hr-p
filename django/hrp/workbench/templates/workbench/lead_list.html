@@ -1,0 +1,99 @@
+{% extends "workbench/base.html" %}
+{% block title %}职位线索 - HRP{% endblock title %}
+{% block heading %}职位线索{% endblock heading %}
+{% block content %}
+  <section class="cards lead-stats" aria-label="线索统计">
+    <article class="panel stat">
+      <h2 class="stat__label">线索总数</h2>
+      <p class="stat__value">{{ stats.total }}</p>
+      <a class="btn" href="{% url 'workbench:lead_import' %}">导入职位线索</a>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">待确认雇主</h2>
+      <p class="stat__value">{{ stats.pending_confirm }}</p>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">已确认雇主</h2>
+      <p class="stat__value">{{ stats.confirmed }}</p>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">已转案件</h2>
+      <p class="stat__value">{{ stats.converted }}</p>
+    </article>
+  </section>
+  {% if notice_message %}
+    <div class="placeholder-note" role="status" data-lead-notice>{{ notice_message }}</div>
+  {% endif %}
+  <section class="panel" aria-labelledby="lead-filter-heading">
+    <h2 id="lead-filter-heading" class="panel__title">筛选线索</h2>
+    <form class="form lead-filters" method="get" action="{% url 'workbench:lead_list' %}">
+      <div class="field">
+        <label class="field__label" for="lead-filter-status">状态</label>
+        <select class="field__select" id="lead-filter-status" name="status">
+          <option value="">全部状态</option>
+          {% for value, label in status_options %}
+            <option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="lead-filter-priority">优先级</label>
+        <select class="field__select" id="lead-filter-priority" name="priority">
+          <option value="">全部优先级</option>
+          {% for value, label in priority_options %}
+            <option value="{{ value }}"{% if selected_priority == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="lead-filter-q">关键词</label>
+        <input class="field__input" id="lead-filter-q" name="q" type="search" value="{{ selected_q }}" placeholder="职位 / 公司 / 城市" />
+      </div>
+      <div class="lead-actions">
+        <button class="btn btn--primary" type="submit">筛选</button>
+      </div>
+    </form>
+  </section>
+  {% if leads %}
+    <section class="panel" aria-labelledby="lead-table-heading">
+      <h2 id="lead-table-heading" class="panel__title">线索列表</h2>
+      <div class="table-wrap">
+        <table class="data-table data-table--stack">
+          <caption class="visually-hidden">可见职位线索列表</caption>
+          <thead>
+            <tr>
+              <th scope="col">职位</th>
+              <th scope="col">发布猎头</th>
+              <th scope="col">城市/薪资</th>
+              <th scope="col">状态</th>
+              <th scope="col">优先级</th>
+              <th scope="col">负责人</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for lead in leads %}
+              <tr data-lead-id="{{ lead.pk }}" data-lead-status="{{ lead.status }}" data-lead-priority="{{ lead.priority }}">
+                <td data-label="职位">{{ lead.title }}</td>
+                <td data-label="发布猎头">{{ lead.publisher|default:"—" }}</td>
+                <td data-label="城市/薪资">{{ lead.city|default:"—" }}{% if lead.salary %} · {{ lead.salary }}{% endif %}</td>
+                <td data-label="状态"><span class="badge {{ lead.badge_class }}">{{ lead.get_status_display }}</span></td>
+                <td data-label="优先级">{{ lead.get_priority_display }}</td>
+                <td data-label="负责人">{% if lead.owner %}{{ lead.owner.username }}{% else %}未分配{% endif %}</td>
+                <td data-label="操作"><a class="link-action" href="{% url 'workbench:lead_detail' lead.pk %}">打开线索</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <section class="empty-state" aria-labelledby="empty-lead-heading">
+      <h2 id="empty-lead-heading" class="empty-state__title">还没有职位线索</h2>
+      <p class="empty-state__text">
+        导入猎聘「猎头发布」职位样例（粘贴文本 / CSV / JSON / HTML 快照），或运行 <code>uv run python manage.py seed_demo</code> 注入演示线索。
+      </p>
+      <a class="btn btn--primary" href="{% url 'workbench:lead_import' %}">导入职位线索</a>
+    </section>
+  {% endif %}
+{% endblock content %}

@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 from __future__ import annotations
 
 import os
@@ -12,8 +13,32 @@ from hrp.accounts.models import User
 from hrp.cases.models import Candidate
 from hrp.cases.models import Case
 from hrp.cases.models import Resume
+from hrp.leads.importers import compute_dedup_key
+from hrp.leads.importers import parse_posts
+from hrp.leads.models import LeadPost
 from hrp.rubric.models import RubricCriterion
 from hrp.rubric.models import RubricVersion
+
+DEMO_LEAD_PASTE = """标题：量化研究员（猎头发布）
+发布猎头：某头部期货资管（匿名猎头）
+城市：上海
+薪资：40-60K
+经验：3-5年
+学历：硕士
+来源：https://example.com/liepin/seed-quant-001
+职位描述：
+负责期货、期权量化策略研究与交易模型开发。
+熟悉 Python 与数据分析，3 年以上相关经验，硕士学历。
+---
+标题：期货研究员（猎头发布）
+发布猎头：某期货公司（匿名猎头）
+城市：上海
+薪资：25-40K
+经验：1-3年
+学历：本科
+来源：https://example.com/liepin/seed-research-002
+职位描述：负责期货品种研究、交易策略支持与研究报告撰写，熟悉商品期货与基本面分析。
+"""
 
 DEMO_PASSWORD_ENV = "HRP_DEMO_PASSWORD"  # noqa: S105
 DEMO_PASSWORD_DEFAULT = "demo-pass-12345"  # noqa: S105
@@ -148,12 +173,42 @@ class Command(BaseCommand):
             },
         )
 
+        self._ensure_leads(consultant=consultant, team=team_hq)
+
         message = (
-            "演示数据就绪: 2 团队 / 3 用户 / 2 案件 / 1 评分表 "
+            "演示数据就绪: 2 团队 / 3 用户 / 2 案件 / 1 评分表 / 2 职位线索 "
             f"(用户 demo_consultant, demo_lead, demo_admin; 密码取 {DEMO_PASSWORD_ENV} "
             f"或本地默认值, {DEMO_PASSWORD_NOTE})"
         )
         self.stdout.write(self.style.SUCCESS(message))
+
+    def _ensure_leads(self, *, consultant: User, team: Team) -> None:
+        items = parse_posts(DEMO_LEAD_PASTE, "paste")
+        for item in items:
+            key = compute_dedup_key(item)
+            LeadPost.objects.get_or_create(
+                team=team,
+                dedup_key=key,
+                defaults={
+                    "owner": consultant,
+                    "created_by": consultant,
+                    "source_kind": LeadPost.SourceKind.PASTE,
+                    "source_url": item.get("source_url", ""),
+                    "external_id": item.get("external_id", ""),
+                    "title": item.get("title", ""),
+                    "publisher": item.get("publisher", ""),
+                    "city": item.get("city", ""),
+                    "salary": item.get("salary", ""),
+                    "experience": item.get("experience", ""),
+                    "education": item.get("education", ""),
+                    "description": item.get("description", ""),
+                    "published_at": item.get("published_at", ""),
+                    "raw_text": DEMO_LEAD_PASTE,
+                    "raw_payload": item,
+                    "status": LeadPost.Status.NEW,
+                    "priority": LeadPost.Priority.MEDIUM,
+                },
+            )
 
     def _ensure_user(self, username: str, *, password: str, fields: dict) -> User:
         user, created = User.objects.get_or_create(username=username, defaults=fields)

@@ -2,7 +2,7 @@
 # UI 审计包装脚本（AC-6/7/8/9）
 # 子命令：source | design | dark | mobile | 1280 | review | all
 # 环境变量覆盖：UI_DESIGN_DIR、NODE_PATH、UI_REVIEW_FILE、UI_REVIEW_RUBRIC、UI_SNAPSHOT_USER、
-#               UI_AUDIT_PREFIX、UI_AUDIT_PAGES、UI_SNAPSHOT_WITH_CHAIN
+#               UI_AUDIT_PREFIX、UI_AUDIT_PAGES、UI_SNAPSHOT_WITH_CHAIN、UI_SNAPSHOT_WITH_LEADS
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -107,6 +107,9 @@ start_server_and_snapshots() {
   local snapshot_extra=()
   if [ "${UI_SNAPSHOT_WITH_CHAIN:-0}" = "1" ]; then
     snapshot_extra+=(--with-chain)
+  fi
+  if [ "${UI_SNAPSHOT_WITH_LEADS:-0}" = "1" ]; then
+    snapshot_extra+=(--with-leads)
   fi
   uv run python manage.py render_ui_snapshots \
     --out "$WORK_DIR/snapshots" \

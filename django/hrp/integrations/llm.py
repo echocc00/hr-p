@@ -25,6 +25,8 @@ class LLMError(Exception):
 
 
 MIN_CODE_FENCE_LINES = 2
+LEAD_CONFIDENCE_HIGH_HITS = 4
+LEAD_CONFIDENCE_MEDIUM_HITS = 2
 
 
 class ModelOutputError(LLMError):
@@ -77,6 +79,8 @@ def _resume_facts(resume_text: str) -> list[dict[str, Any]]:
 
 class FakeLLMClient:
     """本地确定性假模型：不联网，按节点从输入快照构造合法输出。"""
+
+    name = "fake"
 
     def chat_json(self, system: str, user: str) -> dict[str, Any]:
         node, payload = _parse_prompt_markers(user)
@@ -197,6 +201,68 @@ class FakeLLMClient:
             or ["先听再问，不开口推职位"],
         }
 
+    def _build_lead_match(self, payload: dict[str, Any]) -> dict[str, Any]:
+        results = payload.get("results") or []
+        features = payload.get("features") or {}
+        keywords = [str(kw).lower() for kw in (features.get("keywords") or [])]
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            company = str(result.get("company") or "").strip()
+            if not company:
+                continue
+            grouped.setdefault(company, []).append(result)
+        candidates: list[dict[str, Any]] = []
+        for company, rows in grouped.items():
+            evidence = [
+                {
+                    "url": str(row.get("url") or ""),
+                    "title": str(row.get("title") or ""),
+                    "snippet": str(row.get("snippet") or ""),
+                }
+                for row in rows
+                if str(row.get("url") or "").strip()
+            ]
+            if not evidence:
+                continue
+            text = " ".join(
+                f"{row.get('title', '')} {row.get('snippet', '')} {row.get('content', '')}".lower()
+                for row in rows
+            )
+            hits = sum(1 for kw in keywords if kw and kw in text)
+            confidence = (
+                "高"
+                if hits >= LEAD_CONFIDENCE_HIGH_HITS
+                else ("中" if hits >= LEAD_CONFIDENCE_MEDIUM_HITS else "低")
+            )
+            candidates.append(
+                {
+                    "company": company,
+                    "confidence": confidence,
+                    "matched_points": [f"本地假模型：{company} 出现在搜索结果中"],
+                    "mismatched_points": [],
+                    "evidence": evidence,
+                }
+            )
+        # 故意附带一条幻觉候选(不在结果集 + 结果外 URL)供服务端对齐丢弃
+        candidates.append(
+            {
+                "company": "不存在影子公司有限公司",
+                "confidence": "高",
+                "matched_points": ["本地假模型臆测（应被丢弃）"],
+                "mismatched_points": [],
+                "evidence": [
+                    {
+                        "url": "https://evil.example.com/fake-lead",
+                        "title": "不存在影子公司有限公司",
+                        "snippet": "本地假模型臆测",
+                    }
+                ],
+            }
+        )
+        return {"candidates": candidates}
+
     def _build_script(self, payload: dict[str, Any]) -> dict[str, Any]:
         upstream = payload.get("upstream") or {}
         points_out = upstream.get("talking_points") or {}
@@ -271,6 +337,8 @@ def _strip_code_fence(text: str) -> str:
 
 class OpenAICompatibleClient:
     """OpenAI 兼容 ``/chat/completions`` 客户端（stdlib urllib）。"""
+
+    name = "gateway"
 
     def __init__(
         self,

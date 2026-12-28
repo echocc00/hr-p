@@ -1,0 +1,38 @@
+{% extends "workbench/base.html" %}
+{% block title %}导入职位线索 - HRP{% endblock title %}
+{% block heading %}导入职位线索{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:lead_list' %}">职位线索</a>
+    <span aria-hidden="true">/</span>
+    <span>导入</span>
+  </nav>
+  {% if error_message %}
+    <div class="form-errors" role="alert">{{ error_message }}</div>
+  {% endif %}
+  <section class="panel" aria-labelledby="lead-import-heading">
+    <h2 id="lead-import-heading" class="panel__title">导入猎头发布职位</h2>
+    <p class="panel__text">
+      支持粘贴文本（<code>字段：值</code>，多条用 <code>---</code> 分隔）、链接导入（每行一条 http/https 职位链接，如猎聘 <code>/a/&lt;id&gt;.shtml</code> 或 <code>/job/&lt;id&gt;.shtml</code>）、CSV、JSON 与 HTML 快照（优先解析 JSON-LD JobPosting）。链接导入会抓取页面并解析职位，拒绝内网/非法地址；缺标题或缺 JD 正文会被整批拒绝且不落库；重复导入按外部 ID / 来源链接 / 规范化指纹跳过。
+    </p>
+    <form class="form" method="post" action="{% url 'workbench:lead_import' %}" data-import-form>
+      {% csrf_token %}
+      <div class="field">
+        <label class="field__label" for="lead-source-kind">导入格式</label>
+        <select class="field__select" id="lead-source-kind" name="source_kind">
+          {% for value, label in source_kind_options %}
+            <option value="{{ value }}"{% if form_data.source_kind == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="lead-raw-text">职位内容</label>
+        <textarea class="field__textarea" id="lead-raw-text" name="raw_text" rows="12" placeholder="标题：量化研究员（猎头发布）&#10;城市：上海&#10;发布猎头：某匿名猎头&#10;来源：https://example.com/liepin/demo&#10;职位描述：负责期货量化策略研究与交易模型开发。&#10;&#10;链接导入（每行一条）：&#10;https://www.liepin.com/a/12345678.shtml">{{ form_data.raw_text }}</textarea>
+      </div>
+      <div class="chain-actions">
+        <button class="btn btn--primary" type="submit">导入</button>
+        <a class="btn btn--ghost" href="{% url 'workbench:lead_list' %}">返回线索库</a>
+      </div>
+    </form>
+  </section>
+{% endblock content %}

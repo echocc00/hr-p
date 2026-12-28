@@ -1,0 +1,236 @@
+{% extends "workbench/base.html" %}
+{% block title %}{{ lead.title }} - HRP{% endblock title %}
+{% block heading %}{{ lead.title }}{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:lead_list' %}">职位线索</a>
+    <span aria-hidden="true">/</span>
+    <span>{{ lead.title }}</span>
+  </nav>
+  {% if error_message %}
+    <div class="form-errors" role="alert">{{ error_message }}</div>
+  {% endif %}
+  {% if notice_message %}
+    <div class="placeholder-note" role="status" data-lead-notice>{{ notice_message }}</div>
+  {% endif %}
+  <section class="panel" data-lead-id="{{ lead.pk }}" data-lead-status="{{ lead.status }}" aria-labelledby="lead-heading">
+    <div class="panel__head">
+      <h2 id="lead-heading" class="panel__title">{{ lead.title }}</h2>
+      <span class="badge {{ lead.badge_class }}">{{ lead.get_status_display }}</span>
+    </div>
+    <div class="lead-candidate__meta">
+      <span class="badge">优先级 {{ lead.get_priority_display }}</span>
+      <span class="badge">{{ lead.get_source_kind_display }}</span>
+      {% if lead.converted_case %}
+        <a class="link-action" data-case-link href="{% url 'workbench:case_detail' lead.converted_case.pk %}">打开关联案件 {{ lead.converted_case.code }}</a>
+      {% endif %}
+    </div>
+    <dl class="meta-list lead-meta">
+      <dt>发布猎头</dt>
+      <dd>{{ lead.publisher|default:"未填写" }}</dd>
+      <dt>城市</dt>
+      <dd>{{ lead.city|default:"未填写" }}</dd>
+      <dt>薪资</dt>
+      <dd>{{ lead.salary|default:"未填写" }}</dd>
+      <dt>经验要求</dt>
+      <dd>{{ lead.experience|default:"未填写" }}</dd>
+      <dt>学历要求</dt>
+      <dd>{{ lead.education|default:"未填写" }}</dd>
+      <dt>来源链接</dt>
+      <dd>
+        {% if lead.source_url %}
+          <a href="{{ lead.source_url }}" target="_blank" rel="noreferrer noopener">{{ lead.source_url }}</a>
+        {% else %}
+          未填写
+        {% endif %}
+      </dd>
+      <dt>已确认雇主</dt>
+      <dd data-confirmed-company>{{ lead.confirmed_company|default:"尚未确认" }}</dd>
+      <dt>负责人</dt>
+      <dd>{% if lead.owner %}{{ lead.owner.username }}{% else %}未分配{% endif %}</dd>
+    </dl>
+    {% if lead.confirmed_company and lead.status != "converted" %}
+      <div class="chain-actions">
+        <form class="form" method="post" action="{% url 'workbench:lead_convert' lead.pk %}" data-convert-form>
+          {% csrf_token %}
+          <button class="btn btn--primary" type="submit">转为案件</button>
+        </form>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="lead-jd-heading">
+    <h2 id="lead-jd-heading" class="panel__title">JD 正文</h2>
+    <p class="panel__text">{{ lead.description|linebreaksbr }}</p>
+  </section>
+
+  <section class="panel" aria-labelledby="lead-features-heading">
+    <h2 id="lead-features-heading" class="panel__title">JD 特征与搜索查询</h2>
+    <dl class="meta-list lead-meta">
+      <dt>职位词</dt>
+      <dd>
+        {% for term in features.title_terms %}<span class="badge">{{ term }}</span> {% empty %}—{% endfor %}
+      </dd>
+      <dt>关键词</dt>
+      <dd>
+        {% for keyword in features.keywords %}<span class="badge">{{ keyword }}</span> {% empty %}—{% endfor %}
+      </dd>
+      <dt>短语</dt>
+      <dd>
+        {% for phrase in features.phrases %}<span class="badge">{{ phrase }}</span> {% empty %}—{% endfor %}
+      </dd>
+      <dt>城市 / 学历 / 年限</dt>
+      <dd>
+        {{ features.city|default:"—" }} · {{ features.education|default:"—" }} ·
+        {% if features.years %}{{ features.years }} 年{% else %}—{% endif %}
+      </dd>
+      <dt>搜索查询</dt>
+      <dd>
+        <ul class="chain-list">
+          {% for query in queries %}<li>{{ query }}</li>{% endfor %}
+        </ul>
+      </dd>
+    </dl>
+  </section>
+
+  <section class="panel" aria-labelledby="lead-match-heading">
+    <div class="panel__head">
+      <h2 id="lead-match-heading" class="panel__title">AI 全网比对</h2>
+      {% if latest_run %}<span class="badge badge--generated">最新 v{{ latest_run.version }}</span>{% endif %}
+    </div>
+    <p class="panel__text">
+      AI 只给出候选雇主与置信度预判，服务端按本次搜索结果证据重新计算匹配分；最终雇主必须由顾问确认。默认使用本地假搜索与假模型夹具。
+    </p>
+    <form class="form" method="post" action="{% url 'workbench:lead_match' lead.pk %}" data-match-form>
+      {% csrf_token %}
+      <div class="chain-actions">
+        <button class="btn btn--primary" type="submit">{% if latest_run %}重新比对{% else %}开始 AI 比对{% endif %}</button>
+      </div>
+    </form>
+    {% if latest_run %}
+      <dl class="meta-list lead-meta">
+        <dt>版本</dt>
+        <dd>v{{ latest_run.version }}（{{ latest_run.created_at }}）</dd>
+        <dt>提供方</dt>
+        <dd>搜索 {{ latest_run.provider|default:"—" }} · 模型 {{ latest_run.llm_provider|default:"—" }}</dd>
+        <dt>查询数 / 搜索结果数 / 候选数</dt>
+        <dd>{{ latest_run.queries|length }} / {{ latest_run.result_count }} / {{ latest_run.candidate_count }}</dd>
+      </dl>
+    {% else %}
+      <p class="chain-muted">还没有比对记录：点击「开始 AI 比对」生成候选雇主。</p>
+    {% endif %}
+  </section>
+
+  {% for c in candidates %}
+    <article class="panel lead-candidate" data-candidate data-candidate-id="{{ c.pk }}" data-candidate-status="{{ c.status }}" data-candidate-company="{{ c.company }}" data-candidate-confidence="{{ c.confidence }}" data-candidate-score="{{ c.score }}">
+      <div class="lead-candidate__head">
+        <h3 class="lead-candidate__title">{{ c.rank }}. {{ c.company }}</h3>
+        <span class="badge {{ c.badge_class }}">{{ c.get_status_display }}</span>
+        <span class="badge" data-candidate-confidence>置信度 {{ c.get_confidence_display }}</span>
+        <span class="badge" data-candidate-score>匹配分 {{ c.score }}</span>
+      </div>
+      <div class="lead-subgrid">
+        <div>
+          <h4 class="chain-col__title">命中点</h4>
+          <ul class="chain-list lead-points">
+            {% for point in c.matched_points %}
+              <li>{{ point }}</li>
+            {% empty %}
+              <li class="chain-muted">暂无命中点</li>
+            {% endfor %}
+          </ul>
+          {% if c.mismatched_points %}
+            <h4 class="chain-col__title">存疑点</h4>
+            <ul class="chain-list lead-points">
+              {% for point in c.mismatched_points %}
+                <li>{{ point }}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+        <div>
+          <h4 class="chain-col__title">证据链接</h4>
+          <ul class="lead-evidence">
+            {% for e in c.evidence %}
+              <li class="lead-evidence__item">
+                <a data-evidence-link href="{{ e.url }}" target="_blank" rel="noreferrer noopener">{{ e.title|default:e.url }}</a>
+                {% if e.snippet %}<span class="chain-muted">{{ e.snippet|truncatechars:120 }}</span>{% endif %}
+              </li>
+            {% empty %}
+              <li class="chain-muted">暂无证据</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      <div class="lead-actions">
+        {% if c.status == "pending" and lead.status != "converted" and lead.status != "excluded" %}
+          <form class="form" method="post" action="{% url 'workbench:lead_candidate_confirm' lead.pk c.pk %}" data-confirm-form>
+            {% csrf_token %}
+            <button class="btn btn--primary" type="submit">确认雇主</button>
+          </form>
+        {% endif %}
+        {% if c.status != "confirmed" and c.status != "excluded" %}
+          <form class="form" method="post" action="{% url 'workbench:lead_candidate_exclude' lead.pk c.pk %}" data-exclude-form>
+            {% csrf_token %}
+            <button class="btn btn--ghost" type="submit">排除候选</button>
+          </form>
+        {% endif %}
+      </div>
+    </article>
+  {% empty %}
+    {% if latest_run %}
+      <div class="placeholder-note" role="status">本次比对没有找到有证据的候选雇主，可手工确认雇主或稍后重试。</div>
+    {% endif %}
+  {% endfor %}
+
+  <section class="panel" aria-labelledby="lead-actions-heading">
+    <h2 id="lead-actions-heading" class="panel__title">顾问确认与线索处理</h2>
+    {% if lead.status != "converted" %}
+      <div class="lead-subgrid">
+        <form class="form" method="post" action="{% url 'workbench:lead_confirm_manual' lead.pk %}" data-manual-form>
+          {% csrf_token %}
+          <div class="field">
+            <label class="field__label" for="lead-confirm-company">手工确认雇主</label>
+            <input class="field__input" id="lead-confirm-company" name="company" type="text" value="{{ lead.confirmed_company }}" placeholder="填写确认的雇主公司全称" />
+          </div>
+          <div class="chain-actions">
+            <button class="btn" type="submit">手工确认雇主</button>
+          </div>
+        </form>
+        <form class="form" method="post" action="{% url 'workbench:lead_priority' lead.pk %}" data-priority-form>
+          {% csrf_token %}
+          <div class="field">
+            <label class="field__label" for="lead-priority">优先级</label>
+            <select class="field__select" id="lead-priority" name="priority">
+              {% for value, label in priority_options %}
+                <option value="{{ value }}"{% if lead.priority == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="chain-actions">
+            <button class="btn" type="submit">保存优先级</button>
+          </div>
+        </form>
+      </div>
+      <form class="form" method="post" action="{% url 'workbench:lead_exclude' lead.pk %}" data-lead-exclude-form>
+        {% csrf_token %}
+        <div class="chain-actions">
+          <button class="btn btn--ghost" type="submit">排除线索</button>
+        </div>
+      </form>
+    {% else %}
+      <p class="panel__text">该线索已转为案件，不能再修改确认雇主、优先级或排除。</p>
+    {% endif %}
+  </section>
+
+  {% if runs %}
+    <section class="panel" aria-labelledby="lead-runs-heading">
+      <h2 id="lead-runs-heading" class="panel__title">比对历史</h2>
+      <ul class="chain-list">
+        {% for run in runs %}
+          <li>v{{ run.version }} · 搜索 {{ run.provider|default:"—" }} / 模型 {{ run.llm_provider|default:"—" }} · 查询 {{ run.queries|length }} · 结果 {{ run.result_count }} · 候选 {{ run.candidate_count }} · {{ run.created_at }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock content %}

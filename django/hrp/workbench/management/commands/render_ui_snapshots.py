@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 from __future__ import annotations
 
 import json
@@ -19,6 +20,9 @@ from hrp.firstcall.constants import NODE_ORDER
 from hrp.firstcall.models import FirstCallMaterial
 from hrp.firstcall.models import FirstCallNode
 from hrp.integrations.llm import FakeLLMClient
+from hrp.leads import services as lead_services
+from hrp.leads.models import LeadPost
+from hrp.leads.search_providers import FakeSearchProvider
 
 STATIC_RE = re.compile(r'(?P<quote>["\'])/static/')
 SNAPSHOT_RESUME_TEXT = "快照用合成简历\n负责核心服务设计与交付"
@@ -47,6 +51,14 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--with-leads",
+            action="store_true",
+            help=(
+                "用本地假搜索与假模型为最前一条可见线索生成比对与候选"
+                "（幂等：已有 pending 候选则跳过）"
+            ),
+        )
+        parser.add_argument(
             "--admin-username",
             default="demo_admin",
             help="用于渲染管理后台快照的 staff 用户名(用户不存在或非 staff 时跳过)",
@@ -69,6 +81,9 @@ class Command(BaseCommand):
             raise CommandError(msg)
         if options["with_chain"]:
             self._ensure_chain(case, user)
+        lead = LeadPost.objects.for_user(user).order_by("id").first()
+        if options["with_leads"] and lead is not None:
+            self._ensure_lead_match(lead, user)
 
         manifest = []
         anonymous = Client(SERVER_NAME="127.0.0.1")
@@ -95,7 +110,13 @@ class Command(BaseCommand):
                 "first_call_expanded",
                 reverse("workbench:first_call", args=[case.pk]) + "?expand=all",
             ),
+            ("leads", reverse("workbench:lead_list")),
+            ("lead_import", reverse("workbench:lead_import")),
         ]
+        if lead is not None:
+            pages.append(
+                ("lead_detail", reverse("workbench:lead_detail", args=[lead.pk]))
+            )
         for name, url in pages:
             manifest.append(self._write(out_dir, name, authed.get(url), static_base))
 
@@ -135,6 +156,7 @@ class Command(BaseCommand):
             "username": username,
             "admin_username": admin_user.username if admin_user is not None else None,
             "case_id": case.pk,
+            "lead_id": lead.pk if lead is not None else None,
             "pages": manifest,
         }
         (out_dir / "manifest.json").write_text(
@@ -144,6 +166,22 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(f"已渲染 {len(manifest)} 个页面快照到 {out_dir}"),
         )
+
+    def _ensure_lead_match(self, lead: LeadPost, user) -> None:
+        latest = lead_services.latest_run(lead)
+        if latest is not None and latest.candidates.filter(status="pending").exists():
+            return
+        with (
+            patch(
+                "hrp.leads.services.get_llm_client",
+                return_value=FakeLLMClient(),
+            ),
+            patch(
+                "hrp.leads.services.get_search_provider",
+                return_value=FakeSearchProvider(),
+            ),
+        ):
+            lead_services.match_lead(lead=lead, user=user)
 
     def _ensure_chain(self, case: Case, user) -> None:
         with patch(

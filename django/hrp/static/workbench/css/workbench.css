@@ -1549,3 +1549,117 @@ code {
     display: none;
   }
 }
+
+/* 职位线索挖掘（leads）：候选雇主卡、筛选行与证据列表（token-only，无裸色/裸 px） */
+.lead-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lead-filters {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-4);
+}
+
+.lead-filters .field {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.lead-meta {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+}
+
+.lead-meta dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.lead-meta dd > * {
+  min-inline-size: 0;
+}
+
+@media (max-width: 48rem) {
+  .lead-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .lead-meta {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+
+  .lead-meta dt {
+    margin-block-start: var(--space-2);
+  }
+}
+
+.lead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.lead-candidate {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.lead-candidate__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.lead-candidate__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  line-height: var(--line-tight);
+}
+
+.lead-candidate__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-block: var(--space-3);
+}
+
+.lead-subgrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.lead-subgrid > * {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+
+.lead-points {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.lead-evidence {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.lead-evidence__item {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

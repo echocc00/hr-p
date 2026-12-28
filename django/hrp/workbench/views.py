@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 from __future__ import annotations
 
 import re
@@ -26,6 +27,15 @@ from hrp.firstcall.constants import SOURCE_TYPE_LABELS
 from hrp.firstcall.constants import SOURCE_TYPES
 from hrp.firstcall.models import FirstCallMaterial
 from hrp.firstcall.services import NodeError
+from hrp.leads import services as lead_services
+from hrp.leads.constants import PRIORITIES
+from hrp.leads.constants import PRIORITY_LABELS
+from hrp.leads.constants import SOURCE_KIND_LABELS
+from hrp.leads.constants import STATUS_LABELS
+from hrp.leads.features import build_search_queries
+from hrp.leads.features import extract_features
+from hrp.leads.models import LeadPost
+from hrp.leads.services import LeadError
 from hrp.rubric.models import RubricVersion
 
 from .steps import STEP_HINTS
@@ -34,6 +44,17 @@ from .steps import STEP_LABELS
 from .steps import steps_with_state
 
 JUDGMENT_FIELD_RE = re.compile(r"^judgment-(.+)-(verdict|strength|evidence)$")
+
+IMPORT_KINDS: tuple[str, ...] = ("paste", "url", "csv", "json", "html")
+
+LEAD_NOTICES: dict[str, str] = {
+    "match": "AI 比对已执行，请查看候选雇主并确认或排除。",
+    "confirm": "已确认候选雇主。",
+    "exclude": "已排除候选雇主。",
+    "confirm_manual": "已手工确认雇主。",
+    "priority": "优先级已更新。",
+    "exclude_lead": "线索已排除。",
+}
 
 
 class HomeView(LoginRequiredMixin, TemplateView):
@@ -44,6 +65,11 @@ class HomeView(LoginRequiredMixin, TemplateView):
         user = self.request.user
         context["visible_case_count"] = Case.objects.for_user(user).count()
         context["rubric_version_count"] = RubricVersion.objects.count()
+        visible_leads = LeadPost.objects.for_user(user)
+        context["visible_lead_count"] = visible_leads.count()
+        context["pending_lead_count"] = visible_leads.filter(
+            status=LeadPost.Status.PENDING_CONFIRM
+        ).count()
         return context
 
 
@@ -384,3 +410,265 @@ class RubricListView(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         return RubricVersion.objects.prefetch_related("criteria")
+
+
+# ── 职位线索挖掘 (leads) ────────────────────────────────────────────────────
+
+
+class _LeadAccessMixin(LoginRequiredMixin):
+    """Resolve a lead by pk (404 if missing) and enforce row-level data scope (403)."""
+
+    def get_lead(self, pk: int, action: str = "view") -> LeadPost:
+        lead = get_object_or_404(
+            LeadPost.objects.select_related(
+                "owner", "team", "converted_case", "confirmed_candidate", "confirmed_by"
+            ),
+            pk=pk,
+        )
+        assert_can_access(self.request.user, lead, action=action)
+        return lead
+
+
+def _lead_detail_context(
+    lead: LeadPost,
+    *,
+    notice: str = "",
+    error_message: str = "",
+) -> dict[str, Any]:
+    latest = lead_services.latest_run(lead)
+    candidates = list(latest.candidates.all()) if latest is not None else []
+    runs = list(lead.match_runs.order_by("-version", "-id")[:5])
+    features = extract_features(
+        title=lead.title,
+        description=lead.description,
+        city=lead.city,
+        education=lead.education,
+        experience=lead.experience,
+    )
+    queries = build_search_queries(features, city=lead.city, title=lead.title)
+    notice_message = LEAD_NOTICES.get(notice, "")
+    if notice == "match" and latest is not None and latest.candidate_count == 0:
+        notice_message = (
+            "AI 比对完成，但本次未找到有证据的候选雇主，可手工确认或稍后重试。"
+        )
+    return {
+        "lead": lead,
+        "latest_run": latest,
+        "candidates": candidates,
+        "runs": runs,
+        "features": features,
+        "queries": queries,
+        "notice_message": notice_message,
+        "error_message": error_message,
+        "priority_options": [(value, PRIORITY_LABELS[value]) for value in PRIORITIES],
+    }
+
+
+def _render_lead_detail(
+    request: Any,
+    lead: LeadPost,
+    *,
+    error_message: str = "",
+    status: int = 200,
+):
+    context = _lead_detail_context(
+        lead,
+        notice=request.GET.get("notice", ""),
+        error_message=error_message,
+    )
+    return render(request, "workbench/lead_detail.html", context, status=status)
+
+
+def _lead_detail_redirect(lead: LeadPost, notice: str):
+    return redirect(
+        f"{reverse('workbench:lead_detail', args=[lead.pk])}?notice={notice}"
+    )
+
+
+class LeadListView(LoginRequiredMixin, TemplateView):
+    template_name = "workbench/lead_list.html"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        params = self.request.GET
+        selected_status = params.get("status", "").strip()
+        selected_priority = params.get("priority", "").strip()
+        selected_q = params.get("q", "").strip()
+        context["stats"] = lead_services.lead_stats(self.request.user)
+        context["leads"] = lead_services.leads_queryset(
+            self.request.user,
+            status=selected_status,
+            priority=selected_priority,
+            q=selected_q,
+        )
+        context["status_options"] = [
+            (value, STATUS_LABELS[value]) for value in STATUS_LABELS
+        ]
+        context["priority_options"] = [
+            (value, PRIORITY_LABELS[value]) for value in PRIORITIES
+        ]
+        context["selected_status"] = selected_status
+        context["selected_priority"] = selected_priority
+        context["selected_q"] = selected_q
+        imported_raw = params.get("imported", "")
+        duplicates_raw = params.get("duplicates", "")
+        notice_message = ""
+        if imported_raw.isdigit():
+            imported = int(imported_raw)
+            duplicates = int(duplicates_raw) if duplicates_raw.isdigit() else 0
+            notice_message = f"已导入 {imported} 条线索，跳过重复 {duplicates} 条。"
+        context["notice_message"] = notice_message
+        return context
+
+
+class LeadImportView(LoginRequiredMixin, View):
+    template_name = "workbench/lead_import.html"
+
+    def _render(
+        self,
+        request: Any,
+        *,
+        form_data: dict[str, str],
+        error_message: str = "",
+        status: int = 200,
+    ):
+        context = {
+            "source_kind_options": [
+                (value, SOURCE_KIND_LABELS[value]) for value in IMPORT_KINDS
+            ],
+            "form_data": form_data,
+            "error_message": error_message,
+        }
+        return render(request, self.template_name, context, status=status)
+
+    def get(self, request: Any):
+        return self._render(
+            request,
+            form_data={"source_kind": IMPORT_KINDS[0], "raw_text": ""},
+        )
+
+    def post(self, request: Any):
+        source_kind = request.POST.get("source_kind", "").strip()
+        raw_text = request.POST.get("raw_text", "")
+        try:
+            result = lead_services.import_posts(
+                raw_text=raw_text, source_kind=source_kind, user=request.user
+            )
+        except LeadError as exc:
+            return self._render(
+                request,
+                form_data={"source_kind": source_kind, "raw_text": raw_text},
+                error_message=exc.message,
+                status=exc.status,
+            )
+        url = reverse("workbench:lead_list")
+        return redirect(
+            f"{url}?imported={result.imported}&duplicates={result.duplicates}"
+        )
+
+
+class LeadDetailView(_LeadAccessMixin, DetailView):
+    template_name = "workbench/lead_detail.html"
+    context_object_name = "lead"
+
+    def get_object(self, queryset=None) -> LeadPost:
+        return self.get_lead(self.kwargs["pk"])
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        context = super().get_context_data(**kwargs)
+        context.update(
+            _lead_detail_context(self.object, notice=self.request.GET.get("notice", ""))
+        )
+        return context
+
+
+class LeadMatchView(_LeadAccessMixin, View):
+    def post(self, request: Any, pk: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            lead_services.match_lead(lead=lead, user=request.user)
+        except LeadError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        return _lead_detail_redirect(lead, "match")
+
+
+class LeadCandidateConfirmView(_LeadAccessMixin, View):
+    def post(self, request: Any, pk: int, candidate_id: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            lead_services.confirm_candidate(
+                lead=lead, candidate_id=candidate_id, user=request.user
+            )
+        except LeadError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        return _lead_detail_redirect(lead, "confirm")
+
+
+class LeadCandidateExcludeView(_LeadAccessMixin, View):
+    def post(self, request: Any, pk: int, candidate_id: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            lead_services.exclude_candidate(
+                lead=lead, candidate_id=candidate_id, user=request.user
+            )
+        except LeadError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        return _lead_detail_redirect(lead, "exclude")
+
+
+class LeadConfirmManualView(_LeadAccessMixin, View):
+    def post(self, request: Any, pk: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            lead_services.confirm_manual_company(
+                lead=lead, company=request.POST.get("company", ""), user=request.user
+            )
+        except LeadError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        return _lead_detail_redirect(lead, "confirm_manual")
+
+
+class LeadPriorityView(_LeadAccessMixin, View):
+    def post(self, request: Any, pk: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            lead_services.set_priority(
+                lead=lead, priority=request.POST.get("priority", ""), user=request.user
+            )
+        except LeadError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        return _lead_detail_redirect(lead, "priority")
+
+
+class LeadExcludeView(_LeadAccessMixin, View):
+    def post(self, request: Any, pk: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            lead_services.exclude_lead(lead=lead, user=request.user)
+        except LeadError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        return _lead_detail_redirect(lead, "exclude_lead")
+
+
+class LeadConvertView(_LeadAccessMixin, View):
+    def post(self, request: Any, pk: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            case = lead_services.convert_to_case(lead=lead, user=request.user)
+        except LeadError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        return redirect("workbench:case_detail", case.pk)

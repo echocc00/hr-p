@@ -549,9 +549,96 @@ def _chain_parse(user_message: str) -> tuple[str, dict[str, Any]]:
     return node, payload if isinstance(payload, dict) else {}
 
 
+def build_lead_match_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """构造「职位线索挖掘」lead_match 节点的候选雇主载荷。
+
+    从 INPUT_JSON 的 results 构造 grounded 候选（公司出现在结果、证据 URL 来自结果），
+    并故意附带两类非法候选供服务端对齐丢弃：
+    ① 公司不在结果集 + URL 不在结果集的幻觉候选；
+    ② 公司存在于结果集但证据 URL 不在结果集的候选。
+    """
+    results = payload.get("results") or []
+    features = payload.get("features") or {}
+    keywords = [str(kw).lower() for kw in (features.get("keywords") or [])]
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    first_url = ""
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        company = str(result.get("company") or "").strip()
+        url = str(result.get("url") or "").strip()
+        if not first_url and url:
+            first_url = url
+        if company and url:
+            grouped.setdefault(company, []).append(result)
+    candidates: list[dict[str, Any]] = []
+    for company, rows in grouped.items():
+        evidence = [
+            {
+                "url": str(row.get("url") or ""),
+                "title": str(row.get("title") or ""),
+                "snippet": str(row.get("snippet") or ""),
+            }
+            for row in rows
+            if str(row.get("url") or "").strip()
+        ]
+        if not evidence:
+            continue
+        text = " ".join(
+            f"{row.get('title', '')} {row.get('snippet', '')} {row.get('content', '')}".lower()
+            for row in rows
+        )
+        hits = sum(1 for kw in keywords if kw and kw in text)
+        confidence = "高" if hits >= 4 else ("中" if hits >= 2 else "低")
+        candidates.append(
+            {
+                "company": company,
+                "confidence": confidence,
+                "matched_points": [f"[mock] {company} 出现在本次搜索结果中"],
+                "mismatched_points": [],
+                "evidence": evidence,
+            }
+        )
+    if grouped and first_url:
+        first_company = next(iter(grouped))
+        candidates.append(
+            {
+                "company": first_company,
+                "confidence": "高",
+                "matched_points": ["[mock] 非法证据 URL（应被丢弃）"],
+                "mismatched_points": [],
+                "evidence": [
+                    {
+                        "url": "https://evil.example.com/not-in-results",
+                        "title": "[mock] 结果集外链接",
+                        "snippet": "[mock] 应被丢弃",
+                    }
+                ],
+            }
+        )
+    candidates.append(
+        {
+            "company": "不存在影子公司有限公司",
+            "confidence": "高",
+            "matched_points": ["[mock] 幻觉候选（应被丢弃）"],
+            "mismatched_points": [],
+            "evidence": [
+                {
+                    "url": "https://evil.example.com/fake-lead",
+                    "title": "不存在影子公司有限公司",
+                    "snippet": "[mock] 模型臆测",
+                }
+            ],
+        }
+    )
+    return {"candidates": candidates}
+
+
 def build_chain_payload(user_message: str) -> dict[str, Any]:
     """构造「首轮 5 节点链路」各节点的合法 JSON（含 1 条非法来源与未知 key 供对齐验证）。"""
     node, payload = _chain_parse(user_message)
+    if node == "lead_match":
+        return build_lead_match_payload(payload)
     key_pairs = _FIRSTCALL_KEY_RE.findall(user_message)
     # system 与 user 都带模板清单 -> 按 key 去重保序，避免同 key 重复导致对齐失败
     unique_pairs: list[tuple[str, str]] = []
