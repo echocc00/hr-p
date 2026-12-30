@@ -7,6 +7,8 @@ from typing import Any
 
 from django.views import View
 
+from hrp.integrations.long_tasks import LongTaskBusyError
+from hrp.integrations.long_tasks import long_task_slot
 from hrp.outreach import lookup_services
 from hrp.outreach.errors import OutreachError
 
@@ -19,12 +21,17 @@ class OutreachLookupRunView(_OutreachAccessMixin, View):
     def post(self, request: Any, pk: int):
         target = self.get_target(pk, action="update")
         try:
-            lookup_services.run_lookup(
-                target=target,
-                user=request.user,
-                sources=list(request.POST.getlist("sources")),
-                public_urls=request.POST.get("public_urls", ""),
-                usernames=request.POST.get("usernames", ""),
+            with long_task_slot():
+                lookup_services.run_lookup(
+                    target=target,
+                    user=request.user,
+                    sources=list(request.POST.getlist("sources")),
+                    public_urls=request.POST.get("public_urls", ""),
+                    usernames=request.POST.get("usernames", ""),
+                )
+        except LongTaskBusyError as exc:
+            return _render_outreach_detail(
+                request, target, error_message=exc.message, status=exc.status
             )
         except OutreachError as exc:
             return _render_outreach_detail(

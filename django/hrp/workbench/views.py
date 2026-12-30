@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import nullcontext
 from typing import Any
 
 from django.contrib.auth import views as auth_views
@@ -27,6 +28,8 @@ from hrp.firstcall.constants import SOURCE_TYPE_LABELS
 from hrp.firstcall.constants import SOURCE_TYPES
 from hrp.firstcall.models import FirstCallMaterial
 from hrp.firstcall.services import NodeError
+from hrp.integrations.long_tasks import LongTaskBusyError
+from hrp.integrations.long_tasks import long_task_slot
 from hrp.leads import services as lead_services
 from hrp.leads.constants import PRIORITIES
 from hrp.leads.constants import PRIORITY_LABELS
@@ -352,8 +355,9 @@ class FirstCallSocialSearchView(_CaseAccessMixin, View):
         result: Any = None
         error_message = ""
         try:
-            result = social_search.search_accounts(raw_query)
-        except social_search.SocialSearchError as exc:
+            with long_task_slot():
+                result = social_search.search_accounts(raw_query)
+        except (social_search.SocialSearchError, LongTaskBusyError) as exc:
             error_message = exc.message
         if request.headers.get("HX-Request") == "true":
             context = {
@@ -556,11 +560,13 @@ class LeadImportView(LoginRequiredMixin, View):
     def post(self, request: Any):
         source_kind = request.POST.get("source_kind", "").strip()
         raw_text = request.POST.get("raw_text", "")
+        slot = long_task_slot() if source_kind == "url" else nullcontext()
         try:
-            result = lead_services.import_posts(
-                raw_text=raw_text, source_kind=source_kind, user=request.user
-            )
-        except LeadError as exc:
+            with slot:
+                result = lead_services.import_posts(
+                    raw_text=raw_text, source_kind=source_kind, user=request.user
+                )
+        except (LeadError, LongTaskBusyError) as exc:
             return self._render(
                 request,
                 form_data={"source_kind": source_kind, "raw_text": raw_text},

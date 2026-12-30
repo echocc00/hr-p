@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import smtplib
+import ssl
 
 import pytest
 
@@ -125,8 +126,8 @@ def test_smtp_sender_success_uses_login_and_send_message(monkeypatch):
         def __init__(self, host, port, timeout=None):
             calls.append(("init", host, port, timeout))
 
-        def starttls(self):
-            calls.append(("starttls",))
+        def starttls(self, *, context=None):
+            calls.append(("starttls", context))
 
         def login(self, username, password):
             calls.append(("login", username, password))
@@ -160,7 +161,12 @@ def test_smtp_sender_success_uses_login_and_send_message(monkeypatch):
     )
     sender.send(to="candidate@example.com", subject="主题", body="正文内容")
     assert ("init", "smtp.example.com", 587, 3.0) in calls
-    assert ("starttls",) in calls
+    starttls_calls = [call for call in calls if call[0] == "starttls"]
+    assert len(starttls_calls) == 1
+    context = starttls_calls[0][1]
+    assert context is not None
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
     assert ("login", "mailer", "pw") in calls
     sent = [call for call in calls if call[0] == "send"]
     assert len(sent) == 1
@@ -175,7 +181,7 @@ def test_smtp_sender_failure_maps_to_send_error_without_password(monkeypatch):
         def __init__(self, host, port, timeout=None):
             pass
 
-        def starttls(self):
+        def starttls(self, *, context=None):
             msg = "tls failure"
             raise smtplib.SMTPException(msg)
 
@@ -341,7 +347,7 @@ def test_configured_sender_via_env_is_used_by_service(user, configured, monkeypa
         def __init__(self, host, port, timeout=None):
             pass
 
-        def starttls(self):
+        def starttls(self, *, context=None):
             pass
 
         def login(self, username, password):

@@ -19,6 +19,7 @@ from hrp.firstcall.models import FirstCallMaterial
 from hrp.firstcall.services import add_material
 from hrp.firstcall.services import generate_node
 from hrp.firstcall.social_search import SocialSearchError
+from hrp.integrations.long_tasks import long_task_slot
 
 pytestmark = pytest.mark.django_db
 
@@ -494,6 +495,21 @@ def test_social_search_non_htmx_preserves_first_call_page(
     assert "首轮沟通" in body
     assert "社交平台检索助手（Maigret）" in body
     assert 'name="page" value="first_call"' in body
+
+
+def test_social_search_view_rejects_when_long_task_slots_full(client, org, monkeypatch):
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_CONCURRENCY", "1")
+    _login(client, org["user"])
+    case = org["case"]
+    monkeypatch.setattr(
+        social_search,
+        "search_accounts",
+        lambda raw: pytest.fail("并发已满时不应执行社交检索"),
+    )
+    with long_task_slot():
+        r = _post_search(client, case, "alice", hx=True)
+    assert r.status_code == 200
+    assert "并发" in r.content.decode()
 
 
 # ── 页面结构与人工确认后落库 ───────────────────────────────────────────────

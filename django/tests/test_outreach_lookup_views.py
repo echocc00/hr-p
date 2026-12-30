@@ -4,12 +4,14 @@ from __future__ import annotations
 from http import HTTPStatus
 
 import pytest
+from django.core.cache import cache
 from django.urls import reverse
 
 from hrp.accounts.models import DataScope
 from hrp.accounts.models import Team
 from hrp.accounts.models import User
 from hrp.audit.models import AuditLog
+from hrp.integrations.long_tasks import long_task_slot
 from hrp.outreach import lookup_services
 from hrp.outreach import services
 from hrp.outreach.errors import OutreachError
@@ -173,6 +175,19 @@ def test_run_lookup_rejects_empty_or_invalid_sources(client, org):
     assert "不支持的查找来源" in response.content.decode()
     assert OutreachLookupRun.objects.count() == 0
     assert OutreachLookupCandidate.objects.count() == 0
+
+
+def test_run_lookup_rejects_when_long_task_slots_full(client, org, monkeypatch):
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_CONCURRENCY", "1")
+    target = _target(org)
+    client.force_login(org["user"])
+    url = reverse("workbench:outreach_lookup_run", args=[target.pk])
+    cache.clear()
+    with long_task_slot():
+        response = client.post(url, {"sources": ["third_party"]})
+    assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "并发" in response.content.decode()
+    assert OutreachLookupRun.objects.count() == 0
 
 
 def test_run_lookup_unconfigured_third_party_renders_readable_error(client, org):

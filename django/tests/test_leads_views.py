@@ -4,6 +4,7 @@ from __future__ import annotations
 from http import HTTPStatus
 
 import pytest
+from django.core.cache import cache
 from django.core.management import call_command
 
 from hrp.accounts.models import DataScope
@@ -11,6 +12,7 @@ from hrp.accounts.models import Team
 from hrp.accounts.models import User
 from hrp.audit.models import AuditLog
 from hrp.cases.models import Case
+from hrp.integrations.long_tasks import long_task_slot
 from hrp.leads import services
 from hrp.leads.importers import LeadImportError
 from hrp.leads.models import EmployerCandidate
@@ -254,6 +256,27 @@ def test_import_validation_error_keeps_form(client, org):
     r = client.post("/leads/import/", {"source_kind": "xml", "raw_text": "x"})
     assert r.status_code == HTTPStatus.BAD_REQUEST
     assert "不支持的导入格式" in r.content.decode()
+
+
+def test_import_url_rejects_when_long_task_slots_full(client, org, monkeypatch):
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_CONCURRENCY", "1")
+    client.force_login(org["user"])
+    called: list[str] = []
+
+    def fake_fetch(raw_urls: str, fetcher=None):
+        called.append(raw_urls)
+        return []
+
+    monkeypatch.setattr("hrp.leads.services.fetch_url_posts", fake_fetch)
+    cache.clear()
+    with long_task_slot():
+        r = client.post(
+            "/leads/import/",
+            {"source_kind": "url", "raw_text": "https://example.com/job"},
+        )
+    assert r.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "并发" in r.content.decode()
+    assert called == []
 
 
 def test_import_url_post_flow_and_error_keeps_form(client, org, monkeypatch):

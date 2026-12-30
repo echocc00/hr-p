@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import smtplib
+import ssl
 from email.message import EmailMessage
 from typing import Protocol
 
@@ -85,7 +86,7 @@ class SmtpEmailSender:
             client = smtplib.SMTP(self.host, self.port, timeout=self.timeout)
             try:
                 if self.use_tls:
-                    client.starttls()
+                    client.starttls(context=ssl.create_default_context())
                 if self.username:
                     client.login(self.username, self._password)
                 client.send_message(message)
