@@ -29,6 +29,7 @@ from hrp.leads.search_providers import FakeSearchProvider
 from hrp.leads.search_providers import HttpSearchProvider
 from hrp.leads.search_providers import SearchError
 from hrp.leads.search_providers import get_search_provider
+from hrp.leads.search_providers import search_provider_status
 from hrp.leads.services import LeadError
 
 pytestmark = pytest.mark.django_db
@@ -647,3 +648,31 @@ def test_match_lead_bocha_errors_return_502_without_leftovers(
     lead.refresh_from_db()
     assert lead.status == LeadPost.Status.NEW
     assert not AuditLog.objects.filter(action="lead_match").exists()
+
+
+def test_search_provider_status_reports_configured_provider(monkeypatch):
+    monkeypatch.delenv("HRP_LEAD_SEARCH_PROVIDER", raising=False)
+    monkeypatch.delenv("HRP_LEAD_SEARCH_BASE_URL", raising=False)
+    monkeypatch.delenv("HRP_LEAD_SEARCH_API_KEY", raising=False)
+    configured, hint = search_provider_status()
+    assert configured is False
+    assert hint == "本地夹具（fake，未配置真实搜索）"
+
+    monkeypatch.setenv("HRP_LEAD_SEARCH_PROVIDER", "bocha")
+    configured, hint = search_provider_status()
+    assert configured is False
+    assert "未配置 HRP_LEAD_SEARCH_API_KEY" in hint
+    assert "bocha-secret" not in hint
+
+    monkeypatch.setenv("HRP_LEAD_SEARCH_API_KEY", "bocha-secret")
+    configured, hint = search_provider_status()
+    assert configured is True
+    assert hint == "博查（bocha）"
+    assert "bocha-secret" not in hint
+
+    monkeypatch.delenv("HRP_LEAD_SEARCH_PROVIDER", raising=False)
+    monkeypatch.setenv("HRP_LEAD_SEARCH_BASE_URL", "https://search.example.com/api")
+    configured, hint = search_provider_status()
+    assert configured is True
+    assert hint == "通用 HTTP 网关（http_json）"
+    assert "bocha-secret" not in hint

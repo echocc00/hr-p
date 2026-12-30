@@ -11,6 +11,8 @@ from hrp.accounts.models import User
 from hrp.audit.models import AuditLog
 from hrp.firstcall.social_search import SocialCandidate
 from hrp.firstcall.social_search import SocialSearchResult
+from hrp.leads.link_import import FetchedPage
+from hrp.outreach import lookup_public_web
 from hrp.outreach import lookup_services
 from hrp.outreach import services
 from hrp.outreach.errors import OutreachError
@@ -38,6 +40,19 @@ class _BrokenSearch:
     def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
         msg = "搜索网关连接失败或超时，请稍后重试"
         raise RuntimeError(msg)
+
+
+class _StaticSearch:
+    name = "static_search"
+
+    def __init__(self, urls):
+        self.urls = urls
+
+    def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
+        return [
+            {"title": f"result-{index}", "url": url, "snippet": "", "content": ""}
+            for index, url in enumerate(self.urls[:limit])
+        ]
 
 
 class _StaticProvider:
@@ -234,6 +249,36 @@ def test_run_lookup_dedupes_candidates_and_keeps_dismissed_state(org):
     pending = OutreachLookupCandidate.objects.filter(target=target, status="pending")
     assert pending.count() == total - 1
     assert all(item.run_id == second.pk for item in pending)
+
+
+def test_run_lookup_public_web_records_real_search_provider(org, monkeypatch):
+    target = _target(org, position="量化研究员")
+    monkeypatch.setattr(
+        lookup_public_web, "validate_public_url", lambda url: url.strip()
+    )
+
+    def fetcher(url: str) -> FetchedPage:
+        if "pasted" in url:
+            text = "<p>邮箱：pasted@example.com</p>"
+        else:
+            text = "<p>邮箱：search@example.com</p>"
+        return FetchedPage(url=url, content_type="text/html", text=text)
+
+    run = lookup_services.run_lookup(
+        target=target,
+        user=org["user"],
+        sources=["public_web"],
+        public_urls="https://example.com/pasted",
+        fetcher=fetcher,
+        search_provider=_StaticSearch(["https://example.com/search"]),
+    )
+    candidates = {
+        c.value: c
+        for c in OutreachLookupCandidate.objects.filter(target=target, run=run)
+    }
+    assert candidates["pasted@example.com"].provider == "public_web"
+    assert candidates["search@example.com"].provider == "static_search"
+    assert all(c.source == "public_web" for c in candidates.values())
 
 
 def test_run_lookup_discards_invalid_candidates(org):

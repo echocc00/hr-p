@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import urllib.parse
 from dataclasses import dataclass
+from dataclasses import replace
 from html.parser import HTMLParser
 from typing import Any
 
@@ -21,6 +22,7 @@ from .constants import LOOKUP_EVIDENCE_MAX
 from .constants import LOOKUP_KINDS
 from .constants import LOOKUP_LABEL_MAX
 from .constants import LOOKUP_MAX_PUBLIC_URLS
+from .constants import LOOKUP_PROVIDER_MAX
 from .constants import LOOKUP_VALUE_MAX
 from .constants import PHONE_MAX
 from .constants import PHONE_MAX_DIGITS
@@ -171,6 +173,7 @@ class PublicWebCandidate:
     label: str = ""
     source_url: str = ""
     evidence: str = ""
+    provider: str = "public_web"
 
 
 @dataclass
@@ -479,6 +482,10 @@ def _collect_search_hits(
     if not query:
         return []
     provider = search_provider if search_provider is not None else get_search_provider()
+    provider_name = (
+        str(getattr(provider, "name", "") or "public_web")[:LOOKUP_PROVIDER_MAX]
+        or "public_web"
+    )
     try:
         results = provider.search(query, limit=SEARCH_LIMIT)
     except Exception as exc:  # noqa: BLE001 - 搜索来源失败不阻断贴入链接
@@ -503,6 +510,7 @@ def _collect_search_hits(
                 "snippet": str(
                     item.get("snippet") or item.get("content") or ""
                 ).strip(),
+                "provider": provider_name,
             }
         )
     return hits
@@ -533,12 +541,14 @@ def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
         title: str = "",
         snippet: str = "",
         fallback: str = "",
+        provider: str = "public_web",
     ) -> bool:
         found = _candidate_from_url(url)
         if found is None:
             return False
         kind, value, label = found
         evidence = _evidence(title, snippet) if (title or snippet) else fallback
+        provider_name = provider[:LOOKUP_PROVIDER_MAX].strip() or "public_web"
         add_candidate(
             PublicWebCandidate(
                 kind=kind,
@@ -546,6 +556,7 @@ def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
                 label=label[:LOOKUP_LABEL_MAX],
                 source_url=url[:LOOKUP_VALUE_MAX],
                 evidence=(evidence or f"{label} 主页链接")[:LOOKUP_EVIDENCE_MAX],
+                provider=provider_name,
             )
         )
         return True
@@ -562,6 +573,7 @@ def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
             pasted_urls.append(raw_url)
 
     fetch_urls: list[str] = []
+    fetch_providers: dict[str, str] = {}
     for raw_url in pasted_urls:
         if is_social_domain(raw_url):
             if not add_social_candidate(
@@ -573,6 +585,7 @@ def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
                 )
             continue
         fetch_urls.append(raw_url)
+        fetch_providers[raw_url] = "public_web"
 
     if len(fetch_urls) < LOOKUP_MAX_PUBLIC_URLS:
         for hit in _collect_search_hits(
@@ -582,17 +595,23 @@ def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
             search_provider=search_provider,
         ):
             hit_url = hit["url"]
+            hit_provider = (
+                str(hit.get("provider") or "public_web")[:LOOKUP_PROVIDER_MAX].strip()
+                or "public_web"
+            )
             if is_social_domain(hit_url):
                 add_social_candidate(
                     hit_url,
                     title=hit["title"],
                     snippet=hit["snippet"],
                     fallback="公开搜索返回的社交平台链接（未抓取站内页）",
+                    provider=hit_provider,
                 )
                 continue
             if len(fetch_urls) >= LOOKUP_MAX_PUBLIC_URLS:
                 continue
             fetch_urls.append(hit_url)
+            fetch_providers.setdefault(hit_url, hit_provider)
 
     fetch = fetcher or fetch_public_page
     for raw_url in fetch_urls:
@@ -617,7 +636,8 @@ def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
             )
             continue
         page_url = page.url or safe_url
+        page_provider = fetch_providers.get(raw_url, "public_web")
         for cand in extract_candidates(page.text, page_url):
-            add_candidate(cand)
+            add_candidate(replace(cand, provider=page_provider))
 
     return PublicWebResult(candidates=candidates, errors=errors)

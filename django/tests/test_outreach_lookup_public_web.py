@@ -422,6 +422,7 @@ def test_collect_uses_search_provider_and_isolates_failure(target, patched_valid
         "search@example.com",
     ]
     assert result.candidates[0].kind == "linkedin"
+    assert all(c.provider == "static" for c in result.candidates)
 
     result = collect_public_web_candidates(
         target,
@@ -560,6 +561,7 @@ def test_bocha_a_path_check1_query_and_limit(target, patched_validation, monkeyp
     assert fetched == ["https://example.com/profile/zhouming"]
     assert result.errors == []
     assert [c.value for c in result.candidates] == ["bocha@example.com"]
+    assert result.candidates[0].provider == "bocha"
 
 
 def test_bocha_a_path_check2_social_results_not_fetched(
@@ -623,6 +625,7 @@ def test_bocha_a_path_check2_social_results_not_fetched(
         "linkedin.com" not in url and "weibo.com" not in url and "zhihu.com" not in url
         for url in fetched
     )
+    assert all(c.provider == "bocha" for c in result.candidates)
 
 
 def test_bocha_a_path_check3_fetch_cap_and_pasted_priority(
@@ -710,6 +713,7 @@ def test_bocha_a_path_check4_evidence_snippet_with_summary_fallback(
         candidates["https://www.zhihu.com/people/zhouming"].evidence
         == "知乎主页｜仅长摘要证据"
     )
+    assert all(c.provider == "bocha" for c in result.candidates)
 
 
 @pytest.mark.parametrize(
@@ -732,6 +736,7 @@ def test_bocha_a_path_check4_http_errors_do_not_block_pasted_link(
     assert [c.value for c in result.candidates if c.kind == "email"] == [
         "pasted@example.com"
     ]
+    assert all(c.provider == "public_web" for c in result.candidates)
     assert any("公开搜索失败" in err and needle in err for err in result.errors)
     assert all("bocha-secret" not in err for err in result.errors)
 
@@ -750,6 +755,7 @@ def test_bocha_a_path_check4_network_errors_do_not_block_pasted_link(
     assert [c.value for c in result.candidates if c.kind == "email"] == [
         "pasted@example.com"
     ]
+    assert all(c.provider == "public_web" for c in result.candidates)
     assert any(
         "公开搜索失败" in err and "连接失败或超时" in err for err in result.errors
     )

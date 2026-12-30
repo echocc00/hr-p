@@ -265,3 +265,21 @@ def get_search_provider() -> (
         api_key=os.environ.get("HRP_LEAD_SEARCH_API_KEY", ""),
         timeout=_search_timeout_from_env(),
     )
+
+
+def search_provider_status() -> tuple[bool, str]:
+    """返回当前公开搜索 provider 状态（不暴露任何密钥），供 UI 提示。"""
+    try:
+        provider = get_search_provider()
+    except Exception as exc:  # noqa: BLE001 - 仅用于 UI 状态提示
+        return False, f"搜索服务配置异常：{exc}"
+    name = str(getattr(provider, "name", "") or "unknown")[:40]
+    if name == "bocha":
+        if not str(getattr(provider, "api_key", "") or "").strip():
+            return False, "已选择博查（bocha），但未配置 HRP_LEAD_SEARCH_API_KEY"
+        return True, "博查（bocha）"
+    if name == "http_json":
+        return True, "通用 HTTP 网关（http_json）"
+    if name == "fake":
+        return False, "本地夹具（fake，未配置真实搜索）"
+    return True, name

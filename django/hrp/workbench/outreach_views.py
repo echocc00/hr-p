@@ -15,6 +15,7 @@ from django.views.generic import DetailView
 from django.views.generic import TemplateView
 
 from hrp.accounts.services import assert_can_access
+from hrp.leads import search_providers
 from hrp.outreach import lookup_providers
 from hrp.outreach import lookup_services
 from hrp.outreach import services as outreach_services
@@ -88,6 +89,7 @@ def _outreach_detail_context(
             if isinstance(item, dict)
         ]
     provider_configured, provider_hint = lookup_providers.contact_provider_status()
+    search_configured, search_hint = search_providers.search_provider_status()
     return {
         "target": target,
         "facts": facts,
@@ -113,6 +115,8 @@ def _outreach_detail_context(
         ],
         "lookup_provider_configured": provider_configured,
         "lookup_provider_hint": provider_hint,
+        "lookup_search_provider_configured": search_configured,
+        "lookup_search_provider_hint": search_hint,
         "latest_lookup_run": latest_lookup_run,
         "lookup_run_errors": lookup_errors,
         "lookup_candidates": lookup_services.pending_candidates(target),

@@ -140,7 +140,7 @@ def _collect_public_web(
     collected = [
         {
             "source": "public_web",
-            "provider": "public_web",
+            "provider": (cand.provider or "public_web")[:LOOKUP_PROVIDER_MAX],
             "kind": cand.kind,
             "value": cand.value,
             "label": cand.label,

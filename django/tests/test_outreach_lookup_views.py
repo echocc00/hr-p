@@ -147,6 +147,8 @@ def test_detail_renders_lookup_panel_and_keeps_existing_hooks(client, org):
     assert "checked" in html
     assert "data-lookup-provider-status" in html
     assert "未配置第三方数据服务" in html
+    assert "data-lookup-search-provider-status" in html
+    assert "公开搜索：本地夹具（fake，未配置真实搜索）" in html
     assert "data-lookup-empty" in html
     assert "data-lookup-candidates" not in html
     assert "系统不会自动抓取社交平台或猜测联系方式" not in html
@@ -161,6 +163,20 @@ def test_detail_renders_lookup_panel_and_keeps_existing_hooks(client, org):
         "data-social-profiles",
     ):
         assert hook in html
+
+
+def test_detail_shows_configured_bocha_search_provider_status(client, org, monkeypatch):
+    monkeypatch.setenv("HRP_LEAD_SEARCH_PROVIDER", "bocha")
+    monkeypatch.setenv("HRP_LEAD_SEARCH_API_KEY", "bocha-secret")
+    monkeypatch.delenv("HRP_LEAD_SEARCH_BASE_URL", raising=False)
+    target = _target(org)
+    client.force_login(org["user"])
+    response = client.get(reverse("workbench:outreach_detail", args=[target.pk]))
+    assert response.status_code == HTTPStatus.OK
+    html = response.content.decode()
+    assert "data-lookup-search-provider-status" in html
+    assert "公开搜索：博查（bocha）" in html
+    assert "bocha-secret" not in html
 
 
 def test_run_lookup_rejects_empty_or_invalid_sources(client, org):

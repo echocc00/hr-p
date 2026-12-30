@@ -113,6 +113,7 @@
       仅人工触发：勾选来源后点击「开始自动查找」，结果全部是待人工核实的候选，不会自动采纳或写入目标。公开网页只抓取你贴入或搜索返回的公网页面（跳过社交平台站内）；第三方数据未配置时给出可读提示而不是假数据；社交检索复用 Maigret，需要英文用户名/邮箱前缀（中文姓名不能直接检索）。采纳电话会按「记录拿到电话」处理并停止剩余轮次。
     </p>
     <p class="chain-muted" data-lookup-provider-status>第三方数据：{{ lookup_provider_hint }}</p>
+    <p class="chain-muted" data-lookup-search-provider-status>公开搜索：{{ lookup_search_provider_hint }}</p>
     <form class="form" method="post" action="{% url 'workbench:outreach_lookup_run' target.pk %}" data-lookup-form>
       {% csrf_token %}
       <fieldset class="lookup-sources">
