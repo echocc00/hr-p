@@ -1,7 +1,9 @@
 # HRP 工作台（Django 栈）生产镜像模板。
 # 运行期需要 config.settings.production 的必填环境变量，见 django/.env.production.example。
-# 基础镜像暂保留 tag（待可直连 Docker Hub 的环境核对 manifest digest 后再 pin）；uv 镜像已按 digest 固定。
-FROM python:3.14-slim
+# 基础镜像与 uv 镜像均按 digest 固定。python:3.14-slim 为 OCI image index digest：
+# 来源 https://hub.docker.com/v2/repositories/library/python/tags/3.14-slim（2027-01-01 核验：
+# registry manifest 原始字节 SHA-256、Docker-Content-Digest 与 tags API digest 一致）。
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
