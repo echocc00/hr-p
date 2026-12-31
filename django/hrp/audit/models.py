@@ -55,6 +55,6 @@ class AuditLog(models.Model):
             raise PermissionError(msg)
         super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs) -> None:
+    def delete(self, *args, **kwargs) -> tuple[int, dict[str, int]]:
         msg = "AuditLog is append-only: delete() is not allowed"
         raise PermissionError(msg)

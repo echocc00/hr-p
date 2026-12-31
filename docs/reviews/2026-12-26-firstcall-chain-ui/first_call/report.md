@@ -1,6 +1,6 @@
 # Design audit — /var/folders/st/845zkhx54t38jbld4w0xh44h0000gn/T//hrp-ui-VgxBqN/snapshots/first_call.html
 
-Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-firstcall-chain-ui/first_call`
+Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `docs/reviews/2026-12-26-firstcall-chain-ui/first_call`
 
 ## LOW · type.scale-unstepped
 The rendered type scale skips a level: 14.0px → 16.0px, 16.0px → 18.0px, where the page steps by 1.080.

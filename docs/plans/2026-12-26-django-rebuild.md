@@ -68,9 +68,9 @@ uvx --python 3.14 cookiecutter /tmp/hrp-cookie-src --no-input -o /tmp/hrp-django
   cloud_provider=None mail_service="Other SMTP" frontend_pipeline=None use_sentry=n ci_tool=None \
   keep_local_envs_in_vcs=n
 # 将生成目录移入仓库：生成结果 <output>/hrp/ 的内容放到仓库 django/（排除 .venv/.envs/__pycache__/staticfiles）
-mkdir -p /Users/mac/soft/AI/minimax/project/hr-p/django
+mkdir -p django
 rsync -a --exclude .venv --exclude .envs --exclude __pycache__ --exclude staticfiles \
-  /tmp/hrp-django-gen/hrp/ /Users/mac/soft/AI/minimax/project/hr-p/django/
+  /tmp/hrp-django-gen/hrp/ django/
 ```
 改 `django/pyproject.toml`：`django==6.0.11` → `django==5.2.20`、主依赖 `psycopg[c]==3.3.11` → `psycopg[binary]==3.3.11`、主依赖加 `django-unfold==0.113.0`；删除 dev 组重复 `psycopg[binary]==3.3.11`。改 `django/hrp/users` → `django/hrp/accounts`，全局替换 `hrp.users`→`hrp.accounts`、`users:`→`accounts:`（模板/测试内），`AUTH_USER_MODEL = "accounts.User"`，`LOCAL_APPS = ["hrp.accounts"]`，`INSTALLED_APPS = ["unfold", *DJANGO_APPS, *THIRD_PARTY_APPS, *LOCAL_APPS]`；`config/settings/local.py` 与 `test.py` 在未设 `DATABASE_URL` 时默认 SQLite（local 文件 `db.sqlite3`、test `:memory:`），`production.py` 保持 PostgreSQL 且缺 `DATABASE_URL`/`POSTGRES_DB` 时启动即报错。执行 `cd django && uv sync`。
 
@@ -198,7 +198,7 @@ def test_home_ok_after_login(client, django_user_model):
 - Create: `docs/reviews/2026-12-26-django-rebuild-ui-review.md`（评审结论：截图路径、六轴评分、首屏落点、accent 数量、是否通用、遗留问题）
 
 **Interfaces:**
-- Consumes: Django 工程与页面骨架（Task 1–4）；`ui-design` scripts（`ui-source-audit.mjs`、`design-audit.mjs`、`mobile-audit.mjs`）；全局 Playwright（`NODE_PATH=/Users/mac/.local/lib/node_modules`）。
+- Consumes: Django 工程与页面骨架（Task 1–4）；`ui-design` scripts（`ui-source-audit.mjs`、`design-audit.mjs`、`mobile-audit.mjs`）；全局 Playwright（`NODE_PATH=<全局 node_modules 路径>`）。
 - Produces: 可复跑的验收脚本（AC-6/7/8/9 与 OC-1 辅助）；`render_ui_snapshots` 管理命令。
 
 - [x] **Step 1: 写脚本**（先写 `render_ui_snapshots` 与其单元测试，再写 shell；脚本不打印凭据、不修改开发库）。

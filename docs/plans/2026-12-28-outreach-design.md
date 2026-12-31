@@ -10,7 +10,7 @@ tasks: [61, 62, 63, 64, 65]
 # 设计文档：多轮个性化触达工作台（拿电话）· 2026-12-28
 
 > 需求卡：把逐字稿场景「触达/拿电话（邮箱、领英/GitHub 等多轮个性化触达）」做成独立 Django 工作台纵切模块：新建目标人选（姓名/公司/职位/邮箱/领英/GitHub）→ 录入已知事实素材 → 生成 4 轮固定节奏个性化为触达序列（服务端生成结构、模型只填内容、依据由服务端从事实派生）→ 编辑草稿 → 确认序列 → 人工外发后标记已发送（预留 SMTP 适配器，默认关闭）→ 记录回复 / 拿到电话（填号码）/ 拒绝 → 剩余待执行轮次自动停止 → 列表/首页展示漏斗统计。
-> 关联：结果契约 `contracts #69`（project 103，phase `2026-12-28-outreach`，`stage_target=deliverable`，`uiScope=surface`）；场景理解 `docs/research/2026-12-28-outreach-scenario.md`；复用调研 `docs/research/2026-12-28-outreach-reuse.md`；零基比较 `docs/research/2026-12-28-outreach-zero-based.json`（winner=自研 `hrp/outreach`）；计划 `docs/plans/2026-12-28-outreach.md`；逐字稿 `docs/双三角/资料/AI赋能猎头业务场景研讨-逐字稿-2026-12-26.md`（01:21:04–01:27:32，行 460–512）；案例库 `docs/双三角/案例库/01-首轮深度沟通-研究员案例.md` §0.2-D；设计契约 `django/DESIGN.md`。
+> 关联：结果契约 `contracts #69`（project 103，phase `2026-12-28-outreach`，`stage_target=deliverable`，`uiScope=surface`）；场景理解 `docs/research/2026-12-28-outreach-scenario.md`；复用调研 `docs/research/2026-12-28-outreach-reuse.md`；零基比较 `docs/research/2026-12-28-outreach-zero-based.json`（winner=自研 `hrp/outreach`）；计划 `docs/plans/2026-12-28-outreach.md`；逐字稿 内部需求研讨会逐字稿（本地资料，未随仓库分发）（01:21:04–01:27:32，行 460–512）；案例库 内部案例库（本地资料，未随仓库分发） §0.2-D；设计契约 `django/DESIGN.md`。
 > Route Card（code-flow）：`L3`；chain = `vc-research/wheel-first → ui-design(UI-2 surface，沿用既有 direction) → vc-design → writing-plans → TDD → vc-test → vc-ship stage gate → record_review`；uiScope = `surface`；executionMode = `mixed`；skipped = 自动登录社交平台/自动私信/抓取枚举邮箱电话/SMTP 实发/真实 LLM 商接入（见非目标）；stop = 不可逆 / 安全边界（社交自动化、实发邮件、抓取联系方式）/ 计划外副作用 / 计划全坏。
 > 用户对齐记录（ask `ask_a44bc131258381ea89c922c1`）：① 独立「触达」工作台（`/outreach/` 目标库 + `/outreach/new/` + `/outreach/<pk>/`）；② 预留发送适配器（SMTP 默认关闭，本轮以草稿+人工记录为主）；③ FakeLLM + 合成脱敏夹具（env 可切 OpenAI 兼容真实网关）；④ `stage_target=deliverable`。
 > 口述核对说明：逐字稿提到「美国一家公司做到 20–30% 拿到电话」（口述疑指 Juicebox），未找到一手来源证实，按**待核口述**处理，仅在调研文档记录为背景；**不作 KPI、不作承诺、不写入产品文案**。本模块只展示本库当前记录的观察性漏斗（已拿电话数/目标总数），不是行业基准。
@@ -18,7 +18,7 @@ tasks: [61, 62, 63, 64, 65]
 ## 1. 顶层（L0）
 
 - **一句话需求**：顾问为一位没有电话、只有姓名/公司/方向与公开素材的目标人选，在独立「触达」工作台建立目标、录入已知事实、让 AI 按固定 4 轮节奏（D1 邮件 → D3 领英/GitHub 短消息 → D5 邮件 → D7 邮件）生成个性化触达文案（依据可追溯、服务端对齐），人工编辑/确认/外发并记录结果，最终把「拿到电话」落成可统计的转化。
-- **谁在什么时刻用**：猎头顾问（温老师团队 / 演示账号 `demo_consultant`）在寻访到一位尚未拿到电话的目标人选、准备开始多轮个性化触达时；入口 `/outreach/`（目标库）、`/outreach/new/`（新建目标）、`/outreach/<pk>/`（事实与序列工作区）。
+- **谁在什么时刻用**：猎头顾问（业务顾问团队 / 演示账号 `demo_consultant`）在寻访到一位尚未拿到电话的目标人选、准备开始多轮个性化触达时；入口 `/outreach/`（目标库）、`/outreach/new/`（新建目标）、`/outreach/<pk>/`（事实与序列工作区）。
 - **边界**：
   - 负责：`hrp/outreach` 领域模型与迁移（OutreachTarget / OutreachFact / OutreachSequence / OutreachTouch / OutreachEvent）；目标与事实校验；固定 4 轮节奏结构 + LLM 内容生成 + 服务端强制对齐（依据只从事实白名单派生）；草稿编辑、序列确认、人工标记发送、SMTP 发送适配器（默认关闭）、回复/拿到电话/拒绝记录、剩余轮次自动停止、漏斗统计与审计；工作台三页 UI（`/outreach/`、`/outreach/new/`、`/outreach/<pk>/`）与导航/首页卡片、seed/snapshot、隔离金路径脚本、三把 UI 审计、视觉评审、使用与验收文档。
   - 输入来源：顾问手工填写/粘贴的目标信息与已知事实素材（合成脱敏夹具）；默认 `FakeLLMClient` `outreach_sequence` 节点与本地 mock 网关，真实模型仅通过 `HRP_LLM_BASE_URL` 等 env 切换。

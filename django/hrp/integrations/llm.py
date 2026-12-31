@@ -18,6 +18,8 @@ from typing import Any
 from hrp.firstcall.constants import CLOSING_CHECKS
 from hrp.firstcall.constants import MOTIVATION_POINTS
 from hrp.firstcall.constants import RESISTANCE_POINTS
+from hrp.integrations.http import ResponseTooLargeError
+from hrp.integrations.http import read_limited
 
 
 class LLMError(Exception):
@@ -429,7 +431,10 @@ class OpenAICompatibleClient:
             with urllib.request.urlopen(  # noqa: S310 - scheme checked above
                 request, timeout=self.timeout
             ) as response:
-                raw = response.read()
+                raw = read_limited(response)
+        except ResponseTooLargeError as exc:
+            msg = "模型网关返回内容过大，已停止读取"
+            raise LLMError(msg) from exc
         except urllib.error.HTTPError as exc:
             msg = f"模型网关返回错误（HTTP {exc.code}），请稍后重试"
             raise LLMError(msg) from exc

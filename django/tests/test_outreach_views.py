@@ -5,12 +5,14 @@ from http import HTTPStatus
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.urls import reverse
 
 from hrp.accounts.models import DataScope
 from hrp.accounts.models import Team
 from hrp.accounts.models import User
 from hrp.audit.models import AuditLog
+from hrp.integrations.long_tasks import long_task_slot
 from hrp.outreach import services
 from hrp.outreach.models import OutreachEvent
 from hrp.outreach.models import OutreachFact
@@ -592,12 +594,67 @@ def test_nav_and_home_show_outreach_entry(client, org):
     assert "打开触达工作台" in html
 
 
+def test_seed_demo_refuses_when_debug_disabled_without_force():
+    with pytest.raises(CommandError) as exc_info:
+        call_command("seed_demo")
+    assert "--force" in str(exc_info.value)
+    assert not User.objects.filter(username="demo_admin").exists()
+
+
 def test_seed_demo_is_idempotent_and_injects_outreach(org):
-    call_command("seed_demo")
-    call_command("seed_demo")
+    call_command("seed_demo", "--force")
+    call_command("seed_demo", "--force")
     team = Team.objects.get(code="east-1")
     consultant = User.objects.get(username="demo_consultant")
     target = OutreachTarget.objects.get(team=team, owner=consultant, name="林嘉")
     assert target.facts.count() == 2
     assert target.email == "lin.jia@example.com"
     assert target.status == OutreachTarget.Status.NEW
+
+
+def test_detail_does_not_render_unsafe_urls_as_links(client, org):
+    target = _target(org)
+    OutreachTarget.objects.filter(pk=target.pk).update(
+        linkedin_url="javascript:alert(1)",
+        github_url="data:text/html,<script>alert(1)</script>",
+    )
+    client.force_login(org["user"])
+    response = client.get(reverse("workbench:outreach_detail", args=[target.pk]))
+    assert response.status_code == HTTPStatus.OK
+    html = response.content.decode()
+    assert 'href="javascript:' not in html
+    assert 'href="data:' not in html
+    assert "javascript:alert(1)" in html
+
+
+def test_generate_and_send_email_reject_when_long_task_slots_full(
+    client, org, monkeypatch
+):
+    target, sequence = _confirmed(org)
+    touch = sequence.touches.get(round_no=1)
+    client.force_login(org["user"])
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_CONCURRENCY", "1")
+    with long_task_slot():
+        generate_response = client.post(
+            reverse("workbench:outreach_generate", args=[target.pk])
+        )
+        send_response = client.post(
+            reverse("workbench:outreach_touch_email_send", args=[target.pk, touch.pk])
+        )
+    assert generate_response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "并发" in generate_response.content.decode()
+    assert send_response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "并发" in send_response.content.decode()
+    touch.refresh_from_db()
+    assert touch.status == OutreachTouch.Status.PENDING
+
+
+def test_long_task_per_user_quota_applies_to_views(client, org, monkeypatch):
+    target, _sequence = _confirmed(org)
+    client.force_login(org["user"])
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_CONCURRENCY", "2")
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_PER_USER", "1")
+    with long_task_slot(user=org["user"]):
+        response = client.post(reverse("workbench:outreach_generate", args=[target.pk]))
+    assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "单账号" in response.content.decode()

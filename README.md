@@ -4,7 +4,18 @@
 
 - **当前版本**：`v0.2.0`（tag `v0.2.0-django-rebuild`，2026-12-30）
 - **现行代码**：`django/`（Django 5.2 LTS + Python 3.14 + HTMX）
-- **重构前旧栈**：`backend/`、`frontend/`、`docker/`（FastAPI + Vue，冻结于 `v0.1.0-fastapiadmin-maintenance`，仅作对照保留，不参与当前开发）
+- **重构前旧栈**：已从 `main` 移除，冻结在 tag `v0.1.0-fastapiadmin-maintenance` 与分支 `maintenance/fastapiadmin`（FastAPI + Vue，仅供对照）
+- **许可证**：专有软件，All rights reserved（见 [LICENSE](LICENSE)）
+
+## 界面截图
+
+| 工作台首页 | 职位线索 |
+|---|---|
+| ![工作台首页](docs/screenshots/home.png) | ![职位线索](docs/screenshots/leads.png) |
+
+![触达目标与自动查找联系方式](docs/screenshots/outreach-detail.png)
+
+> 截图为本地演示数据。历史 UI 验收记录与截图清单见 [`docs/reviews/`](docs/reviews/)（大批截图已移出仓库，仅保留 `docs/screenshots/` 3 张代表图）。
 
 ## 阶段进度
 
@@ -18,8 +29,9 @@
 | 2026-12-28 | `lead-mining` / `lead-mining-fetch` | 职位线索挖掘：导入（粘贴 / CSV / JSON / HTML / 链接）→ AI 全网比对还原匿名雇主 → 确认/排除 → 一键转案件；支持猎聘「猎头发布」低频实抓 | ✅ `deliverable` |
 | 2026-12-28 | `outreach` | 多轮个性化触达工作台：固定 4 轮节奏（D1 邮件 → D3 社交 → D5 邮件 → D7 邮件）生成、人工编辑确认、外发或标记已发、回复/拒绝记录，直到拿到电话 | ✅ `deliverable` |
 | 2026-12-28 | `outreach-lookup` | 自动查找联系方式：A 公开网页 / B 第三方数据 / C 社交检索三路候选，带来源与原文链接，人工采纳或忽略 | ✅ `deliverable` |
-| 2026-12-30 | `audit-remediation` | 安全整改 F1–F3：默认关闭注册、SMTP TLS 强制校验、长任务并发闸；搜索服务商状态展示 + 代码审计报告 | ✅ `toolchain` |
+| 2026-12-30 | `audit-remediation` | 安全整改 F1–F3：默认关闭注册、SMTP TLS 证书校验（`HRP_SMTP_USE_TLS` 默认开启）、长任务并发闸；搜索服务商状态展示 + 代码审计报告 | ✅ `toolchain` |
 | 2026-12-30 | 发布 `v0.2.0-django-rebuild` | 版本号 `0.1.0 → 0.2.0`（`django/pyproject.toml` / `django/hrp/__init__.py` / `django/uv.lock`），全量 **419** 条测试通过 | — |
+| 2026-12-31 | 审计全量整改 | 旧栈移出 `main`、LICENSE/CI、docs 截图瘦身、URL/CSP/电话/状态码安全修复、并发闸与登录限速/行锁、异常脱敏与响应上限、SSRF DNS pinning、配置与部署配套（`.env.example`/生产模板/gunicorn/Dockerfile）、文档隐私清理；全量 **494** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) |
 
 > 当前阶段门：`toolchain`（工具链就绪：Django 新栈可运行、可测试、可验收）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
@@ -122,7 +134,7 @@ flowchart LR
 | 第三方联系方式 | 可插拔适配器 | `pdl` / 通用 HTTP JSON / `fake`（仅显式启用）；未配置时明确提示，不回退假数据 |
 | 社交检索 | Maigret 子进程（可选） | `HRP_MAIGRET_BIN` 指向可执行文件；项目不捆绑依赖 |
 | 邮件发送 | 默认关闭，显式开启后走 stdlib `smtplib` | `HRP_OUTREACH_SEND_ENABLED=1` 且 SMTP 配置齐全才启用；SMTP 密码只从环境变量读、不落库、不打印；开启 TLS 使用系统默认 CA 上下文 |
-| 长任务保护 | 共享缓存槽并发闸 | `django/hrp/integrations/long_tasks.py`：`cache.add` + TTL，默认最多 2 个并发，满则 HTTP 429 |
+| 长任务保护 | 共享缓存槽并发闸 | `django/hrp/integrations/long_tasks.py`：`cache.add` + 原子释放，默认全局最多 2、单账号最多 1、TTL 300s，满则 HTTP 429；登录失败限速（账号 5 次 / IP 20 次 / 300s） |
 | 质量工具 | pytest-django · ruff · djlint · mypy(django-stubs) | 见「验收与质量门」 |
 
 **关键实现约定**
@@ -134,11 +146,13 @@ flowchart LR
 
 ## 快速开始
 
+前置：安装 [uv](https://docs.astral.sh/uv/)（`uv sync` 会自动准备 Python 3.14）；无需 Node、无需外部数据库（本地默认 SQLite）。
+
 ```bash
 cd django
 uv sync
 uv run python manage.py migrate
-uv run python manage.py seed_demo      # 幂等种子：2 团队 / 3 用户 / 2 案件 / 1 评分表版本
+uv run python manage.py seed_demo      # 幂等种子：2 团队 / 3 用户 / 2 案件 / 1 评分表版本 / 2 职位线索 / 1 触达目标（含 2 条事实）
 uv run python manage.py runserver 8000
 ```
 
@@ -156,8 +170,9 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                        # 419 passed
+uv run pytest -q                                        # 494 passed
 uv run ruff check --no-fix . && uv run ruff format --check .
+uv run mypy hrp config
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigrations --check --dry-run
 ```
@@ -172,7 +187,7 @@ DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigratio
 | `scripts/verify_outreach_flow.sh` | 多轮个性化触达（18 checks） |
 | `scripts/verify_outreach_lookup_flow.sh` | 自动查找联系方式（14 checks） |
 
-安全与健壮性审计结论见 [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md)。
+CI（`.github/workflows/ci.yml`）在 SQLite 与 PostgreSQL 17 上跑测试与静态检查，并对 `django/.env.example` 做复制冒烟。代码与安全审计（历史 F1–F14）见 [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md)；2026-12-31 全量整改的逐项状态、验证与未验证边界见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md)。生产部署配套见 [`django/README.md`](django/README.md#生产部署模板未在本机生产栈实测)。
 
 ## 文档索引
 
@@ -182,7 +197,8 @@ DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigratio
 - [`django/DESIGN.md`](django/DESIGN.md) —— 设计契约（视觉方向、tokens、各业务页面 Signature 元素）
 - [`docs/README.md`](docs/README.md) —— 项目地图（研究 / 设计 / 计划 / 审查索引）
 - [`docs/decisions.md`](docs/decisions.md) —— 决策记录（append-only）
-- [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md) —— 代码与安全审计报告
+- [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md) —— 代码与安全审计报告（历史快照，复核状态见整改记录）
+- [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) —— 2026-12-31 全量整改记录
 
 **各模块「使用与验收」（含主流程步骤、负例、已知边界）**
 
@@ -208,12 +224,15 @@ hr-p/
 ├── django/                  # ★ 现行工程（Django 5.2 LTS）
 │   ├── config/              # settings（base/local/production/test）、urls、wsgi
 │   ├── hrp/                 # 14 个业务 app + workbench + DESIGN.md
-│   ├── tests/               # pytest 测试（419 条）
+│   ├── tests/               # pytest 测试（494 条）
 │   └── pyproject.toml       # 依赖、ruff / pytest / mypy 配置
 ├── docs/                    # 决策、设计、计划、调研、审查、复盘与各模块使用与验收
+│   └── screenshots/         # README 展示用代表截图
 ├── scripts/                 # 隔离验收脚本、假网关（LLM / 第三方查找）、UI 审计
 ├── rubric/ · eval/ · skills/# 方法论 YAML、评测集（脱敏标注）、Skill 资产（历史沉淀）
-├── backend/ · frontend/ · docker/  # 旧 FastAPI 栈（冻结于 v0.1.0，仅作对照）
+├── .github/workflows/       # CI（ruff / mypy / check / pytest / PostgreSQL / .env.example 冒烟）
+├── Dockerfile · .dockerignore # 生产容器模板（启动先 collectstatic 再 gunicorn）
+├── LICENSE                  # 专有许可（All rights reserved）
 └── README.md
 ```
 
@@ -221,10 +240,10 @@ hr-p/
 
 - 分支：`main`（始终可运行）/ `feat/*` / `spike/*` / `fix/*`
 - 提交：[Conventional Commits](https://www.conventionalcommits.org/)
-- 已发布 tag：
+- GitHub 已发布 tag（同时有 `maintenance/fastapiadmin` 分支保留旧栈副本）：
   - `v0.2.0-django-rebuild`（2026-12-30）—— Django 重建里程碑：Django 新栈、首轮深度沟通 5 节点链路、线索挖掘、触达与自动查找、Bocha 搜索、F1–F3 安全整改
   - `v0.1.0-fastapiadmin-maintenance`（2026-12-26）—— 旧 FastAPI 栈维护基线（重构前冻结）
-  - `v0.0.1-scaffold` / `v0.0.1-scaffold.1`（2026-11-25）—— 早期骨架
+  - 早期骨架 tag `v0.0.1-scaffold` / `v0.0.1-scaffold.1` 仅存在于本地仓库，未推送到 GitHub。
 
 ## 不可提交的内容
 
@@ -234,4 +253,4 @@ hr-p/
 
 ## License
 
-`django/pyproject.toml` 声明 `Not open source`；旧栈底座 FastapiAdmin（MIT）的版权声明予以保留。本项目为私有业务系统，仓库公开可见不代表授予开源许可。
+本项目为专有软件，版权人保留所有权利（见根目录 [LICENSE](LICENSE)；`django/pyproject.toml` 同步声明 `Not open source`）。仓库公开可见不代表授予任何使用、复制或分发许可。旧栈底座 FastapiAdmin（MIT）的版权声明保留在冻结分支/tag 中。

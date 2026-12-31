@@ -590,3 +590,24 @@ def test_target_stats_and_scope(org):
     assert services.targets_queryset(org["other"]).count() == 0
     assert services.latest_sequence(t1) is None
     assert services.latest_events(t1)[0].kind == "phone_obtained"
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "---",
+        "+()",
+        "123",
+        "123456",
+        "138000000000000000000",
+        "+86 138-0000-0000x",
+    ],
+)
+def test_record_phone_obtained_rejects_invalid_numbers(org, phone):
+    target, sequence = _confirmed(org)
+    with pytest.raises(OutreachError) as exc_info:
+        services.record_phone_obtained(target=target, user=org["user"], phone=phone)
+    assert "有效的电话号码" in exc_info.value.message
+    target.refresh_from_db()
+    assert target.status == OutreachTarget.Status.ACTIVE
+    assert sequence.touches.filter(status="pending").count() == 4

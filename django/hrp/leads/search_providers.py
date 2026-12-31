@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import urllib.error
 import urllib.parse
@@ -11,6 +12,11 @@ import urllib.request
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
+
+from hrp.integrations.http import ResponseTooLargeError
+from hrp.integrations.http import read_limited
+
+logger = logging.getLogger(__name__)
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "search_results.json"
 BOCHA_DEFAULT_BASE_URL = "https://api.bocha.cn/v1/web-search"
@@ -84,7 +90,7 @@ class HttpSearchProvider:
         self.api_key = api_key
         self.timeout = timeout
 
-    def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
+    def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:  # noqa: C901
         scheme = urllib.parse.urlsplit(self.base_url).scheme
         if scheme not in ("http", "https"):
             msg = "搜索网关地址必须是 http 或 https"
@@ -103,7 +109,10 @@ class HttpSearchProvider:
             with urllib.request.urlopen(  # noqa: S310 - scheme checked above
                 request, timeout=self.timeout
             ) as response:
-                raw = response.read()
+                raw = read_limited(response)
+        except ResponseTooLargeError as exc:
+            msg = "搜索网关返回内容过大，已停止读取"
+            raise SearchError(msg) from exc
         except urllib.error.HTTPError as exc:
             msg = f"搜索网关返回错误（HTTP {exc.code}），请稍后重试"
             raise SearchError(msg) from exc
@@ -205,7 +214,10 @@ class BochaSearchProvider:
             with urllib.request.urlopen(  # noqa: S310 - scheme checked above
                 request, timeout=self.timeout
             ) as response:
-                raw = response.read()
+                raw = read_limited(response)
+        except ResponseTooLargeError as exc:
+            msg = "搜索网关返回内容过大，已停止读取"
+            raise SearchError(msg) from exc
         except urllib.error.HTTPError as exc:
             raise SearchError(_bocha_error_message(exc)) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -271,8 +283,10 @@ def search_provider_status() -> tuple[bool, str]:
     """返回当前公开搜索 provider 状态（不暴露任何密钥），供 UI 提示。"""
     try:
         provider = get_search_provider()
-    except Exception as exc:  # noqa: BLE001 - 仅用于 UI 状态提示
-        return False, f"搜索服务配置异常：{exc}"
+    except Exception as exc:
+        logger.warning("读取搜索服务配置异常：%s", type(exc).__name__)
+        logger.debug("搜索服务配置异常详情", exc_info=True)
+        return False, "搜索服务配置异常，请检查环境变量配置"
     name = str(getattr(provider, "name", "") or "unknown")[:40]
     if name == "bocha":
         if not str(getattr(provider, "api_key", "") or "").strip():

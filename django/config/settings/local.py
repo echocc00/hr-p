@@ -1,17 +1,26 @@
 import os
+from pathlib import Path
 
-from .base import *  # noqa: F403
-from .base import BASE_DIR
-from .base import INSTALLED_APPS
-from .base import MIDDLEWARE
-from .base import env
+import environ
 
 # 本地真实环境变量: django/.env 已被 .gitignore 排除, 仅供本机开发自动加载.
-# 进程环境变量优先于 .env; 隔离验收脚本可用 HRP_DISABLE_LOCAL_ENV=1 跳过加载.
-if not env.bool("HRP_DISABLE_LOCAL_ENV", default=False):
-    LOCAL_ENV_FILE = BASE_DIR / ".env"
+# 必须在导入 base 之前加载: base 里的设置(如 DATABASE_URL)依赖此时已写入进程环境.
+# 进程环境变量优先于 .env; 隔离验收脚本可用 HRP_DISABLE_LOCAL_ENV=1 跳过加载;
+# 可用 HRP_LOCAL_ENV_FILE 指定替代文件(便于隔离测试, 不必触碰 django/.env).
+_BASE_DIR = Path(__file__).resolve().parent.parent.parent
+_LOCAL_ENV = environ.Env()
+if not _LOCAL_ENV.bool("HRP_DISABLE_LOCAL_ENV", default=False):
+    LOCAL_ENV_FILE = Path(
+        os.environ.get("HRP_LOCAL_ENV_FILE") or (_BASE_DIR / ".env"),
+    )
     if LOCAL_ENV_FILE.is_file():
-        env.read_env(str(LOCAL_ENV_FILE), overwrite=False, parse_comments=True)
+        _LOCAL_ENV.read_env(str(LOCAL_ENV_FILE), overwrite=False, parse_comments=True)
+
+from .base import *  # noqa: E402, F403
+from .base import BASE_DIR  # noqa: E402
+from .base import INSTALLED_APPS  # noqa: E402
+from .base import MIDDLEWARE  # noqa: E402
+from .base import env  # noqa: E402
 
 # GENERAL
 # ------------------------------------------------------------------------------

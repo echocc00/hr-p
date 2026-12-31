@@ -2,7 +2,7 @@
   "tool": "ci-gate.mjs",
   "version": 2,
   "createdAt": "2026-12-27T09:51:04.702Z",
-  "root": "/Users/mac/soft/AI/minimax/project/hr-p/django",
+  "root": "django",
   "fingerprint": "eef26a4bb71b0d267fa8a0a9e5dbb72b29ad2696",
   "counts": {
     "high": 0,

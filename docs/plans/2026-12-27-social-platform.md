@@ -53,13 +53,13 @@ phase: 2026-12-27-social-platform
 ## 验收命令
 
 ```bash
-cd /Users/mac/soft/AI/minimax/project/hr-p/django
+cd hr-p/django
 uv run pytest -q
 uv run ruff check --no-fix . && uv run ruff format --check .
 uv run python manage.py check
 uv run python manage.py makemigrations --check --dry-run
 
-cd /Users/mac/soft/AI/minimax/project/hr-p
+cd hr-p
 bash scripts/verify_django_skeleton_flow.sh
 bash scripts/verify_firstcall_chain_flow.sh
 UI_AUDIT_PREFIX=2026-12-27-social-platform UI_AUDIT_PAGES="case_detail first_call" \

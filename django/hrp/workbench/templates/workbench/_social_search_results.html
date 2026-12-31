@@ -1,3 +1,4 @@
+{% load url_tags %}
 {% if social_search_error %}
   <div class="form-errors" role="alert">{{ social_search_error }}</div>
 {% endif %}
@@ -14,7 +15,7 @@
           <div>
             <strong>{{ c.site }}</strong>
             <span class="badge">待人工核实</span>
-            <a href="{{ c.url }}" target="_blank" rel="noreferrer noopener">打开主页</a>
+            {% if c.url|is_http_url %}<a href="{{ c.url }}" target="_blank" rel="noreferrer noopener">打开主页</a>{% endif %}
             <p class="chain-muted">{{ c.url }}</p>
           </div>
           <form method="post" action="{% url 'workbench:firstcall_material_add' case.pk %}">

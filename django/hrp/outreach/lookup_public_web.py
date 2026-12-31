@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from hrp.leads.importers import LeadImportError
 from hrp.leads.link_import import FetchedPage
 from hrp.leads.link_import import fetch_public_page
 from hrp.leads.link_import import validate_public_url
+from hrp.leads.search_providers import SearchError
 from hrp.leads.search_providers import get_search_provider
 
 from .constants import EMAIL_MAX
@@ -25,11 +27,10 @@ from .constants import LOOKUP_MAX_PUBLIC_URLS
 from .constants import LOOKUP_PROVIDER_MAX
 from .constants import LOOKUP_VALUE_MAX
 from .constants import PHONE_MAX
-from .constants import PHONE_MAX_DIGITS
-from .constants import PHONE_MIN_DIGITS
-from .constants import PHONE_RE
 from .constants import URL_MAX
+from .constants import is_valid_phone_number
 
+logger = logging.getLogger(__name__)
 SEARCH_LIMIT = 5
 EVIDENCE_SNIPPET_MAX = 200
 MAX_EXTRACTED_CANDIDATES = 60
@@ -154,7 +155,6 @@ FILE_TLDS = frozenset(
 
 EMAIL_PATTERN = re.compile(EMAIL_RE)
 EMAIL_TEXT_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-PHONE_PATTERN = re.compile(PHONE_RE)
 CN_MOBILE_RE = re.compile(r"(?<!\d)1[3-9]\d(?:[-\s]?\d{4}){2}(?!\d)")
 LANDLINE_RE = re.compile(r"(?<!\d)0\d{2,3}[-\s]?\d{7,8}(?!\d)")
 INTL_PHONE_RE = re.compile(
@@ -327,12 +327,7 @@ def _valid_email(raw: str) -> str:  # noqa: PLR0911
 
 def _valid_phone(raw: str) -> str:
     phone = re.sub(r"\s+", " ", raw or "").strip().strip(",;，。；")
-    if not phone or len(phone) > PHONE_MAX:
-        return ""
-    if not PHONE_PATTERN.fullmatch(phone):
-        return ""
-    digits = sum(1 for ch in phone if ch.isdigit())
-    if digits < PHONE_MIN_DIGITS or digits > PHONE_MAX_DIGITS:
+    if not phone or len(phone) > PHONE_MAX or not is_valid_phone_number(phone):
         return ""
     return phone
 
@@ -488,9 +483,14 @@ def _collect_search_hits(
     )
     try:
         results = provider.search(query, limit=SEARCH_LIMIT)
-    except Exception as exc:  # noqa: BLE001 - 搜索来源失败不阻断贴入链接
-        message = str(getattr(exc, "message", "") or exc)
+    except SearchError as exc:
+        message = str(exc.message or "").strip() or "请稍后重试"
         errors.append(f"公开搜索失败：{message}")
+        return []
+    except Exception as exc:
+        logger.warning("公开搜索执行异常：%s", type(exc).__name__)
+        logger.debug("公开搜索异常详情", exc_info=True)
+        errors.append("公开搜索失败，请稍后重试")
         return []
     hits: list[dict[str, str]] = []
     seen_urls = set(existing)
@@ -625,8 +625,10 @@ def collect_public_web_candidates(  # noqa: C901, PLR0912, PLR0915
         except LeadImportError as exc:
             errors.append(f"{_short_url(safe_url)}：{exc.message}")
             continue
-        except Exception as exc:  # noqa: BLE001 - 单链接失败不阻断其他链接
-            errors.append(f"{_short_url(safe_url)}：抓取失败（{exc}）")
+        except Exception as exc:
+            logger.warning("公开网页抓取异常：%s", type(exc).__name__)
+            logger.debug("公开网页抓取异常详情", exc_info=True)
+            errors.append(f"{_short_url(safe_url)}：抓取失败，请稍后重试")
             continue
         content_type = (page.content_type or "").split(";")[0].strip().lower()
         if content_type not in ALLOWED_PAGE_CONTENT_TYPES:

@@ -135,11 +135,11 @@
     "note": "Findings are defects this auditor can measure. It does not measure whether the design is good — read the screenshots."
   },
   "screenshots": [
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/admin_case_list/mobile-360.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/admin_case_list/mobile-390.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/admin_case_list/tablet-768.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/admin_case_list/laptop-1024.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/admin_case_list/desktop-1440.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/admin_case_list/wide-1920.png"
+    "docs/reviews/2026-12-27-redesign-ui/admin_case_list/mobile-360.png",
+    "docs/reviews/2026-12-27-redesign-ui/admin_case_list/mobile-390.png",
+    "docs/reviews/2026-12-27-redesign-ui/admin_case_list/tablet-768.png",
+    "docs/reviews/2026-12-27-redesign-ui/admin_case_list/laptop-1024.png",
+    "docs/reviews/2026-12-27-redesign-ui/admin_case_list/desktop-1440.png",
+    "docs/reviews/2026-12-27-redesign-ui/admin_case_list/wide-1920.png"
   ]
 }

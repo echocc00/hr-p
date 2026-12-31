@@ -13,6 +13,7 @@ from hrp.accounts.models import User
 from hrp.firstcall.social_search import SocialCandidate
 from hrp.firstcall.social_search import SocialSearchError
 from hrp.firstcall.social_search import SocialSearchResult
+from hrp.outreach import lookup_providers
 from hrp.outreach import services
 from hrp.outreach.errors import LookupSourceError
 from hrp.outreach.lookup_providers import FakeContactProvider
@@ -26,10 +27,14 @@ from hrp.outreach.lookup_social import derive_usernames
 
 class _FakeResponse:
     def __init__(self, payload: bytes | str) -> None:
-        self.payload = payload.encode("utf-8") if isinstance(payload, str) else payload
+        self._data = payload.encode("utf-8") if isinstance(payload, str) else payload
 
-    def read(self, _size: int = -1) -> bytes:
-        return self.payload
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            data, self._data = self._data, b""
+            return data
+        data, self._data = self._data[:size], self._data[size:]
+        return data
 
     def __enter__(self):
         return self
@@ -470,3 +475,27 @@ def test_collect_social_candidates_chinese_and_errors(target):
     )
     assert result.candidates == []
     assert any("未发现公开主页候选" in err for err in result.errors)
+
+
+def test_collect_social_candidates_sanitizes_unexpected_exception(target):
+    def search_fn(username):
+        msg = "internal-token=abc123 stack trace detail"
+        raise RuntimeError(msg)
+
+    result = collect_social_candidates(
+        target, raw_usernames="zhouming-demo", search_fn=search_fn
+    )
+    assert result.candidates == []
+    assert result.errors == ["社交检索失败（zhouming-demo）：请稍后重试"]
+
+
+def test_contact_provider_status_sanitizes_unexpected_exception(monkeypatch):
+    def boom():
+        msg = "secret-config-detail"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(lookup_providers, "get_contact_provider", boom)
+    configured, hint = contact_provider_status()
+    assert configured is False
+    assert hint == "第三方数据服务配置异常，请检查环境变量配置"
+    assert "secret-config-detail" not in hint

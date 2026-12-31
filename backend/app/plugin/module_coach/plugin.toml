@@ -1,9 +1,0 @@
-# 插件元数据（可选）：供文档、运维与 module_application.portal 展示使用。
-# 不用于运行时 pip 安装依赖；依赖见仓库根目录 pyproject.toml / uv.lock。
-
-name = "coach"
-title = "辅导工作台"
-version = "0.1.0"
-description = "猎头 AI 辅导工作台业务模块：辅导案件主档、简历上传解析与方法论引擎（rubric 版本与快照）。"
-optional = true
-tags = ["coach", "case", "resume", "rubric"]

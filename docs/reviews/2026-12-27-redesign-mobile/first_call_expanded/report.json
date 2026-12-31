@@ -96,10 +96,10 @@
     "note": "Findings are defects this auditor can measure under a simulated phone. A page that passes here still has to be looked at."
   },
   "screenshots": [
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/mobile-390-safe-area.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/mobile-390-keyboard.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/mobile-390-dynamic-type.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/landscape-844-safe-area.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/landscape-844-dynamic-type.png"
+    "docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/mobile-390-safe-area.png",
+    "docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/mobile-390-keyboard.png",
+    "docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/mobile-390-dynamic-type.png",
+    "docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/landscape-844-safe-area.png",
+    "docs/reviews/2026-12-27-redesign-mobile/first_call_expanded/landscape-844-dynamic-type.png"
   ]
 }

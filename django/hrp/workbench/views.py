@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from contextlib import nullcontext
+from http import HTTPStatus
 from typing import Any
 
 from django.contrib.auth import views as auth_views
@@ -102,6 +103,8 @@ class CaseListView(LoginRequiredMixin, ListView):
 class _CaseAccessMixin(LoginRequiredMixin):
     """Resolve a case by pk (404 if missing) and enforce row-level data scope (403)."""
 
+    request: Any
+
     def get_case(self, pk: int, action: str = "view") -> Case:
         case = get_object_or_404(Case.objects.select_related("owner", "team"), pk=pk)
         assert_can_access(self.request.user, case, action=action)
@@ -187,7 +190,9 @@ def _chain_context(  # noqa: PLR0913
     }
 
 
-def _render_chain_error(request: Any, case: Case, exc: NodeError, *, node: str = ""):
+def _render_chain_error(
+    request: Any, case: Case, exc: NodeError | LongTaskBusyError, *, node: str = ""
+):
     chain_page = (
         "first_call" if request.POST.get("page") == "first_call" else "case_detail"
     )
@@ -310,7 +315,7 @@ class FirstCallNodeGenerateView(_CaseAccessMixin, View):
                 resume_text=resume_text,
                 jd_text=jd_text,
             )
-        except NodeError as exc:
+        except (NodeError, LongTaskBusyError) as exc:
             return _render_chain_error(request, case, exc, node=node)
         return _chain_redirect(request, case, node)
 
@@ -354,11 +359,13 @@ class FirstCallSocialSearchView(_CaseAccessMixin, View):
         raw_query = request.POST.get("query", "")
         result: Any = None
         error_message = ""
+        status_code = 200
         try:
-            with long_task_slot():
+            with long_task_slot(user=request.user):
                 result = social_search.search_accounts(raw_query)
         except (social_search.SocialSearchError, LongTaskBusyError) as exc:
             error_message = exc.message
+            status_code = getattr(exc, "status", 400)
         if request.headers.get("HX-Request") == "true":
             context = {
                 "case": case,
@@ -366,7 +373,15 @@ class FirstCallSocialSearchView(_CaseAccessMixin, View):
                 "social_search": result,
                 "social_search_error": error_message,
             }
-            return render(request, "workbench/_social_search_results.html", context)
+            response = render(
+                request,
+                "workbench/_social_search_results.html",
+                context,
+                status=status_code,
+            )
+            if status_code >= HTTPStatus.BAD_REQUEST:
+                response["X-HTMX-Error-Fragment"] = "1"
+            return response
         template = (
             "workbench/first_call.html"
             if chain_page == "first_call"
@@ -380,7 +395,7 @@ class FirstCallSocialSearchView(_CaseAccessMixin, View):
             social_search_query=raw_query.strip(),
             open_node="web_research",
         )
-        return render(request, template, context)
+        return render(request, template, context, status=status_code)
 
 
 def _parse_judgments(post: Any) -> dict[str, dict[str, str]]:
@@ -427,6 +442,8 @@ class RubricListView(LoginRequiredMixin, ListView):
 
 class _LeadAccessMixin(LoginRequiredMixin):
     """Resolve a lead by pk (404 if missing) and enforce row-level data scope (403)."""
+
+    request: Any
 
     def get_lead(self, pk: int, action: str = "view") -> LeadPost:
         lead = get_object_or_404(
@@ -560,7 +577,9 @@ class LeadImportView(LoginRequiredMixin, View):
     def post(self, request: Any):
         source_kind = request.POST.get("source_kind", "").strip()
         raw_text = request.POST.get("raw_text", "")
-        slot = long_task_slot() if source_kind == "url" else nullcontext()
+        slot = (
+            long_task_slot(user=request.user) if source_kind == "url" else nullcontext()
+        )
         try:
             with slot:
                 result = lead_services.import_posts(
@@ -599,7 +618,7 @@ class LeadMatchView(_LeadAccessMixin, View):
         lead = self.get_lead(pk, action="update")
         try:
             lead_services.match_lead(lead=lead, user=request.user)
-        except LeadError as exc:
+        except (LeadError, LongTaskBusyError) as exc:
             return _render_lead_detail(
                 request, lead, error_message=exc.message, status=exc.status
             )

@@ -10,14 +10,14 @@ tasks: [42, 43, 44, 45, 46, 47]
 # 设计文档：首轮深度沟通转化 5 节点链路（Django 案件主流程） · 2026-12-26
 
 > 需求卡：把产品目标「首轮深度沟通转化（简历分析 + 网搜 + 动力/阻力分析 → 沟通要点 → 结构化话术）」做成 Django 工作台案件的主流程：每个节点是一个功能、有显式输入与结构化输出、落库并串联，下游消费上游输出，最终结果区展示沟通要点与结构化话术。
-> 关联：结果契约 `contracts #62`（project 103，phase `2026-12-26-firstcall-chain`，`stage_target=deliverable`，`uiScope=surface`）；复用调研 `docs/research/2026-12-26-firstcall-chain-reuse.md`；计划 `docs/plans/2026-12-26-firstcall-chain.md`；逐字稿 `docs/双三角/资料/AI赋能猎头业务场景研讨-逐字稿-2026-12-26.md`（01:01:12–01:18:58）；模板 v1 `docs/双三角/模板-首轮深度沟通要点-v1.md`；设计契约 `django/DESIGN.md`。
+> 关联：结果契约 `contracts #62`（project 103，phase `2026-12-26-firstcall-chain`，`stage_target=deliverable`，`uiScope=surface`）；复用调研 `docs/research/2026-12-26-firstcall-chain-reuse.md`；计划 `docs/plans/2026-12-26-firstcall-chain.md`；逐字稿 内部需求研讨会逐字稿（本地资料，未随仓库分发）（01:01:12–01:18:58）；模板 v1 内部模板 v1（本地资料，未随仓库分发）；设计契约 `django/DESIGN.md`。
 > 经验/模块检索：`search_assets` 命中 285/25/26/282/299/298/297/279/33/36/19/22/35/28（决策见复用调研 §2 与任务卡 `reuse[]`）；`search_modules` 无命中（模块库未命中：首轮沟通链路 / LLM 结构化生成 / Django 工作台）。
 > Route Card（code-flow）：`L3`；chain = `wheel-first → ui-design(UI-2 surface) → vc-design → writing-plans → TDD → vc-test → vc-ship stage gate → record_review`；uiScope = `surface`；executionMode = `mixed`；skipped = 自动网页搜索/Celery 后台任务/judgment 校准评测（见非目标）；stop = 不可逆 / 安全边界 / 计划外副作用 / 计划全坏。
 
 ## 1. 顶层（L0）
 
 - **一句话需求**：在工作台案件详情主流程落地「简历分析 → 网搜 → 动力/阻力分析 → 沟通要点 → 结构化话术」5 个节点功能：每节点有显式输入快照与结构化输出、版本递增、串联（下游消费上游、上游更新后下游标记过期），每个节点用方法论/模型把输入变成输出，最终结果区给出可照着打电话的沟通要点与结构化话术。
-- **谁在什么时刻用**：猎头顾问（温老师团队 / 演示账号 demo_consultant）在首次深度电话之前，每天几十通电话的快速准备；进入案件详情第一屏即看到 5 节点链路。
+- **谁在什么时刻用**：猎头顾问（业务顾问团队 / 演示账号 demo_consultant）在首次深度电话之前，每天几十通电话的快速准备；进入案件详情第一屏即看到 5 节点链路。
 - **边界**：
   - 负责：5 节点领域模型/迁移与节点服务；模板 v1 常量与对齐；LLM 适配器 + 本地假模型；工作台主流程 UI（输入区/输出区/生成/材料录入/判定回填/最终结果）；原 6 步面试流程保留次级入口；隔离金路径脚本、UI 三把审计、使用与验收文档。
   - 输入来源：案件档案 + 候选人（`cases.Candidate`）+ 简历文本（`cases.Resume` 或页面粘贴）+ 顾问录入的网搜/内线材料（`FirstCallMaterial`）+ 岗位 JD（`case.jd_text`）。

@@ -10,14 +10,14 @@ tasks: [51, 52, 53, 54, 55, 56]
 # 设计文档：职位线索挖掘（猎头发布职位导入 + AI 全网比对还原匿名雇主）· 2026-12-28
 
 > 需求卡：把「职位线索挖掘」场景做成 Django 工作台纵切模块：导入（粘贴/CSV/JSON/HTML 快照）猎聘「猎头发布」匿名职位 → 触发 AI 全网比对 → 展示候选雇主（置信度 + 服务端匹配分 + 命中点 + 证据链接，可多家）→ 顾问确认或排除/手工确认雇主 → 线索库按优先级筛选 → 一键转案件带入 JD 并回链。
-> 关联：结果契约 `contracts #66`（project 103，phase `2026-12-28-lead-mining`，`stage_target=deliverable`，`uiScope=surface`）；复用调研 `docs/research/2026-12-28-lead-mining-reuse.md`；轮子库候选池 `职位线索挖掘.md`；经验 lesson 306（调研）/285/297/298/299/278/282/306 与平台资产 20/23/24/25/26/28/33/34；计划 `docs/plans/2026-12-28-lead-mining.md`；逐字稿 `docs/双三角/资料/AI赋能猎头业务场景研讨-逐字稿-2026-12-26.md`（00:05:20–00:17:54、00:47:18–00:58:54、00:54:18–01:01:08、01:10:29–01:16:43）；设计契约 `django/DESIGN.md`。
+> 关联：结果契约 `contracts #66`（project 103，phase `2026-12-28-lead-mining`，`stage_target=deliverable`，`uiScope=surface`）；复用调研 `docs/research/2026-12-28-lead-mining-reuse.md`；轮子库候选池 `职位线索挖掘.md`；经验 lesson 306（调研）/285/297/298/299/278/282/306 与平台资产 20/23/24/25/26/28/33/34；计划 `docs/plans/2026-12-28-lead-mining.md`；逐字稿 内部需求研讨会逐字稿（本地资料，未随仓库分发）（00:05:20–00:17:54、00:47:18–00:58:54、00:54:18–01:01:08、01:10:29–01:16:43）；设计契约 `django/DESIGN.md`。
 > Route Card（code-flow）：`L3`；chain = `vc-research/wheel-first → ui-design(UI-2 surface，沿用既有 direction) → vc-design → writing-plans → TDD → vc-test → vc-ship stage gate → record_review`；uiScope = `surface`；executionMode = `mixed`；skipped = 自动网页抓取实抓/真实搜索与 LLM 商接入/准确率校准评测（见非目标）；stop = 不可逆 / 安全边界（实抓/绕过验证码）/ 计划外副作用 / 计划全坏。
 > 用户对齐记录（ask_user `ask_08e85db0ea20f73de0f9589b`）：① 数据源 = 导入优先 + 可插拔抓取适配器；② AI 网关先留框架与 env 接口，默认 FakeLLM/FakeSearch；③ `stage_target=deliverable`；④ 先用合成脱敏夹具。
 
 ## 1. 顶层（L0）
 
 - **一句话需求**：顾问把猎聘「猎头发布」的匿名职位（合成脱敏夹具）导入工作台，点一次「开始 AI 比对」，系统用确定性特征抽取 + 多查询搜索 + 服务端规则分 + LLM 候选对齐还原可能的雇主公司，顾问确认/排除/手工确认雇主后把线索一键转为带 JD 的案件。
-- **谁在什么时刻用**：猎头顾问（温老师团队 / 演示账号 `demo_consultant`）在每个「市场线索日」或每日职位线索挖掘时，处理当天导入的匿名猎头职位；进口在 `/leads/`，操作在 `/leads/import/` 与 `/leads/<id>/`。
+- **谁在什么时刻用**：猎头顾问（业务顾问团队 / 演示账号 `demo_consultant`）在每个「市场线索日」或每日职位线索挖掘时，处理当天导入的匿名猎头职位；进口在 `/leads/`，操作在 `/leads/import/` 与 `/leads/<id>/`。
 - **边界**：
   - 负责：`hrp/leads` 领域模型与迁移（LeadPost / LeadMatchRun / EmployerCandidate / LeadCrawlBatch）；四格式导入与去重；JD 特征/查询/服务端规则分/LLM 候选对齐与版本化比对；可插拔搜索适配器（Fake + 通用 HTTP JSON 网关）+ FakeLLM `lead_match` 节点 + 猎聘抓取适配器（默认关闭、Cookie、每日 50 上限、fetcher/parser 可注入）；工作台三页 UI（`/leads/`、`/leads/import/`、`/leads/<pk>/`）与转案件回链；隔离金路径脚本、UI 三把审计、视觉评审、使用与验收文档。
   - 输入来源：合成脱敏猎头发布职位（粘贴/CSV/JSON/HTML 快照）；默认假搜索夹具（`hrp/leads/fixtures/search_results.json`）与 FakeLLM/本地 mock 网关。

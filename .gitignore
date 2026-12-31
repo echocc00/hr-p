@@ -15,9 +15,10 @@ venv/
 .ruff_cache/
 .mypy_cache/
 .coverage
+.coverage.*
 htmlcov/
 
-# ---- Node ----
+# ---- Node（辅助审计工具）----
 node_modules/
 dist/
 build/
@@ -33,7 +34,7 @@ build/
 *.key
 secrets/
 
-# ---- 业务敏感数据（简历、录音、转写）----
+# ---- 业务敏感数据（简历、录音、转写、运行期上传）----
 # 这些是个人敏感信息，一律不入库；评测样本请用脱敏后的人工标注文件
 data/
 uploads/
@@ -43,20 +44,24 @@ transcripts/
 *.m4a
 *.wav
 *.aac
-# 运行期上传目录（底座上传 + 辅导模块简历）—— 容器内是卷挂载点，本地直跑时落盘
-backend/static/upload/
+django/hrp/media/
 
 # ---- 评测集原始简历（脱敏后的期望标注应单独管理）----
 eval/resumes/*.pdf
 eval/resumes/*.docx
 eval/resumes/*.doc
+eval/results/latest.json
 
-# ---- 数据库 ----
+# ---- 数据库 / 构建产物 ----
 *.sqlite
 *.sqlite3
 *.db
 pgdata/
 mysql_data/
+django/staticfiles/*
+
+# ---- 本地私有笔记（不入库）----
+docs/双三角/
 
 # ---- IDE / OS ----
 .idea/
@@ -64,59 +69,17 @@ mysql_data/
 .DS_Store
 *.swp
 
-# ---- 日志 ----
+# ---- 日志与临时 ----
 logs/
 *.log
-
-# ---- 临时 ----
 tmp/
 .temp/
-.coverage.*
-htmlcov/
-
-# ---- 一堂内部资料（只留本地，不入库）----
-# docs/双三角/资料/ 与 docs/双三角/图/ 是「一堂AI落地高手营 任务书04：梳理双三角」
-# 及其关联内容的原文与框架图。任务书明确标注「仅限内部使用，谢绝转发到非一堂场域和外传」，
-# 故排除在仓库之外。
-# 注意：只排除这两个子目录，docs/双三角/ 下的画布产出物（.md / .html）仍可入库。
-docs/双三角/资料/
-docs/双三角/图/
-
-# ---- eval 效果基线的运行结果 ----
-# latest.json 是每次跑的结果（可复现产物，不入库）；
-# baseline.json 是基线（**入库** —— 它是回归护栏的参照物）。
-eval/results/latest.json
-
 
 # ============================================================================
 # 例外（必须放在最后：git 最后一条匹配生效）
 # ============================================================================
 
-# ---- 环境变量模板与前端公开配置（不含密钥）----
-# docker/.env.development 与 backend/env/.env.dev 是真实文件（含密钥），仍被上面的规则排除
-!docker/.env.development.example
-!backend/env/.env.dev.example
-# 前端 Vite 配置：只有 VITE_* 公开变量，构建后会打进浏览器产物，本就没有密钥
-!frontend/web/.env
-!frontend/web/.env.development
-!frontend/web/.env.production
-# 前端 Vite 参考模板（底座自带，后续开发要看）
-!frontend/web/.env.development.example
-!frontend/web/.env.production.example
-
-# ---- 底座的**源码目录**不能被「产物规则」误伤 ----
-# frontend/web/build/ 是 vite 插件源码目录（vite.config.ts 引用 ./build/vitePluginStart），
-# 不是构建产物；漏掉它新克隆的仓库就起不来（vite 报 Could not resolve）。
-!frontend/web/build/
-# backend/data/ip2region/ 是 IP 归属地离线库（代码资产，11MB），
-# 漏掉它所有部署的 IP 地域会永久降级为「未知」。
-# 注意：git 不会进入被忽略的目录，故先解禁 backend/data/ 目录本身，
-# 再用 backend/data/* 排除目录内的其他内容（业务敏感数据），
-# 最后只解禁真正需要的 ip2region/ —— 避免整目录解禁把敏感数据带进仓库。
-!backend/data/
-backend/data/*
-!backend/data/ip2region/
-!backend/data/ip2region/ip2region_v4.xdb
-# 底座 compose 参考目录里的数据目录占位文件（上游 git 跟踪）
-!docker/fastapiadmin/mysql/data/
-!docker/fastapiadmin/redis/data/
+# 环境变量模板（只放空占位符，不含任何密钥）
+!.env.example
+!.env.production.example
+!django/staticfiles/.gitkeep

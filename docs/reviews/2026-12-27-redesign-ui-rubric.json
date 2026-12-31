@@ -195,7 +195,7 @@
   "notes": null,
   "coverage": {
     "shotsFound": 6,
-    "shotsDir": "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/first_call",
+    "shotsDir": "docs/reviews/2026-12-27-redesign-ui/first_call",
     "axes": 6,
     "note": "Every screenshot below has to be looked at before the sheet is filled in."
   }

@@ -150,7 +150,7 @@ phase: 2026-12-27-social-platform
 
 ```bash
 # 1) 候选池（wheel-first）
-cd /Users/mac/doc/Obsidian/nas/nas/_ai/skills/engineering/wheel-first
+cd wheel-first 技能目录
 cat library/pool/社交平台搜索.md
 
 # 2) GitHub 主源（本机 curl 对 raw.githubusercontent.com 曾报 SSL exit 35，改用 python urllib）
@@ -172,7 +172,7 @@ uv pip install --python /tmp/mg-wheel-spike/bin/python maigret
 /tmp/mg-wheel-spike/bin/maigret --version   # maigret 0.6.7 / Python 3.14.10
 
 # 5) 现有测试基线（2026-12-27 本轮实跑）
-cd /Users/mac/soft/AI/minimax/project/hr-p/django && uv run pytest -q   # 119 passed
+cd hr-p/django && uv run pytest -q   # 119 passed
 ```
 
 ## 实现期复核修正（2026-12-27，Maigret 0.6.7 隔离 venv 实跑）

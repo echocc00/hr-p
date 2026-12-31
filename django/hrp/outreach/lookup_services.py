@@ -3,14 +3,15 @@
 
 from __future__ import annotations
 
+import logging
 import re
-import urllib.parse
 from typing import Any
 
 from django.db import transaction
 from django.utils import timezone
 
 from hrp.audit.services import log_event
+from hrp.integrations.urls import is_http_url
 
 from . import lookup_providers
 from . import lookup_public_web
@@ -26,23 +27,22 @@ from .constants import LOOKUP_SOURCE_LABELS
 from .constants import LOOKUP_SOURCES
 from .constants import LOOKUP_VALUE_MAX
 from .constants import PHONE_MAX
-from .constants import PHONE_MAX_DIGITS
-from .constants import PHONE_MIN_DIGITS
-from .constants import PHONE_RE
 from .constants import URL_MAX
+from .constants import is_valid_phone_number
 from .errors import OutreachError
 from .models import OutreachLookupCandidate
 from .models import OutreachLookupRun
 from .models import OutreachTarget
 
+logger = logging.getLogger(__name__)
 EMAIL_PATTERN = re.compile(EMAIL_RE)
-PHONE_PATTERN = re.compile(PHONE_RE)
 
 __all__ = [
     "OutreachError",
     "adopt_candidate",
     "dismiss_candidate",
     "latest_lookup_run",
+    "lookup_summary",
     "pending_candidates",
     "processed_candidates",
     "run_lookup",
@@ -55,12 +55,6 @@ def _actor(user: Any) -> Any:
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
-
-
-def _is_http_url(url: str) -> bool:
-    if not url.startswith(("http://", "https://")):
-        return False
-    return bool(urllib.parse.urlsplit(url).hostname)
 
 
 def _normalize_sources(sources: list[str] | tuple[str, ...] | None) -> list[str]:
@@ -86,7 +80,7 @@ def _parse_url_lines(public_urls: str) -> list[str]:
 
 def _clean_source_url(url: Any) -> str:
     value = _text(url)
-    if not value or len(value) > URL_MAX or not _is_http_url(value):
+    if not value or len(value) > URL_MAX or not is_http_url(value, max_length=URL_MAX):
         return ""
     return value
 
@@ -106,19 +100,13 @@ def _normalize_candidate_value(  # noqa: PLR0911
         return value, ""
     if kind == "phone":
         value = re.sub(r"\s+", " ", value).strip()
-        digits = sum(1 for ch in value if ch.isdigit())
-        if (
-            len(value) > PHONE_MAX
-            or digits < PHONE_MIN_DIGITS
-            or digits > PHONE_MAX_DIGITS
-            or not PHONE_PATTERN.fullmatch(value)
-        ):
+        if len(value) > PHONE_MAX or not is_valid_phone_number(value):
             return "", f"电话格式不正确：{value[:40]}"
         return value, ""
     if kind in ("linkedin", "github", "social"):
         if len(value) > URL_MAX:
             return "", f"链接过长：{value[:40]}"
-        if not _is_http_url(value):
+        if not is_http_url(value, max_length=URL_MAX):
             return "", f"链接必须以 http:// 或 https:// 开头：{value[:40]}"
         return value, ""
     return value, ""
@@ -331,12 +319,15 @@ def run_lookup(  # noqa: PLR0913
                 social_search=social_search,
                 search_provider=search_provider,
             )
-        except Exception as exc:  # noqa: BLE001 - 单来源失败隔离，不中断其他来源
-            message = (
-                str(getattr(exc, "message", "") or exc).strip()
-                or exc.__class__.__name__
-            )
+        except OutreachError as exc:
+            message = str(exc.message or "").strip() or "该来源执行失败，请稍后重试"
             errors.append({"source": source, "message": message})
+            continue
+        except Exception as exc:
+            # 非受控异常只记录类型到服务端日志，页面/数据库仅显示固定安全文案。
+            logger.warning("自动查找来源 %s 执行异常：%s", source, type(exc).__name__)
+            logger.debug("自动查找来源 %s 异常详情", source, exc_info=True)
+            errors.append({"source": source, "message": "该来源执行失败，请稍后重试"})
             continue
         collected.extend(items)
         errors.extend(source_errors)
@@ -359,6 +350,32 @@ def run_lookup(  # noqa: PLR0913
         },
     )
     return run
+
+
+def lookup_summary(run: OutreachLookupRun) -> dict[str, Any]:
+    """自动查找运行摘要（来源标签、可读错误列表、候选与错误计数），供视图/模板使用。"""
+    sources = [str(source) for source in (run.sources or []) if str(source)]
+    raw_errors = run.errors if isinstance(run.errors, list) else []
+    errors: list[dict[str, str]] = []
+    for item in raw_errors:
+        if not isinstance(item, dict):
+            continue
+        source = str(item.get("source") or "")
+        errors.append(
+            {
+                "source": source,
+                "source_label": LOOKUP_SOURCE_LABELS.get(source, source),
+                "message": str(item.get("message") or ""),
+            }
+        )
+    return {
+        "run_id": run.pk,
+        "sources": sources,
+        "source_labels": [LOOKUP_SOURCE_LABELS.get(s, s) for s in sources],
+        "errors": errors,
+        "error_count": len(errors),
+        "candidate_count": run.candidates.count(),
+    }
 
 
 def _get_candidate(
@@ -386,7 +403,7 @@ def _validate_adopt_value(kind: str, raw_value: str) -> str:
             raise OutreachError(msg)
         return raw_value
     if kind in ("linkedin", "github", "social"):
-        if len(raw_value) > URL_MAX or not _is_http_url(raw_value):
+        if len(raw_value) > URL_MAX or not is_http_url(raw_value, max_length=URL_MAX):
             msg = "候选链接必须以 http:// 或 https:// 开头"
             raise OutreachError(msg)
         return raw_value
@@ -442,11 +459,9 @@ def _apply_adopt_value(
     return "phone", before
 
 
-def adopt_candidate(
-    *, target: OutreachTarget, candidate_id: int, user: Any
-) -> OutreachLookupCandidate:
-    """人工采纳候选：按类型写入目标字段；电话走「记录拿到电话」流程。"""
-    candidate = _get_candidate(target, candidate_id)
+def _assert_can_adopt(
+    candidate: OutreachLookupCandidate, target: OutreachTarget
+) -> None:
     if candidate.status == OutreachLookupCandidate.Status.ADOPTED:
         msg = "该候选已采纳"
         raise OutreachError(msg)
@@ -456,33 +471,61 @@ def adopt_candidate(
     if target.status == OutreachTarget.Status.DECLINED:
         msg = "目标已拒绝，不能采纳联系方式"
         raise OutreachError(msg)
+
+
+def _assert_can_dismiss(candidate: OutreachLookupCandidate) -> None:
+    if candidate.status == OutreachLookupCandidate.Status.ADOPTED:
+        msg = "该候选已采纳，不能忽略"
+        raise OutreachError(msg)
+    if candidate.status == OutreachLookupCandidate.Status.DISMISSED:
+        msg = "该候选已忽略"
+        raise OutreachError(msg)
+
+
+def adopt_candidate(
+    *, target: OutreachTarget, candidate_id: int, user: Any
+) -> OutreachLookupCandidate:
+    """人工采纳候选：按类型写入目标字段；电话走「记录拿到电话」流程。"""
+    candidate = _get_candidate(target, candidate_id)
+    _assert_can_adopt(candidate, target)
     value = _validate_adopt_value(candidate.kind, _text(candidate.value))
     actor = _actor(user)
     before: dict[str, Any] = {"candidate_id": candidate.pk, "kind": candidate.kind}
     with transaction.atomic():
+        locked_target = outreach_services.lock_target(target)
+        locked_candidate = (
+            OutreachLookupCandidate.objects.select_for_update()
+            .filter(pk=candidate.pk, target=locked_target)
+            .first()
+        )
+        if locked_candidate is None:
+            msg = "候选不存在"
+            raise OutreachError(msg, status=404)
+        _assert_can_adopt(locked_candidate, locked_target)
         field_name, field_before = _apply_adopt_value(
-            target=target, candidate=candidate, value=value, user=user
+            target=locked_target, candidate=locked_candidate, value=value, user=user
         )
         before.update(field_before)
-        candidate.status = OutreachLookupCandidate.Status.ADOPTED
-        candidate.adopted_at = timezone.now()
-        candidate.adopted_by = actor
-        candidate.save(update_fields=["status", "adopted_at", "adopted_by"])
+        locked_candidate.status = OutreachLookupCandidate.Status.ADOPTED
+        locked_candidate.adopted_at = timezone.now()
+        locked_candidate.adopted_by = actor
+        locked_candidate.save(update_fields=["status", "adopted_at", "adopted_by"])
         log_event(
             actor=actor,
             action="outreach_lookup_candidate_adopt",
-            obj=target,
+            obj=locked_target,
             before=before,
             after={
-                "candidate_id": candidate.pk,
-                "source": candidate.source,
-                "provider": candidate.provider,
-                "kind": candidate.kind,
+                "candidate_id": locked_candidate.pk,
+                "source": locked_candidate.source,
+                "provider": locked_candidate.provider,
+                "kind": locked_candidate.kind,
                 "value": value,
                 "field": field_name,
             },
         )
-    return candidate
+        outreach_services.sync_target_fields(target, locked_target)
+    return locked_candidate
 
 
 def dismiss_candidate(
@@ -490,25 +533,31 @@ def dismiss_candidate(
 ) -> OutreachLookupCandidate:
     """人工忽略候选（仅待确认可忽略）。"""
     candidate = _get_candidate(target, candidate_id)
-    if candidate.status == OutreachLookupCandidate.Status.ADOPTED:
-        msg = "该候选已采纳，不能忽略"
-        raise OutreachError(msg)
-    if candidate.status == OutreachLookupCandidate.Status.DISMISSED:
-        msg = "该候选已忽略"
-        raise OutreachError(msg)
-    candidate.status = OutreachLookupCandidate.Status.DISMISSED
-    candidate.save(update_fields=["status"])
-    log_event(
-        actor=_actor(user),
-        action="outreach_lookup_candidate_dismiss",
-        obj=target,
-        after={
-            "candidate_id": candidate.pk,
-            "source": candidate.source,
-            "kind": candidate.kind,
-        },
-    )
-    return candidate
+    _assert_can_dismiss(candidate)
+    with transaction.atomic():
+        locked_target = outreach_services.lock_target(target)
+        locked_candidate = (
+            OutreachLookupCandidate.objects.select_for_update()
+            .filter(pk=candidate.pk, target=locked_target)
+            .first()
+        )
+        if locked_candidate is None:
+            msg = "候选不存在"
+            raise OutreachError(msg, status=404)
+        _assert_can_dismiss(locked_candidate)
+        locked_candidate.status = OutreachLookupCandidate.Status.DISMISSED
+        locked_candidate.save(update_fields=["status"])
+        log_event(
+            actor=_actor(user),
+            action="outreach_lookup_candidate_dismiss",
+            obj=locked_target,
+            after={
+                "candidate_id": locked_candidate.pk,
+                "source": locked_candidate.source,
+                "kind": locked_candidate.kind,
+            },
+        )
+    return locked_candidate
 
 
 def latest_lookup_run(target: OutreachTarget) -> OutreachLookupRun | None:

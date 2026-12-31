@@ -15,6 +15,7 @@ from hrp.cases.models import Resume
 from hrp.firstcall.models import FirstCallMaterial
 from hrp.firstcall.models import FirstCallNode
 from hrp.firstcall.services import NodeError
+from hrp.integrations.long_tasks import long_task_slot
 from hrp.workbench.steps import STEP_KEYS
 
 pytestmark = pytest.mark.django_db
@@ -405,10 +406,30 @@ def test_judgment_fields_render_for_all_points(client, org):
 
 
 def test_seed_demo_injects_resume_idempotently():
-    call_command("seed_demo")
-    call_command("seed_demo")
+    call_command("seed_demo", "--force")
+    call_command("seed_demo", "--force")
     case = Case.objects.get(code="C-DEMO-001")
     resumes = Resume.objects.filter(candidate__case=case)
     assert resumes.count() == 1
     assert resumes.first().raw_text.strip()
     assert FirstCallMaterial.objects.filter(case=case).count() == 0
+
+
+def test_add_material_rejects_non_http_url(client, org):
+    _login(client, org["user"])
+    case = org["case"]
+    r = _add_material(client, case, url="javascript:alert(1)")
+    assert r.status_code == HTTPStatus.BAD_REQUEST
+    assert "材料链接" in r.content.decode()
+    assert FirstCallMaterial.objects.count() == 0
+
+
+def test_generate_rejects_when_long_task_slots_full(client, org, monkeypatch):
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_CONCURRENCY", "1")
+    _login(client, org["user"])
+    case = org["case"]
+    with long_task_slot():
+        r = _generate(client, case, "resume_analysis", resume_text="简历文本")
+    assert r.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "并发" in r.content.decode()
+    assert FirstCallNode.objects.count() == 0

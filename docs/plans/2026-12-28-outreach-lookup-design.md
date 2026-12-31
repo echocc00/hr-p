@@ -17,7 +17,7 @@ tasks: [66, 67, 68, 69, 70]
 ## 1. 顶层（L0）
 
 - **一句话需求**：顾问在目标详情页点「自动查找联系方式」，系统按所选来源（公开网页 / 第三方数据 / 社交检索）查找并列出**带来源与原文链接的待核实候选**；顾问人工采纳邮箱/领英/GitHub/电话/其他社交主页（电话采纳即进入「已拿电话」），或用既有流程生成/外发 4 轮触达。
-- **谁在什么时刻用**：猎头顾问（温老师团队 / 演示账号 `demo_consultant`）寻访到一位只有姓名（可含公司/职位）的目标人选，手头没有邮箱/电话/社交链接，准备先补齐联系方式再触达时；入口 `/outreach/<pk>/`（目标详情页新增面板）。
+- **谁在什么时刻用**：猎头顾问（业务顾问团队 / 演示账号 `demo_consultant`）寻访到一位只有姓名（可含公司/职位）的目标人选，手头没有邮箱/电话/社交链接，准备先补齐联系方式再触达时；入口 `/outreach/<pk>/`（目标详情页新增面板）。
 - **边界**：
   - 负责：`hrp/outreach` 新增 `OutreachLookupRun` / `OutreachLookupCandidate` 模型与迁移、`OutreachTarget.social_profiles`；`run_lookup`（来源选择/部分失败隔离/候选去重/审计）、`adopt_candidate`（邮箱/领英/GitHub/电话/其他社交落位）、`dismiss_candidate`；A 公开网页安全抓取与抽取（复用 `leads.link_import` 公网校验与安全抓取范式）；B 可插拔第三方适配（通用 HTTP JSON 网关 + People Data Labs 适配 + 显式演示 Fake）；C 复用 `firstcall.social_search` 的 Maigret 子进程适配；工作台详情页 UI、路由、模板、CSS、测试、金路径脚本、mock 网关、文档、三把 UI 审计与视觉评审。
   - 不负责（见契约 #70 nonGoals）：不自动登录/操作社交平台、不自动发私信/邮件/拨号；不抓取 LinkedIn/社交平台站内页面、不绕过登录/验证码/robots；不猜测/拼接/枚举邮箱或电话；不接真实付费第三方 API（无 Key 不发起调用，未配置不回退假数据）；不安装/捆绑 Maigret；不新增 Django 依赖；不改旧 `backend/`、`frontend/`、旧库数据；不改坏契约 #69 既有行为；不宣称完成 PIPL/GDPR/平台合规；不自动采纳/不自动写成事实；不做自动化决策；不把口述 20–30% 当 KPI。

@@ -16,6 +16,7 @@ from hrp.leads.link_import import FetchedPage
 from hrp.leads.link_import import _SafeRedirectHandler
 from hrp.leads.link_import import validate_public_url
 from hrp.leads.search_providers import BochaSearchProvider
+from hrp.leads.search_providers import SearchError
 from hrp.outreach import lookup_public_web
 from hrp.outreach import services
 from hrp.outreach.lookup_public_web import collect_public_web_candidates
@@ -47,7 +48,7 @@ class _BrokenSearch:
 
     def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
         msg = "搜索网关连接失败或超时，请稍后重试"
-        raise RuntimeError(msg)
+        raise SearchError(msg)
 
 
 pytestmark = pytest.mark.django_db
@@ -455,10 +456,14 @@ def test_fetched_page_without_links_yields_no_candidates(target, patched_validat
 
 class _FakeResponse:
     def __init__(self, payload: dict) -> None:
-        self.payload = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self._data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
-    def read(self, _size: int = -1) -> bytes:
-        return self.payload
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            data, self._data = self._data, b""
+            return data
+        data, self._data = self._data[:size], self._data[size:]
+        return data
 
     def __enter__(self):
         return self
@@ -760,3 +765,37 @@ def test_bocha_a_path_check4_network_errors_do_not_block_pasted_link(
         "公开搜索失败" in err and "连接失败或超时" in err for err in result.errors
     )
     assert all("bocha-secret" not in err for err in result.errors)
+
+
+def test_search_and_fetch_unexpected_errors_are_sanitized(target, patched_validation):
+    class _LeakySearch:
+        name = "leaky"
+
+        def search(self, query: str, limit: int = 5):
+            msg = "internal-token=abc123 database=postgres://secret"
+            raise RuntimeError(msg)
+
+    result = collect_public_web_candidates(
+        target,
+        urls=["https://example.com/ok"],
+        fetcher=lambda url: FetchedPage(url=url, content_type="text/html", text=""),
+        search_provider=_LeakySearch(),
+    )
+    assert any("公开搜索失败，请稍后重试" in err for err in result.errors)
+    assert all(
+        "internal-token" not in err and "secret" not in err for err in result.errors
+    )
+
+    def leaky_fetcher(url):
+        msg = "internal-token=abc123"
+        raise RuntimeError(msg)
+
+    result = collect_public_web_candidates(
+        target,
+        urls=["https://example.com/leak"],
+        fetcher=leaky_fetcher,
+        search_provider=_NoopSearch(),
+    )
+    assert result.candidates == []
+    assert any("抓取失败，请稍后重试" in err for err in result.errors)
+    assert all("internal-token" not in err for err in result.errors)

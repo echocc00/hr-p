@@ -1,6 +1,6 @@
 # Design audit — http://127.0.0.1:60203/lead_detail.html
 
-Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-lead-mining-ui/lead_detail`
+Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `docs/reviews/2026-12-28-lead-mining-ui/lead_detail`
 
 ## LOW · touch-target-comfort
 2 target(s) pass WCAG AA (24px) but sit under the 44px (WCAG AAA / Apple HIG) and 48px (Material Design) platform guidelines.

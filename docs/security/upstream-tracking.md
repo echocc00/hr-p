@@ -1,5 +1,7 @@
 # 上游安全跟踪 · FastapiAdmin（P1）
 
+> **历史文档（2026-12-31）**：本文针对旧 FastAPI 栈（FastapiAdmin 底座）。旧栈已从 `main` 移除并冻结于 tag `v0.1.0-fastapiadmin-maintenance` 与分支 `maintenance/fastapiadmin`；文中引用的 `backend/` 路径与 `scripts/check_upstream_security.py` 均不在现行 `main` 中。现行 Django 栈依赖与安全更新通过 `uv.lock` + `.github/workflows/ci.yml` 验证，恢复旧栈维护时再按本文巡检。
+
 > 建立：2026-12-26 ｜ 关联：`docs/research/2026-12-26-framework-selection.md` §6、§7.2 P1-2
 > 目的：底座 FastapiAdmin 不是「可信安全边界」；对其版本、公开公告和本地补丁建立可重复的跟踪动作。
 
@@ -32,7 +34,7 @@
 
 ## 3. 例行检查动作
 
-### 3.1 版本与公告巡检（无第三方依赖）
+### 3.1 版本与公告巡检（历史命令；脚本已随旧栈移除）
 
 ```bash
 backend/.venv/bin/python scripts/check_upstream_security.py

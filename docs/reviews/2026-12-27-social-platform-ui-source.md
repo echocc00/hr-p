@@ -1,5 +1,5 @@
 
-UI source audit — /Users/mac/soft/AI/minimax/project/hr-p/django
+UI source audit — django
 Scanned 28 files · 2 findings (0 high, 0 medium, 2 low)
 Coverage: 12 rule groups ran · 0 test file(s) skipped
 

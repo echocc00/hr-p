@@ -120,7 +120,7 @@
   "notes": null,
   "coverage": {
     "shotsFound": 6,
-    "shotsDir": "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-django-rebuild-ui/case_detail",
+    "shotsDir": "docs/reviews/2026-12-26-django-rebuild-ui/case_detail",
     "axes": 6,
     "note": "Every screenshot below has to be looked at before the sheet is filled in."
   }

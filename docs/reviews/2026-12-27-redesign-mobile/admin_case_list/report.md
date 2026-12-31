@@ -1,6 +1,6 @@
 # Mobile audit — http://127.0.0.1:56835/admin_case_list.html
 
-Viewports: mobile-390 (390×844), landscape-844 (844×390) · 5 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-mobile/admin_case_list`
+Viewports: mobile-390 (390×844), landscape-844 (844×390) · 5 screenshots in `docs/reviews/2026-12-27-redesign-mobile/admin_case_list`
 
 ## LOW · nav.hidden-without-alternative
 The navigation is pushed to the end of the page at this width.

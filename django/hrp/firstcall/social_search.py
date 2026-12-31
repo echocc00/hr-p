@@ -36,9 +36,10 @@ EXCLUDED_TAGS = "porn,dating"
 class SocialSearchError(Exception):
     """社交账号检索的可读错误（不落库、不影响手工材料录入）。"""
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, status: int = 400) -> None:
         super().__init__(message)
         self.message = message
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -157,10 +158,10 @@ def _parse_report(raw_text: str, query: _SearchInput) -> list[SocialCandidate]:
         payload = json.loads(raw_text)
     except (json.JSONDecodeError, TypeError) as exc:
         msg = "检索结果格式不符合预期"
-        raise SocialSearchError(msg) from exc
+        raise SocialSearchError(msg, status=502) from exc
     if not isinstance(payload, dict):
         msg = "检索结果格式不符合预期"
-        raise SocialSearchError(msg)
+        raise SocialSearchError(msg, status=502)
 
     ranked: list[tuple[int, SocialCandidate]] = []
     for site_key, entry in payload.items():
@@ -193,6 +194,37 @@ def _parse_report(raw_text: str, query: _SearchInput) -> list[SocialCandidate]:
         )
     ranked.sort(key=lambda item: (item[0], item[1].site.lower(), item[1].url))
     return [candidate for _rank, candidate in ranked[:MAX_CANDIDATES]]
+
+
+MAIGRET_ENV_ALLOWLIST: tuple[str, ...] = (
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "PYTHONIOENCODING",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+    "SYSTEMROOT",
+    "WINDIR",
+    "USERPROFILE",
+)
+
+
+def _maigret_env() -> dict[str, str]:
+    """最小子进程环境：不把应用密钥/数据库连接串/API Key 泄漏给外部 Maigret。"""
+    return {key: os.environ[key] for key in MAIGRET_ENV_ALLOWLIST if key in os.environ}
 
 
 def search_accounts(raw_query: str) -> SocialSearchResult:
@@ -236,29 +268,30 @@ def search_accounts(raw_query: str) -> SocialSearchResult:
                 timeout=timeout,
                 check=False,
                 cwd=tmpdir,
+                env=_maigret_env(),
             )
         except FileNotFoundError as exc:
             msg = "未找到 Maigret 检索命令（请安装 maigret 或配置 HRP_MAIGRET_BIN）"
-            raise SocialSearchError(msg) from exc
+            raise SocialSearchError(msg, status=503) from exc
         except subprocess.TimeoutExpired as exc:
             msg = f"社交账号检索超时（超过 {timeout:g} 秒），请稍后重试或调小检索范围"
-            raise SocialSearchError(msg) from exc
+            raise SocialSearchError(msg, status=504) from exc
         except OSError as exc:
             msg = "社交账号检索命令无法执行，请检查 HRP_MAIGRET_BIN 配置"
-            raise SocialSearchError(msg) from exc
+            raise SocialSearchError(msg, status=503) from exc
         if completed.returncode != 0:
             msg = f"社交账号检索失败（退出码 {completed.returncode}），请稍后重试"
-            raise SocialSearchError(msg)
+            raise SocialSearchError(msg, status=502)
 
         reports = sorted(Path(tmpdir).glob("report_*_simple.json"))
         if not reports:
             msg = "检索结果文件缺失"
-            raise SocialSearchError(msg)
+            raise SocialSearchError(msg, status=502)
         try:
             raw_text = reports[0].read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             msg = "检索结果格式不符合预期"
-            raise SocialSearchError(msg) from exc
+            raise SocialSearchError(msg, status=502) from exc
         candidates = _parse_report(raw_text, query)
 
     return SocialSearchResult(

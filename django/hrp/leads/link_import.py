@@ -1,8 +1,10 @@
-# ruff: noqa: RUF001, RUF002
+# ruff: noqa: RUF001, RUF002, RUF003
 """职位链接导入：安全 HTTP 抓取（SSRF 防护、超时、大小上限）与页面解析。"""
 
 from __future__ import annotations
 
+import functools
+import http.client
 import ipaddress
 import socket
 import urllib.error
@@ -85,21 +87,31 @@ def _is_public_ip(address: str) -> bool:
     )
 
 
+def _resolve_public_address(host: str, port: int) -> str:
+    """解析域名并确认全部解析结果均为公网地址；返回固定用于连接的单个公网 IP。"""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        msg = f"链接域名无法解析：{host}"
+        raise LeadImportError(msg) from exc
+    addresses: list[str] = []
+    for info in infos:
+        address = str(info[4][0])
+        if address not in addresses:
+            addresses.append(address)
+    if not addresses or any(not _is_public_ip(address) for address in addresses):
+        msg = "仅支持公网 http/https 地址（已拒绝内网/本机/元数据地址）"
+        raise LeadImportError(msg)
+    return addresses[0]
+
+
 def validate_public_url(url: str) -> str:
     """校验链接为公网 http/https 地址（防 SSRF），解析域名并检查全部 IP。"""
     text = validate_link_url(url)
     parsed = urllib.parse.urlsplit(text)
     host = parsed.hostname or ""
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        msg = f"链接域名无法解析：{host}"
-        raise LeadImportError(msg) from exc
-    addresses = {str(info[4][0]) for info in infos}
-    if not addresses or any(not _is_public_ip(addr) for addr in addresses):
-        msg = "仅支持公网 http/https 地址（已拒绝内网/本机/元数据地址）"
-        raise LeadImportError(msg)
+    _resolve_public_address(host, port)
     return text
 
 
@@ -120,8 +132,81 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class _PinnedConnectionMixin:
+    """把 TCP 连接固定到已校验的公网 IP，避免校验后再次解析造成 DNS rebinding。"""
+
+    _pinned_address: str
+
+    def _init_pinned(self, pinned_address: str) -> None:
+        self._pinned_address = pinned_address
+        # Python 3.14 的 HTTPConnection/HTTPSConnection 通过实例属性
+        # _create_connection 建连; 保留原 hostname 用于 Host 头/TLS SNI/证书校验,
+        # 仅把目标地址换成固定 IP。
+        self._create_connection = self._create_pinned_connection
+
+    def _create_pinned_connection(
+        self,
+        address: tuple[str, int],
+        timeout: float | None = None,
+        source_address: tuple[str, int] | None = None,
+    ) -> socket.socket:
+        _host, port = address
+        return socket.create_connection(
+            (self._pinned_address, port),
+            timeout,
+            source_address,
+        )
+
+
+class _PinnedHTTPConnection(_PinnedConnectionMixin, http.client.HTTPConnection):
+    def __init__(self, host: str, **kwargs: Any) -> None:
+        pinned_address = kwargs.pop("pinned_address")
+        super().__init__(host, **kwargs)
+        self._init_pinned(pinned_address)
+
+
+class _PinnedHTTPSConnection(_PinnedConnectionMixin, http.client.HTTPSConnection):
+    def __init__(self, host: str, **kwargs: Any) -> None:
+        pinned_address = kwargs.pop("pinned_address")
+        super().__init__(host, **kwargs)
+        self._init_pinned(pinned_address)
+
+
+def _resolve_request_target(req: urllib.request.Request) -> str:
+    parsed = urllib.parse.urlsplit(validate_link_url(req.full_url))
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    return _resolve_public_address(parsed.hostname or "", port)
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req: urllib.request.Request) -> Any:
+        pinned_address = _resolve_request_target(req)
+        return self.do_open(
+            functools.partial(_PinnedHTTPConnection, pinned_address=pinned_address),
+            req,
+        )
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    _context: Any
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        pinned_address = _resolve_request_target(req)
+        return self.do_open(
+            functools.partial(_PinnedHTTPSConnection, pinned_address=pinned_address),
+            req,
+            context=self._context,
+        )
+
+
 def _open_url(request: urllib.request.Request, timeout: float) -> Any:
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    # 显式禁用环境代理：抓取必须直连已校验的公网 IP（每跳重定向都会重新解析并固定）。
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _PinnedHTTPHandler(),
+        _PinnedHTTPSHandler(),
+        _SafeRedirectHandler(),
+    )
     return opener.open(request, timeout=timeout)
 
 

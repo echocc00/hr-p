@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import re
+from typing import Any
+
 TARGET_STATUSES: tuple[str, ...] = (
     "new",
     "active",
@@ -113,8 +116,20 @@ PHONE_RE = r"^[0-9+\-\s()]{3,32}$"
 PHONE_MIN_DIGITS = 7
 PHONE_MAX_DIGITS = 20
 
+
+def is_valid_phone_number(value: str) -> bool:
+    """电话号码统一校验：仅允许数字/空格/+/-/括号，且 7–20 位数字、最长 32 字符。"""
+    text = (value or "").strip()
+    if not text or len(text) > PHONE_MAX:
+        return False
+    if not re.fullmatch(PHONE_RE, text):
+        return False
+    digits = sum(1 for ch in text if ch.isdigit())
+    return PHONE_MIN_DIGITS <= digits <= PHONE_MAX_DIGITS
+
+
 # 固定 4 轮节奏（服务端生成结构，模型只填内容）
-ROUND_SPECS: tuple[dict[str, object], ...] = (
+ROUND_SPECS: tuple[dict[str, Any], ...] = (
     {
         "round_no": 1,
         "day_offset": 1,

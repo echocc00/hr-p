@@ -29,7 +29,7 @@ class AuditLogAdmin(ModelAdmin):
         "ip_address",
         "created_at",
     ]
-    fields = readonly_fields
+    fields = readonly_fields  # type: ignore[assignment]
 
     def has_add_permission(self, request) -> bool:
         return False

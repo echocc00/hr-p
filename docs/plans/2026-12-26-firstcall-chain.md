@@ -25,7 +25,7 @@ design: docs/plans/2026-12-26-firstcall-chain-design.md
 - 不新增第三方依赖；LLM HTTP 用 `urllib.request`。
 - 不打印/落盘简历/原话/模型输出正文到日志或审计（PII 合规）。
 - 所有写操作前置：登录 + 案件 `assert_can_access`（403 + `permission_denied` 审计）；不信任模型返回的来源字段/判定字段。
-- 模板常量（M1–M10、R1–R10、C1–C4、枚举、来源类型）逐字对齐 `docs/双三角/模板-首轮深度沟通要点-v1.md`，由 `tests/test_firstcall_chain_align.py` 直接读文档比对守护。
+- 模板常量（M1–M10、R1–R10、C1–C4、枚举、来源类型）由 `tests/test_firstcall_chain_align.py` 内联固定快照守护（不依赖仓库外文档）。
 - UI 只用 `tokens.css` 变量与既有组件类；不写裸色/裸 px 字号/固定像素宽度/`transition: all`；label 必须 `for` 关联；390 视口无横向滚动。
 - 每个任务完成后跑：`cd django && uv run pytest -q && uv run ruff check --no-fix . && uv run ruff format --check .`。
 

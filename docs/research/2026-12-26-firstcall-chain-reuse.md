@@ -9,7 +9,7 @@ project_id: 103
 # 复用调研与拆分方案：首轮深度沟通转化 5 节点链路（Django 主流程） · 2026-12-26
 
 > 契约：`contracts #62`（project 103，phase `2026-12-26-firstcall-chain`，`stage_target=deliverable`，`uiScope=surface`）
-> 输入：逐字稿 `docs/双三角/资料/AI赋能猎头业务场景研讨-逐字稿-2026-12-26.md`（01:01:12–01:18:58）；模板 v1 `docs/双三角/模板-首轮深度沟通要点-v1.md`；案例库 `01-首轮深度沟通-研究员案例.md`；旧栈设计 `docs/plans/2026-12-26-first-deep-call-design.md`；用户 2026-12-26 拍板（5 节点全做作为案件主流程 / 网搜录材料后结构化 / LLM 适配器+本地假模型 / stage_target=deliverable）。
+> 输入：逐字稿 内部需求研讨会逐字稿（本地资料，未随仓库分发）（01:01:12–01:18:58）；模板 v1 内部模板 v1（本地资料，未随仓库分发）；案例库 `01-首轮深度沟通-研究员案例.md`；旧栈设计 `docs/plans/2026-12-26-first-deep-call-design.md`；用户 2026-12-26 拍板（5 节点全做作为案件主流程 / 网搜录材料后结构化 / LLM 适配器+本地假模型 / stage_target=deliverable）。
 
 ## 0. 结论
 
@@ -19,7 +19,7 @@ project_id: 103
 
 | 现有实现 | 位置 | 能复用什么 | 采用方式 |
 |---|---|---|---|
-| 模板 v1（10 动力 + 10 阻力 + 必确认四项 + 话术结构） | `docs/双三角/模板-首轮深度沟通要点-v1.md` | 唯一事实来源：节点 3/4/5 的常量与对齐口径 | **复用**：逐字抄为 `hrp/firstcall/constants.py`，测试读文档比对守护（同旧栈做法） |
+| 模板 v1（10 动力 + 10 阻力 + 必确认四项 + 话术结构） | 内部模板 v1（本地资料，未随仓库分发） | 唯一事实来源：节点 3/4/5 的常量与对齐口径 | **复用**：逐字抄为 `hrp/firstcall/constants.py`，测试读文档比对守护（同旧栈做法） |
 | 旧栈 firstcall 常量/提示词/对齐 | `backend/app/plugin/module_coach/firstcall/{constants,prompt,schema}.py`、`service.py` | `MOTIVATION_POINTS/RESISTANCE_POINTS/CLOSING_CHECKS`、来源编号 `S1..Sn`、对齐函数（来源覆盖/白名单/verdict 重置）、缺料固定文案 | **复用口径，不复制代码**：Django 侧重写为 `firstcall/{constants,prompts,alignment}.py`（stdlib dict，不引 pydantic） |
 | 旧栈假 LLM 网关 | `scripts/mock_llm_gateway.py`（`build_first_call_payload`、`detect_scenario`） | OpenAI 兼容 HTTP 假网关分流模式 | **复用模式 + 扩展**：新增 5 节点 `NODE_KEY/INPUT_JSON` 分流，供 E2E 脚本走真实 HTTP 适配器 |
 | 旧栈金路径脚本 | `scripts/verify_firstcall_flow.sh` | 隔离临时库 + 假网关 + curl 登录/CSRF 的验收范式 | **复用范式**：新写 `scripts/verify_firstcall_chain_flow.sh`（Django 端口/登录） |

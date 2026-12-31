@@ -1,13 +1,18 @@
 # hr-p 项目审计报告（vc-audit · 2026-12-29）
 
 > 只读代码级审计；本报告留在项目目录作为证据锚点，可迁移教训见第 7 节并已写回 vc-ymode。
+>
+> **复核状态（2026-12-31 审计整改后）**：本报告是 2026-12-29 时点的历史审计快照，文中 F1–F14 的「现状」描述已过时。整改完成情况（已修/部分/保留项、验证结果与未验证边界）以 [2026-12-31-remediation.md](2026-12-31-remediation.md) 为准：
+> - 已修：F1、F2、F4、F5、F6、F8、F9、F10、F13、F14；
+> - 部分：F3（并发闸/单用户并发/登录限速/gunicorn 超时已上；后台队列化与任务总预算未做）、F7（生产配置/容器模板/gunicorn/collectstatic/部署文档已补；真实 Postgres/Redis/Docker 未实测）、F12（CI/mypy/logging 已补；模板覆盖率与 `check --deploy` 未纳入）；
+> - 保留未改：F11（跨 app 边界重构，超出本轮范围，见整改记录「保留项」）。
 
 ## 0. 审计对象与前提
 
 | 项 | 内容 |
 |---|---|
 | 项目名 | hr-p（HRP 猎头 AI 辅导工作台） |
-| 来源 | 本地仓库 `/Users/mac/soft/AI/minimax/project/hr-p`；HEAD `a87993c` + 工作区 9 个未提交修改（`django/hrp/leads/search_providers.py`、`django/hrp/outreach/lookup_public_web.py`、`django/hrp/outreach/lookup_services.py`、`django/hrp/workbench/outreach_views.py`、`django/hrp/workbench/templates/workbench/outreach_detail.html` 及 4 个测试文件） |
+| 来源 | 本地仓库 `hr-p`；HEAD `a87993c` + 工作区 9 个未提交修改（`django/hrp/leads/search_providers.py`、`django/hrp/outreach/lookup_public_web.py`、`django/hrp/outreach/lookup_services.py`、`django/hrp/workbench/outreach_views.py`、`django/hrp/workbench/templates/workbench/outreach_detail.html` 及 4 个测试文件） |
 | 版本 | `django/pyproject.toml` 0.1.0；Django 5.2.20；Python 3.14；gunicorn 27.0.1；pytest 9.2.0；coverage 7.18.0 |
 | license | **proprietary**（`django/pyproject.toml:6` `license = { text = "Not open source" }`，仓库无 `LICENSE` 文件）——仅做结构判断，不复制代码 |
 | 访问方式 | Django 顾问工作台 + Unfold Admin；本地 `runserver`（`http://127.0.0.1:8000/`）与隔离验收脚本；旧 `backend/`、`frontend/` 栈仍在仓库中 |
@@ -239,7 +244,7 @@ Django 主栈本身可运行、可测试：全量 `pytest -q` **410 passed**，`
 ## 8. 证据命令与输出摘要
 
 ```bash
-cd /Users/mac/soft/AI/minimax/project/hr-p/django
+cd hr-p/django
 uv run pytest -q                    # 410 passed, 96 warnings (staticfiles missing), 8.06s
 uv run ruff check --no-fix .        # pass
 uv run ruff format --check .        # 152 files already formatted
@@ -276,4 +281,4 @@ uv run python -c 'from hrp.outreach.constants import PHONE_RE; import re; print(
 - 响应：**HTTP 201**；`project.id = 105`（hr-p（HRP 猎头 AI 辅导工作台），kind=参考，status=active）。
 - 生成 7 条 lesson（id 311–317），全部字段校验通过：`level = L2`、`kind = 模式`、`origin = 拆解`；第 317 条维度名为 `错误契约与外部异常脱敏·反例`（检索标签带 `·反例`）。
 - 持久化复核：再次 `GET /api/lessons` 可查到 id 311–317，字段保持 `L2 / 模式 / 拆解`。
-- 证据锚点：`sourceUrl` = `file:///Users/mac/soft/AI/minimax/project/hr-p @ a87993c + 9 uncommitted files; report: docs/reviews/2026-12-29-vc-audit-hrp.md`；每条 observation 自带 `文件:行号` 与版本/平台适用性；license 记为 proprietary（仅结构判断，不复制代码）。
+- 证据锚点：`sourceUrl` = `hr-p 本地仓库 @ a87993c + 9 uncommitted files; report: docs/reviews/2026-12-29-vc-audit-hrp.md`；每条 observation 自带 `文件:行号` 与版本/平台适用性；license 记为 proprietary（仅结构判断，不复制代码）。

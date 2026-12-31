@@ -29,7 +29,8 @@ def _snapshot_features(snapshot: dict[str, Any]) -> dict[str, Any]:
     features = snapshot.get("features")
     if isinstance(features, dict) and features:
         return features
-    lead = snapshot.get("lead") if isinstance(snapshot.get("lead"), dict) else {}
+    raw_lead = snapshot.get("lead")
+    lead: dict[str, Any] = raw_lead if isinstance(raw_lead, dict) else {}
     return extract_features(
         title=str(lead.get("title") or ""),
         description=str(lead.get("description") or ""),

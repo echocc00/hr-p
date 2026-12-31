@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """eval 效果基线执行器 —— 把「AI 的诊断结果」与「人工标注的期望结果」对齐打分。
 
+历史说明（2026-12-31）：面向旧 FastAPI 栈（已从 main 移除，冻结于 tag
+v0.1.0-fastapiadmin-maintenance 与分支 maintenance/fastapiadmin），默认端口 8001，
+未迁移到现行 Django 栈；保留仅作历史参考。
+
 **这个工具解决什么问题**
 
 方案 §4 自陈过一句狠话：「评测集（Golden Set）……**没有评测集，任何 AI 改动都是赌博**」。

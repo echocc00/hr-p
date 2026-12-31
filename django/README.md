@@ -1,13 +1,13 @@
 # HRP 工作台（Django 工程）
 
-HRP 猎头 AI 辅导工作台的现行工程：Django 5.2 LTS + cookiecutter-django 项目结构 + Unfold 管理后台 + Django 模板 / HTMX / Alpine 顾问工作台。当前版本 `v0.2.0`（tag `v0.2.0-django-rebuild`）；旧 FastAPI + Vue 栈（`backend/`、`frontend/`、`docker/`）已冻结于 `v0.1.0-fastapiadmin-maintenance`，仅作对照保留。
+HRP 猎头 AI 辅导工作台的现行工程：Django 5.2 LTS + cookiecutter-django 项目结构 + Unfold 管理后台 + Django 模板 / HTMX / Alpine 顾问工作台。当前版本 `v0.2.0`（tag `v0.2.0-django-rebuild`）；旧 FastAPI + Vue 栈已从 `main` 移除，冻结在 tag `v0.1.0-fastapiadmin-maintenance` 与分支 `maintenance/fastapiadmin`。
 
 - **已交付、可在工作台使用**：职位线索挖掘（`/leads/`）、案件首轮深度沟通 5 节点链路（`/cases/<id>/first-call/`）、多轮个性化触达（`/outreach/`）、自动查找联系方式（触达目标详情页）；底座含账号 / 团队 / 行级 `data_scope` / 只追加审计 / Unfold 后台。
 - **模型与页面骨架已就绪（业务闭环待深化）**：`rubric`、`diagnosis`、`callprep`、`recording`、`verdict`、`feedback` 领域模型与后台已落库；`/rubric/` 目前只有评分表版本列表；案件 6 步面试骨架（建档 → 诊断 → 提纲 → 沟通 → 判定 → 反馈）为骨架态。
 
 ## 快速开始（本地冷启动）
 
-要求：Python 3.14、[uv](https://docs.astral.sh/uv/)、无需 PostgreSQL（本地默认 SQLite）。
+要求：Python 3.14、[uv](https://docs.astral.sh/uv/)、无需 PostgreSQL（本地默认 SQLite）。不建 `.env` 也能直接跑（默认 FakeLLM + 本地搜索夹具）；也可以 `cp .env.example .env`，模板默认就是 Fake 本地模式、密钥全为空占位符。
 
 ```bash
 cd django
@@ -64,9 +64,10 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                  # 当前基线 419 passed
+uv run pytest -q                                  # 当前基线 494 passed
 uv run ruff check --no-fix .
 uv run ruff format --check .
+uv run mypy hrp config                            # 类型检查（已纳入 CI）
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigrations --check --dry-run
 ```
@@ -79,18 +80,35 @@ bash scripts/verify_firstcall_chain_flow.sh      # 首轮深度沟通 5 节点�
 bash scripts/verify_lead_mining_flow.sh          # 职位线索挖掘（14 checks）
 bash scripts/verify_outreach_flow.sh             # 多轮个性化触达（18 checks）
 bash scripts/verify_outreach_lookup_flow.sh      # 自动查找联系方式（14 checks）
-bash scripts/verify_django_ui_audit.sh all       # 三把 UI 审计 + 快照
+bash scripts/verify_django_ui_audit.sh all       # 可选：三把 UI 审计 + 快照（需外部 ui-design 技能脚本，设置 UI_DESIGN_DIR 后才可跑；默认 make verify 不包含它）
 ```
+
+CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check / makemigrations / pytest；PostgreSQL 17 service 上跑 pytest；并做 `.env.example` 复制后的 `check → migrate → seed_demo` 冒烟。
 
 ## 配置说明
 
-- `config/settings/local.py`：本地默认 SQLite（`django/db.sqlite3`）；若存在 `django/.env` 会自动加载（进程环境变量优先；设 `HRP_DISABLE_LOCAL_ENV=1` 可跳过）。默认 `DEBUG=True`、LocMem 缓存、console 邮件。
+- `config/settings/local.py`：本地默认 SQLite（`django/db.sqlite3`）；若存在 `django/.env` 会**先于 base 导入**自动加载（进程环境变量优先；设 `HRP_DISABLE_LOCAL_ENV=1` 可跳过；`HRP_LOCAL_ENV_FILE` 可指定替代文件），因此 `DATABASE_URL`、`DJANGO_EMAIL_BACKEND`、`DJANGO_ACCOUNT_ALLOW_REGISTRATION` 等写在 `.env` 里也会生效。默认 `DEBUG=True`、LocMem 缓存、console 邮件。
 - `config/settings/test.py`：未设 `DATABASE_URL` 时默认内存 SQLite，测试不依赖外部 PostgreSQL。
-- `config/settings/production.py`：PostgreSQL + Redis。必须提供 `DJANGO_SECRET_KEY`、`DATABASE_URL`（或 `POSTGRES_DB` 等 `POSTGRES_*`）、`DJANGO_ADMIN_URL`、`MAILGUN_API_KEY`、`MAILGUN_DOMAIN`（可选 `MAILGUN_API_URL`）；`DJANGO_ALLOWED_HOSTS` 默认 `["example.com"]`。缺必填项启动即报错。
+- `config/settings/production.py`：PostgreSQL + Redis + WhiteNoise 压缩 manifest 静态资源。必填 `DJANGO_SECRET_KEY`、`DATABASE_URL`（或 `POSTGRES_DB` 等 `POSTGRES_*`）、`DJANGO_ADMIN_URL`；`DJANGO_ALLOWED_HOSTS` 可配（默认 `["example.com"]`）；HSTS 默认一年（`DJANGO_SECURE_HSTS_SECONDS` 可调）；邮件默认 Django SMTP（`EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS`），选 `DJANGO_EMAIL_BACKEND=anymail.backends.mailgun.EmailBackend` 时才要求 `MAILGUN_API_KEY` / `MAILGUN_DOMAIN`（可选 `MAILGUN_API_URL`）。缺必填项启动即报错。
 - 默认关闭公开注册：`ACCOUNT_ALLOW_REGISTRATION` 默认 `False`（需要时设 `DJANGO_ACCOUNT_ALLOW_REGISTRATION=1`）。
-- **`.env.example` 是真实网关占位模板，不要直接复制成 `django/.env`**：其中 `HRP_LLM_BASE_URL` 指向真实 LLM 网关、`HRP_LEAD_SEARCH_PROVIDER=bocha`，会离开默认的 Fake 本地模式（Fake LLM / Fake 搜索夹具）。只想本地跑通请不建 `.env`，或删掉这两项（及对应空 key）。
-- **`DATABASE_URL` 只认进程环境变量**：写进 `django/.env` 时 `base.py` 在加载 `.env` 前已读过该变量，会落回 base 的 PostgreSQL 默认配置而非 SQLite。要切库请显式 `DATABASE_URL=... uv run python manage.py ...`。
-- 敏感配置不提交（`.env` 已被 `.gitignore` 排除）。当前不提供 Dockerfile / gunicorn 部署配置 / Celery / 前端构建链，生产部署尚未配套。
+- **`.env.example` 默认就是 Fake 本地模式**（不含真实网关地址与真实 key，密钥均为空占位符）；可直接 `cp .env.example .env` 后按注释取消注释切换真实 LLM / 博查 / 第三方 / 发送等。
+- 敏感配置不提交（`.env` 已被 `.gitignore` 排除）；生产变量模板见 `django/.env.production.example`。
+
+## 生产部署（模板，未在本机生产栈实测）
+
+仓库提供部署配套：根目录 `Dockerfile` / `.dockerignore`、`django/gunicorn.conf.py`、`django/.env.production.example`。
+
+```bash
+# 1) 注入生产环境变量（参照 django/.env.production.example，切勿把真实值提交进仓库）
+# 2) 收集静态资源（WhiteNoise 压缩 manifest 需要；Dockerfile 启动时也会自动执行）
+cd django && uv run python manage.py collectstatic --noinput
+# 3) 启动 WSGI 服务（gunicorn 默认 timeout 330s，与长任务槽位 TTL 300s 配套）
+uv run gunicorn -c gunicorn.conf.py config.wsgi:application
+```
+
+- 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。
+- 生产缓存默认走 `REDIS_URL` 的 django-redis：长任务并发闸槽位、登录限速计数与登录失败/成功信号都依赖共享缓存（Redis 故障时并发闸与限速 fail-open 并记录日志）。
+- 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim` + uv 锁文件安装；CMD 先 `collectstatic` 再 gunicorn）。Docker/PostgreSQL/Redis 实机编排未在本仓库 CI 中演练，按你的平台补 secret 注入与健康检查即可。
 
 ## 设计 tokens 与 UI 契约
 
@@ -102,4 +120,5 @@ bash scripts/verify_django_ui_audit.sh all       # 三把 UI 审计 + 快照
 - 职位线索挖掘：`docs/leads/使用与验收.md`、`docs/plans/2026-12-28-lead-mining-design.md`
 - 多轮个性化触达：`docs/outreach/使用与验收.md`、`docs/plans/2026-12-28-outreach-design.md`
 - 自动查找联系方式：`docs/outreach/自动查找使用与验收.md`、`docs/plans/2026-12-28-outreach-lookup-design.md`
-- 安全与健壮性审计（F1–F14 及整改进度）：`docs/reviews/2026-12-29-vc-audit-hrp.md`
+- 代码与安全审计（历史 F1–F14）：`docs/reviews/2026-12-29-vc-audit-hrp.md`
+- 2026-12-31 审计整改记录（逐项状态、验证与未验证边界）：`docs/reviews/2026-12-31-remediation.md`

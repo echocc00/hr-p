@@ -606,6 +606,27 @@ def test_run_lookup_handles_unexpected_source_exception(org):
         search_provider=_NoopSearch(),
     )
     assert run.errors == [
-        {"source": "third_party", "message": "第三方网关返回了奇怪的东西"}
+        {"source": "third_party", "message": "该来源执行失败，请稍后重试"}
     ]
+    assert all("奇怪" not in err["message"] for err in run.errors)
     assert OutreachLookupCandidate.objects.filter(target=target).count() == 0
+
+
+def test_lookup_summary_aggregates_sources_errors_and_candidates(org):
+    target = _target(org)
+    run = lookup_services.run_lookup(
+        target=target,
+        user=org["user"],
+        sources=["third_party", "social"],
+        usernames="zhouming-demo",
+        contact_provider=FakeContactProvider(),
+        social_search=_FakeSocialSearch([]),
+        search_provider=_NoopSearch(),
+    )
+    summary = lookup_services.lookup_summary(run)
+    assert summary["run_id"] == run.pk
+    assert summary["sources"] == ["third_party", "social"]
+    assert summary["source_labels"] == ["第三方数据", "社交检索"]
+    assert summary["candidate_count"] == run.candidates.count()
+    assert summary["error_count"] == len(summary["errors"]) == len(run.errors)
+    assert all(error["source_label"] for error in summary["errors"])

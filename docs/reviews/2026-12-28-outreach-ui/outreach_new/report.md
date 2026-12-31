@@ -1,6 +1,6 @@
 # Design audit — http://127.0.0.1:63854/outreach_new.html
 
-Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-ui/outreach_new`
+Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `docs/reviews/2026-12-28-outreach-ui/outreach_new`
 
 ## LOW · touch-target-comfort
 1 target(s) pass WCAG AA (24px) but sit under the 44px (WCAG AAA / Apple HIG) and 48px (Material Design) platform guidelines.

@@ -110,11 +110,11 @@
     "note": "Findings are defects this auditor can measure. It does not measure whether the design is good — read the screenshots."
   },
   "screenshots": [
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-firstcall-chain-ui/login/mobile-360.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-firstcall-chain-ui/login/mobile-390.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-firstcall-chain-ui/login/tablet-768.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-firstcall-chain-ui/login/laptop-1024.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-firstcall-chain-ui/login/desktop-1440.png",
-    "/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-26-firstcall-chain-ui/login/wide-1920.png"
+    "docs/reviews/2026-12-26-firstcall-chain-ui/login/mobile-360.png",
+    "docs/reviews/2026-12-26-firstcall-chain-ui/login/mobile-390.png",
+    "docs/reviews/2026-12-26-firstcall-chain-ui/login/tablet-768.png",
+    "docs/reviews/2026-12-26-firstcall-chain-ui/login/laptop-1024.png",
+    "docs/reviews/2026-12-26-firstcall-chain-ui/login/desktop-1440.png",
+    "docs/reviews/2026-12-26-firstcall-chain-ui/login/wide-1920.png"
   ]
 }

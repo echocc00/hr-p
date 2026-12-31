@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import urllib.error
 import urllib.parse
@@ -12,12 +13,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hrp.integrations.http import ResponseTooLargeError
+from hrp.integrations.http import read_limited
+
 from .constants import LOOKUP_EVIDENCE_MAX
 from .constants import LOOKUP_KINDS
 from .constants import LOOKUP_LABEL_MAX
 from .constants import LOOKUP_PROVIDER_MAX
 from .constants import URL_MAX
 from .errors import LookupSourceError
+
+logger = logging.getLogger(__name__)
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "lookup_demo.json"
 PDL_DEFAULT_BASE_URL = "https://api.peopledatalabs.com"
@@ -167,7 +173,10 @@ class HttpJsonContactProvider:
             with urllib.request.urlopen(  # noqa: S310 - scheme checked above
                 request, timeout=self.timeout
             ) as response:
-                raw = response.read()
+                raw = read_limited(response)
+        except ResponseTooLargeError as exc:
+            msg = "第三方数据服务返回内容过大，已停止读取"
+            raise LookupSourceError(msg) from exc
         except urllib.error.HTTPError as exc:
             if exc.code in HTTP_AUTH_ERRORS:
                 msg = f"第三方数据服务鉴权失败（HTTP {exc.code}），请检查 API Key 配置"
@@ -266,7 +275,10 @@ class PeopleDataLabsProvider:
             with urllib.request.urlopen(  # noqa: S310 - scheme checked above
                 request, timeout=self.timeout
             ) as response:
-                raw = response.read()
+                raw = read_limited(response)
+        except ResponseTooLargeError as exc:
+            msg = "People Data Labs 返回内容过大，已停止读取"
+            raise LookupSourceError(msg) from exc
         except urllib.error.HTTPError as exc:
             if exc.code == HTTP_NOT_FOUND:
                 return None
@@ -456,7 +468,9 @@ def contact_provider_status() -> tuple[bool, str]:
         provider = get_contact_provider()
     except LookupSourceError as exc:
         return False, exc.message
-    except Exception as exc:  # noqa: BLE001 - 仅用于 UI 状态提示
-        return False, f"第三方数据服务配置异常：{exc}"
+    except Exception as exc:
+        logger.warning("读取第三方数据服务配置异常：%s", type(exc).__name__)
+        logger.debug("第三方数据服务配置异常详情", exc_info=True)
+        return False, "第三方数据服务配置异常，请检查环境变量配置"
     name = str(getattr(provider, "name", "") or "")[:LOOKUP_PROVIDER_MAX]
     return True, f"已配置第三方数据服务：{name}"

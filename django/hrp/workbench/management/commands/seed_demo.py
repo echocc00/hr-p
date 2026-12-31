@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import os
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.core.management.base import CommandError
 from django.db import transaction
 
 from hrp.accounts.models import DataScope
@@ -50,8 +52,23 @@ DEMO_PASSWORD_NOTE = "本地种子默认密码, 仅用于本地演示, 不得用
 class Command(BaseCommand):
     help = "创建本地演示数据(2 团队 / 3 用户 / 2 案件 / 1 评分表), 幂等可重复执行"
 
+    def add_arguments(self, parser) -> None:
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="在 DEBUG=False 环境显式允许写入演示账号与演示数据（生产环境勿用）",
+        )
+
     @transaction.atomic
     def handle(self, *args, **options) -> None:
+        if not settings.DEBUG and not options.get("force"):
+            msg = (
+                "seed_demo 仅在 DEBUG=True 的本地环境允许执行；"
+                "当前 DEBUG=False（疑似生产/测试环境），"
+                "已拒绝写入演示账号（含默认口令超管）。"
+                "如确认是隔离演示/验收环境，可显式追加 --force。"
+            )
+            raise CommandError(msg)
         password = os.environ.get(DEMO_PASSWORD_ENV, DEMO_PASSWORD_DEFAULT)
 
         team_hq, _ = Team.objects.get_or_create(

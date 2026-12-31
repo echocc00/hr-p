@@ -2,9 +2,9 @@
   "tool": "wiring-inventory.mjs",
   "version": 1,
   "createdAt": "2026-12-27T09:51:04.817Z",
-  "root": "/Users/mac/soft/AI/minimax/project/hr-p/django",
+  "root": "django",
   "coverage": {
-    "root": "/Users/mac/soft/AI/minimax/project/hr-p/django",
+    "root": "django",
     "filesScanned": 28,
     "filesByExtension": {
       ".html": 28

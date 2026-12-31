@@ -98,7 +98,7 @@ uv run python manage.py migrate --noinput >"$WORK_DIR/migrate.log" 2>&1 || {
   cat "$WORK_DIR/migrate.log" >&2
   fail "migrate 失败"
 }
-uv run python manage.py seed_demo >"$WORK_DIR/seed.log" 2>&1 || {
+uv run python manage.py seed_demo --force >"$WORK_DIR/seed.log" 2>&1 || {
   cat "$WORK_DIR/seed.log" >&2
   fail "seed_demo 失败"
 }
@@ -461,7 +461,7 @@ EMPTY_CODE="$(curl -sS -b "$JAR" -c "$JAR" -o "$WORK_DIR/social_empty.html" -w '
   --data-urlencode "csrfmiddlewaretoken=$CSRF" \
   --data-urlencode "query= " \
   "$BASE/cases/$CASE_ID/first-call/social-search/")"
-[ "$EMPTY_CODE" = "200" ] || fail "空输入社交检索期望 200，实际 $EMPTY_CODE"
+[ "$EMPTY_CODE" = "400" ] || fail "空输入社交检索期望 400，实际 $EMPTY_CODE"
 grep -Fq "请输入要检索的用户名或邮箱前缀" "$WORK_DIR/social_empty.html" || fail "空输入提示不符合预期"
 
 fetch_csrf "/cases/$CASE_ID/"

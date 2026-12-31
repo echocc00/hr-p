@@ -178,8 +178,12 @@ class _FakeResponse:
     def __init__(self, payload: dict):
         self._data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
-    def read(self) -> bytes:
-        return self._data
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            data, self._data = self._data, b""
+            return data
+        data, self._data = self._data[:size], self._data[size:]
+        return data
 
     def __enter__(self):
         return self

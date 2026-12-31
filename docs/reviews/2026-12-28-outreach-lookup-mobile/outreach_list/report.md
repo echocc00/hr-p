@@ -1,6 +1,6 @@
 # Mobile audit — http://127.0.0.1:54382/outreach_list.html
 
-Viewports: mobile-390 (390×844), landscape-844 (844×390) · 5 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-28-outreach-lookup-mobile/outreach_list`
+Viewports: mobile-390 (390×844), landscape-844 (844×390) · 5 screenshots in `docs/reviews/2026-12-28-outreach-lookup-mobile/outreach_list`
 
 No mobile defects detected across 6 scenario(s) and 11 check(s). That means the ruler found nothing — it does not mean the page is right on a real phone.
 

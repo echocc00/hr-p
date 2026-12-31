@@ -7,8 +7,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DJANGO_DIR="$ROOT/django"
-UI_DESIGN_DIR="${UI_DESIGN_DIR:-/Users/mac/doc/Obsidian/nas/nas/_ai/skills/quality/ui-design}"
-NODE_PATH="${NODE_PATH:-/Users/mac/.local/lib/node_modules}"
+UI_DESIGN_DIR="${UI_DESIGN_DIR:-}"
+NODE_PATH="${NODE_PATH:-}"
 REVIEWS_DIR="$ROOT/docs/reviews"
 PREFIX="${UI_AUDIT_PREFIX:-2026-12-26-django-rebuild}"
 SOURCE_MD="$REVIEWS_DIR/$PREFIX-ui-source.md"
@@ -64,7 +64,10 @@ PY
 
 require_node() {
   command -v node >/dev/null 2>&1 || fail "未找到 node"
-  [ -d "$UI_DESIGN_DIR/scripts" ] || fail "UI_DESIGN_DIR 无效: $UI_DESIGN_DIR"
+  if [ -z "$UI_DESIGN_DIR" ]; then
+    fail "未设置 UI_DESIGN_DIR：本脚本依赖外部 ui-design 技能脚本（ui-source-audit.mjs / design-audit.mjs / mobile-audit.mjs 等），不在本仓库内。请设置 UI_DESIGN_DIR=/path/to/ui-design 后重试；仓库内金路径验收不依赖本脚本。"
+  fi
+  [ -d "$UI_DESIGN_DIR/scripts" ] || fail "UI_DESIGN_DIR 无效（缺少 scripts/）: $UI_DESIGN_DIR"
 }
 
 run_source() {
@@ -100,7 +103,7 @@ start_server_and_snapshots() {
     cat "$WORK_DIR/migrate.log" >&2
     fail "migrate 失败"
   }
-  uv run python manage.py seed_demo >"$WORK_DIR/seed.log" 2>&1 || {
+  uv run python manage.py seed_demo --force >"$WORK_DIR/seed.log" 2>&1 || {
     cat "$WORK_DIR/seed.log" >&2
     fail "seed_demo 失败"
   }

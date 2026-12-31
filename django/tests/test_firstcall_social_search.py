@@ -31,9 +31,9 @@ import time
 from pathlib import Path
 
 args = sys.argv[1:]
-argv_file = os.environ.get("FAKE_MAIGRET_ARGV_FILE", "")
-if argv_file:
-    Path(argv_file).write_text(json.dumps(args, ensure_ascii=False), encoding="utf-8")
+Path(__file__).with_name("argv.json").write_text(
+    json.dumps(args, ensure_ascii=False), encoding="utf-8"
+)
 
 username = next((a for a in args if not a.startswith("-")), "")
 if username == "boom":
@@ -145,7 +145,6 @@ def _fake_maigret(tmp_path, monkeypatch, *, timeout: str = "10"):
     monkeypatch.setenv("HRP_MAIGRET_TIMEOUT", timeout)
     monkeypatch.setenv("HRP_MAIGRET_SITE_TIMEOUT", "3")
     monkeypatch.setenv("HRP_MAIGRET_TOP_SITES", "10")
-    monkeypatch.setenv("FAKE_MAIGRET_ARGV_FILE", str(argv_file))
     return script, argv_file
 
 
@@ -266,6 +265,26 @@ def test_search_accounts_calls_maigret_with_fixed_safe_args(tmp_path, monkeypatc
     assert result.derived_from_email is False
 
 
+def test_search_accounts_passes_minimal_env_without_secrets(tmp_path, monkeypatch):
+    _fake_maigret(tmp_path, monkeypatch)
+    monkeypatch.setenv("HRP_LLM_API_KEY", "sk-should-not-leak")
+    monkeypatch.setenv("DJANGO_SECRET_KEY", "django-secret-should-not-leak")
+    captured: dict[str, object] = {}
+    real_run = social_search.subprocess.run
+
+    def recording_run(*args, **kwargs):
+        captured["env"] = kwargs.get("env")
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(social_search.subprocess, "run", recording_run)
+    social_search.search_accounts("alice")
+    env = captured["env"]
+    assert isinstance(env, dict)
+    assert "PATH" in env
+    assert "HRP_LLM_API_KEY" not in env
+    assert "DJANGO_SECRET_KEY" not in env
+
+
 def test_search_accounts_parses_sorts_filters_and_builds_materials(
     tmp_path, monkeypatch
 ):
@@ -335,23 +354,28 @@ def test_search_accounts_maps_errors_to_readable_chinese(tmp_path, monkeypatch):
     with pytest.raises(SocialSearchError) as exc_info:
         social_search.search_accounts("   ")
     assert "请输入要检索的用户名或邮箱前缀" in exc_info.value.message
+    assert exc_info.value.status == 400
 
     with pytest.raises(SocialSearchError) as exc_info:
         social_search.search_accounts("boom")
     assert "退出码 2" in exc_info.value.message
+    assert exc_info.value.status == 502
 
     with pytest.raises(SocialSearchError) as exc_info:
         social_search.search_accounts("missing")
     assert "检索结果文件缺失" in exc_info.value.message
+    assert exc_info.value.status == 502
 
     with pytest.raises(SocialSearchError) as exc_info:
         social_search.search_accounts("badjson")
     assert "检索结果格式不符合预期" in exc_info.value.message
+    assert exc_info.value.status == 502
 
     monkeypatch.setenv("HRP_MAIGRET_BIN", str(tmp_path / "no-such-maigret"))
     with pytest.raises(SocialSearchError) as exc_info:
         social_search.search_accounts("alice")
     assert "未找到 Maigret 检索命令" in exc_info.value.message
+    assert exc_info.value.status == 503
 
 
 def test_search_accounts_timeout_maps_to_readable_error(tmp_path, monkeypatch):
@@ -359,6 +383,7 @@ def test_search_accounts_timeout_maps_to_readable_error(tmp_path, monkeypatch):
     with pytest.raises(SocialSearchError) as exc_info:
         social_search.search_accounts("slow")
     assert "超时" in exc_info.value.message
+    assert exc_info.value.status == 504
     assert FirstCallMaterial.objects.count() == 0
 
 
@@ -445,7 +470,8 @@ def test_social_search_htmx_error_and_empty_states(client, org, tmp_path, monkey
     _fake_maigret(tmp_path, monkeypatch)
 
     r = _post_search(client, case, "   ", hx=True)
-    assert r.status_code == 200
+    assert r.status_code == 400
+    assert r["X-HTMX-Error-Fragment"] == "1"
     body = r.content.decode()
     assert "请输入要检索的用户名或邮箱前缀" in body
     assert 'role="alert"' in body
@@ -453,11 +479,13 @@ def test_social_search_htmx_error_and_empty_states(client, org, tmp_path, monkey
 
     r = _post_search(client, case, "empty", hx=True)
     assert r.status_code == 200
+    assert "X-HTMX-Error-Fragment" not in r
     assert "未发现公开主页线索" in r.content.decode()
 
     monkeypatch.setenv("HRP_MAIGRET_BIN", str(tmp_path / "no-such-maigret"))
     r = _post_search(client, case, "alice", hx=True)
-    assert r.status_code == 200
+    assert r.status_code == 503
+    assert r["X-HTMX-Error-Fragment"] == "1"
     assert "未找到 Maigret 检索命令" in r.content.decode()
     assert FirstCallMaterial.objects.count() == 0
 
@@ -477,7 +505,7 @@ def test_social_search_non_htmx_renders_full_page(client, org, tmp_path, monkeyp
     assert FirstCallMaterial.objects.count() == 0
 
     r = _post_search(client, case, "   ")
-    assert r.status_code == 200
+    assert r.status_code == 400
     body = r.content.decode()
     assert "请输入要检索的用户名或邮箱前缀" in body
     assert 'data-node="web_research"' in body
@@ -508,7 +536,8 @@ def test_social_search_view_rejects_when_long_task_slots_full(client, org, monke
     )
     with long_task_slot():
         r = _post_search(client, case, "alice", hx=True)
-    assert r.status_code == 200
+    assert r.status_code == 429
+    assert r["X-HTMX-Error-Fragment"] == "1"
     assert "并发" in r.content.decode()
 
 
@@ -640,6 +669,6 @@ def test_confirm_material_preserves_first_call_page(client, org):
 
 
 def test_seed_demo_keeps_materials_empty_after_social_platform_added():
-    call_command("seed_demo")
+    call_command("seed_demo", "--force")
     case = Case.objects.get(code="C-DEMO-001")
     assert FirstCallMaterial.objects.filter(case=case).count() == 0

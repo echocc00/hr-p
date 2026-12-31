@@ -19,6 +19,8 @@ from hrp.cases.models import Resume
 from hrp.integrations.llm import LLMError
 from hrp.integrations.llm import ModelOutputError
 from hrp.integrations.llm import get_llm_client
+from hrp.integrations.long_tasks import long_task_slot
+from hrp.integrations.urls import is_http_url
 
 from . import alignment
 from . import prompts
@@ -281,11 +283,12 @@ def generate_node(
     refs = _upstream_refs(node=node, latest=latest)
 
     system, user_prompt = prompts.build_prompt(node, input_payload)
-    try:
-        raw = get_llm_client().chat_json(system, user_prompt)
-        output = _align_output(node=node, raw=raw, input_payload=input_payload)
-    except (LLMError, ModelOutputError) as exc:
-        raise NodeError(str(exc), status=502) from exc
+    with long_task_slot(user=user):
+        try:
+            raw = get_llm_client().chat_json(system, user_prompt)
+            output = _align_output(node=node, raw=raw, input_payload=input_payload)
+        except (LLMError, ModelOutputError) as exc:
+            raise NodeError(str(exc), status=502) from exc
 
     try:
         with transaction.atomic():
@@ -356,6 +359,9 @@ def add_material(  # noqa: PLR0913
     url_text = (url or "").strip()
     if len(url_text) > URL_MAX_CHARS:
         msg = "材料链接过长（最多 500 字）"
+        raise NodeError(msg)
+    if url_text and not is_http_url(url_text, max_length=URL_MAX_CHARS):
+        msg = "材料链接必须以 http:// 或 https:// 开头且包含有效主机名"
         raise NodeError(msg)
     return FirstCallMaterial.objects.create(
         case=case,

@@ -15,6 +15,7 @@ from django.views.generic import DetailView
 from django.views.generic import TemplateView
 
 from hrp.accounts.services import assert_can_access
+from hrp.integrations.long_tasks import LongTaskBusyError
 from hrp.leads import search_providers
 from hrp.outreach import lookup_providers
 from hrp.outreach import lookup_services
@@ -55,6 +56,8 @@ LOOKUP_SOURCE_DESCRIPTIONS: dict[str, str] = {
 class _OutreachAccessMixin(LoginRequiredMixin):
     """Resolve a target by pk (404 if missing) and enforce row-level scope (403)."""
 
+    request: Any
+
     def get_target(self, pk: int, action: str = "view") -> OutreachTarget:
         target = get_object_or_404(
             OutreachTarget.objects.select_related("owner", "team"), pk=pk
@@ -77,17 +80,7 @@ def _outreach_detail_context(
     latest_lookup_run = lookup_services.latest_lookup_run(target)
     lookup_errors = []
     if latest_lookup_run is not None:
-        lookup_errors = [
-            {
-                "source": str(item.get("source") or ""),
-                "source_label": LOOKUP_SOURCE_LABELS.get(
-                    str(item.get("source") or ""), str(item.get("source") or "")
-                ),
-                "message": str(item.get("message") or ""),
-            }
-            for item in (latest_lookup_run.errors or [])
-            if isinstance(item, dict)
-        ]
+        lookup_errors = lookup_services.lookup_summary(latest_lookup_run)["errors"]
     provider_configured, provider_hint = lookup_providers.contact_provider_status()
     search_configured, search_hint = search_providers.search_provider_status()
     return {
@@ -293,7 +286,7 @@ class OutreachGenerateView(_OutreachAccessMixin, View):
         target = self.get_target(pk, action="update")
         try:
             outreach_services.generate_sequence(target=target, user=request.user)
-        except OutreachError as exc:
+        except (OutreachError, LongTaskBusyError) as exc:
             return _render_outreach_detail(
                 request, target, error_message=exc.message, status=exc.status
             )
@@ -356,7 +349,7 @@ class OutreachTouchEmailSendView(_OutreachAccessMixin, View):
             outreach_services.send_touch_email(
                 target=target, touch_id=touch_id, user=request.user
             )
-        except OutreachError as exc:
+        except (OutreachError, LongTaskBusyError) as exc:
             return _render_outreach_detail(
                 request, target, error_message=exc.message, status=exc.status
             )

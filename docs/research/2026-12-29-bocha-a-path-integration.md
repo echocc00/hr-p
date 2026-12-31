@@ -227,7 +227,7 @@ phase: 2026-12-28-outreach-lookup
 1. **确认接口与 smoke（先只跑 Q01，1 次调用）**
    - 在服务端环境注入 `BOCHA_API_KEY`（不要写进命令或仓库）；按附录 A 用一次性方式运行（不落盘）：
      ```bash
-     cd /Users/mac/soft/AI/minimax/project/hr-p
+     cd hr-p
      python3 - Q01 <<'PY'
      # 此处粘贴附录 A 脚本全文后执行
      PY

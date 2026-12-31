@@ -1,3 +1,4 @@
+{% load url_tags %}
 {% if error_message %}
   <div class="form-errors" role="alert">{{ error_message }}</div>
 {% endif %}
@@ -204,7 +205,7 @@
                     <strong>{{ m.title }}</strong>
                     <span class="badge">{{ m.get_source_type_display }}</span>
                     <span class="badge">可信度 {{ m.credibility }}</span>
-                    {% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noreferrer noopener">出处链接</a>{% endif %}
+                    {% if m.url and m.url|is_http_url %}<a href="{{ m.url }}" target="_blank" rel="noreferrer noopener">出处链接</a>{% endif %}
                     <p class="chain-muted">{{ m.content|truncatechars:120 }}</p>
                   </div>
                   <form method="post" action="{% url 'workbench:firstcall_material_delete' case.pk m.pk %}">
@@ -343,7 +344,7 @@
                         <td>{{ fact.value }}</td>
                         <td>{{ fact.title }}（{{ fact.source_id }}）</td>
                         <td>{{ fact.credibility }}</td>
-                        <td>{% if fact.url %}<a href="{{ fact.url }}" target="_blank" rel="noreferrer noopener">出处</a>{% else %}—{% endif %}</td>
+                        <td>{% if fact.url and fact.url|is_http_url %}<a href="{{ fact.url }}" target="_blank" rel="noreferrer noopener">出处</a>{% elif fact.url %}{{ fact.url }}{% else %}—{% endif %}</td>
                       </tr>
                     {% empty %}
                       <tr><td colspan="5">模型未抽出可追溯事实，请补充材料后重新生成。</td></tr>

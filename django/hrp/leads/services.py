@@ -15,6 +15,7 @@ from hrp.cases.models import Case
 from hrp.integrations.llm import LLMError
 from hrp.integrations.llm import ModelOutputError
 from hrp.integrations.llm import get_llm_client
+from hrp.integrations.long_tasks import long_task_slot
 
 from . import alignment
 from . import prompts
@@ -193,27 +194,28 @@ def match_lead(
     queries = build_search_queries(features, city=lead.city, title=lead.title)
     provider = search_provider if search_provider is not None else get_search_provider()
     llm_client = llm if llm is not None else get_llm_client()
-    results = _collect_results(provider, queries)
-    input_payload = {
-        "node": "lead_match",
-        "lead": {
-            "title": lead.title,
-            "city": lead.city,
-            "publisher": lead.publisher,
-            "education": lead.education,
-            "experience": lead.experience,
-            "description": lead.description[:DESCRIPTION_PROMPT_MAX_CHARS],
-        },
-        "features": features,
-        "queries": queries,
-        "results": results,
-    }
-    system, user_prompt = prompts.build_prompt(input_payload)
-    try:
-        raw = llm_client.chat_json(system, user_prompt)
-        candidates = alignment.align_llm_candidates(raw, results, features)
-    except (LLMError, ModelOutputError) as exc:
-        raise LeadError(str(exc), status=502) from exc
+    with long_task_slot(user=user):
+        results = _collect_results(provider, queries)
+        input_payload = {
+            "node": "lead_match",
+            "lead": {
+                "title": lead.title,
+                "city": lead.city,
+                "publisher": lead.publisher,
+                "education": lead.education,
+                "experience": lead.experience,
+                "description": lead.description[:DESCRIPTION_PROMPT_MAX_CHARS],
+            },
+            "features": features,
+            "queries": queries,
+            "results": results,
+        }
+        system, user_prompt = prompts.build_prompt(input_payload)
+        try:
+            raw = llm_client.chat_json(system, user_prompt)
+            candidates = alignment.align_llm_candidates(raw, results, features)
+        except (LLMError, ModelOutputError) as exc:
+            raise LeadError(str(exc), status=502) from exc
 
     provider_name = str(getattr(provider, "name", "") or provider.__class__.__name__)[
         :50
@@ -414,7 +416,9 @@ def exclude_lead(*, lead: LeadPost, user: Any) -> LeadPost:
 def convert_to_case(*, lead: LeadPost, user: Any) -> Case:
     """把已确认雇主的线索转成带 JD 的案件（幂等：重复调用返回同一案件）。"""
     if lead.converted_case_id:
-        return lead.converted_case
+        converted = lead.converted_case
+        if converted is not None:
+            return converted
     company = (lead.confirmed_company or "").strip()
     if not company:
         msg = "请先确认雇主后再转为案件"

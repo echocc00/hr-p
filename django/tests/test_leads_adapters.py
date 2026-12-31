@@ -216,10 +216,14 @@ def test_get_search_provider_switches_by_env(monkeypatch):
 
 class _FakeResponse:
     def __init__(self, payload: bytes | str) -> None:
-        self.payload = payload.encode("utf-8") if isinstance(payload, str) else payload
+        self._data = payload.encode("utf-8") if isinstance(payload, str) else payload
 
-    def read(self, _size: int = -1) -> bytes:
-        return self.payload
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            data, self._data = self._data, b""
+            return data
+        data, self._data = self._data[:size], self._data[size:]
+        return data
 
     def __enter__(self):
         return self
@@ -676,3 +680,15 @@ def test_search_provider_status_reports_configured_provider(monkeypatch):
     assert configured is True
     assert hint == "通用 HTTP 网关（http_json）"
     assert "bocha-secret" not in hint
+
+
+def test_search_provider_status_sanitizes_unexpected_exception(monkeypatch):
+    def boom():
+        msg = "secret-config-detail"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr("hrp.leads.search_providers.get_search_provider", boom)
+    configured, hint = search_provider_status()
+    assert configured is False
+    assert hint == "搜索服务配置异常，请检查环境变量配置"
+    assert "secret-config-detail" not in hint

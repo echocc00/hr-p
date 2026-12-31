@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from .constants import LOOKUP_PROVIDER_MAX
 from .constants import LOOKUP_VALUE_MAX
 from .constants import URL_MAX
 
+logger = logging.getLogger(__name__)
 MAX_SOCIAL_USERNAMES = 3
 RAW_SPLIT_RE = re.compile(r"[,，;；\s]+")
 EVIDENCE_MAX = 200
@@ -139,8 +141,10 @@ def collect_social_candidates(  # noqa: C901
         except SocialSearchError as exc:
             errors.append(f"社交检索失败（{username}）：{exc.message}")
             continue
-        except Exception as exc:  # noqa: BLE001 - 单个用户名失败不阻断其他
-            errors.append(f"社交检索失败（{username}）：{exc}")
+        except Exception as exc:
+            logger.warning("社交检索异常（%s）：%s", username, type(exc).__name__)
+            logger.debug("社交检索异常详情", exc_info=True)
+            errors.append(f"社交检索失败（{username}）：请稍后重试")
             continue
         if result is None:
             continue

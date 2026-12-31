@@ -17,6 +17,8 @@ import urllib.parse
 from html.parser import HTMLParser
 from typing import Any
 
+from hrp.integrations.urls import is_http_url
+
 from .constants import SOURCE_KINDS
 from .errors import LeadError
 
@@ -186,6 +188,12 @@ def _validate_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             raise LeadImportError(msg)
         if not item.get("description"):
             msg = "导入内容缺少 JD 正文"
+            raise LeadImportError(msg)
+        source_url = item.get("source_url") or ""
+        if source_url and not is_http_url(
+            source_url, max_length=_LIMITS.get("source_url", 500)
+        ):
+            msg = "来源链接不合法（仅支持 http:// 或 https:// 链接）"
             raise LeadImportError(msg)
     return items
 

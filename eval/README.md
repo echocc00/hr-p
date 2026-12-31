@@ -1,5 +1,7 @@
 # eval · 效果基线（Golden Set）
 
+> **历史说明（2026-12-31）**：本目录是旧 FastAPI 栈阶段的评测工具，面向已冻结的旧栈 API（默认 `http://127.0.0.1:8001`），未迁移到现行 Django 栈；保留仅作历史参考。现行 Django 栈的回归门为 `make test` / `make lint` / `make typecheck` / `make verify` 与 `.github/workflows/ci.yml`。
+
 > 方案 §4 自陈过一句狠话：「评测集（Golden Set）……**没有评测集，任何 AI 改动都是赌博**」。
 > 这个目录就是那个评测集。**它之前只存在于方案里，现在落地了。**
 
@@ -73,7 +75,7 @@ python3 eval/run_eval.py
 - 将来要加**真实客户**的简历，必须**先脱敏**再进 `samples/`（与仓库既有纪律一致：
   简历与录音一律不入 Git，评测集只留脱敏后的期望标注）。
 - 执行器建的案件一律标 `data_origin=acceptance` —— **口径上它们不算业务数据**
-  （见 `backend/app/plugin/module_coach/case/origin.py`）。
+  （旧栈冻结时见 `backend/app/plugin/module_coach/case/origin.py`，位于 tag `v0.1.0-fastapiadmin-maintenance`）。
   ⚠️ 说准确点：**本工具现在不写任何反馈行**（它只建案 + 跑诊断 + 自己打分），
   所以它**目前并不会**污染采纳率；标 `acceptance` 是**防将来污染**
   —— 若以后加了「让模型或人写入审核反馈」的环节，这些行会自动被剔在业务口径外。

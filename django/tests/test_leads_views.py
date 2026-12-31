@@ -506,8 +506,8 @@ def test_convert_requires_confirmed_then_creates_case_with_jd_and_backlink(clien
 
 
 def test_seed_demo_injects_leads_idempotently():
-    call_command("seed_demo")
-    call_command("seed_demo")
+    call_command("seed_demo", "--force")
+    call_command("seed_demo", "--force")
     consultant = User.objects.get(username="demo_consultant")
     leads = LeadPost.objects.filter(owner=consultant)
     assert leads.count() >= 2
@@ -525,3 +525,24 @@ def test_match_view_idempotent_with_snapshots_flow(client, org):
     body = client.get(f"/leads/{lead.pk}/").content.decode()
     assert "v2" in body
     assert LeadMatchRun.objects.filter(lead=lead).count() == 2
+
+
+def test_detail_does_not_render_unsafe_source_url_as_link(client, org):
+    lead = _make_lead(org, source_url="javascript:alert(1)")
+    client.force_login(org["user"])
+    r = client.get(f"/leads/{lead.pk}/")
+    assert r.status_code == HTTPStatus.OK
+    body = r.content.decode()
+    assert 'href="javascript:' not in body
+    assert "javascript:alert(1)" in body
+
+
+def test_match_rejects_when_long_task_slots_full(client, org, monkeypatch):
+    monkeypatch.setenv("HRP_LONG_TASK_MAX_CONCURRENCY", "1")
+    lead = _make_lead(org)
+    client.force_login(org["user"])
+    with long_task_slot():
+        r = client.post(f"/leads/{lead.pk}/match/")
+    assert r.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "并发" in r.content.decode()
+    assert LeadMatchRun.objects.count() == 0

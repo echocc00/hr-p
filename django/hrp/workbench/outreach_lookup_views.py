@@ -21,7 +21,7 @@ class OutreachLookupRunView(_OutreachAccessMixin, View):
     def post(self, request: Any, pk: int):
         target = self.get_target(pk, action="update")
         try:
-            with long_task_slot():
+            with long_task_slot(user=request.user):
                 lookup_services.run_lookup(
                     target=target,
                     user=request.user,

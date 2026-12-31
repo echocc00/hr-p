@@ -7,8 +7,8 @@
 #   make check     配置检查 + 迁移漂移检查
 #   make verify    跑 5 个隔离金路径验收脚本（不碰 django/db.sqlite3）
 #
-# 旧 FastAPI + Vue 栈（backend/、frontend/、docker/）已冻结于 tag
-# v0.1.0-fastapiadmin-maintenance，仅作对照保留，不再提供 make 目标。
+# 旧 FastAPI + Vue 栈已从 main 移除，冻结于 tag v0.1.0-fastapiadmin-maintenance
+# 与分支 maintenance/fastapiadmin，不再提供 make 目标。
 # ============================================================================
 
 SHELL := /bin/bash
@@ -18,7 +18,7 @@ MANAGE := uv run python manage.py
 .DEFAULT_GOAL := help
 
 .PHONY: help setup dev shell migrate seed migrate-new collect test check \
-        lint format verify clean
+        lint typecheck format verify clean
 
 help: ## 显示可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -59,6 +59,9 @@ check: ## Django check + 迁移漂移检查（test settings）
 lint: ## ruff 检查 + 格式校验（不改文件）
 	@cd $(DJANGO_DIR) && uv run ruff check --no-fix .
 	@cd $(DJANGO_DIR) && uv run ruff format --check .
+
+typecheck: ## mypy 类型检查
+	@cd $(DJANGO_DIR) && uv run mypy hrp config
 
 format: ## ruff 自动修复 + 格式化
 	@cd $(DJANGO_DIR) && uv run ruff check --fix .

@@ -248,19 +248,19 @@ def align_web_research(
         if not content:
             continue
         source_id = _text(item.get("source_id"))
-        material = whitelist.get(source_id)
-        if material is None:
+        source_material = whitelist.get(source_id)
+        if source_material is None:
             continue
         facts.append(
             {
                 "id": f"W{len(facts) + 1}",
                 "source_id": source_id,
-                "source_type": _text(material.get("source_type")),
-                "title": _text(material.get("title")),
-                "url": _text(material.get("url")),
+                "source_type": _text(source_material.get("source_type")),
+                "title": _text(source_material.get("title")),
+                "url": _text(source_material.get("url")),
                 "content": content,
                 "value": _text(item.get("value")),
-                "credibility": _text(material.get("credibility")),
+                "credibility": _text(source_material.get("credibility")),
             }
         )
     return {"facts": facts}
@@ -309,7 +309,7 @@ def align_talking_points(out: Any, valid_fact_ids: set[str]) -> dict[str, Any]:
 def _clean_pairs(
     raw: Any,
     allowed_keys: tuple[str, ...],
-    valid_point_keys: set[str],
+    valid_point_keys: set[str] | frozenset[str],
     value_field: str,
 ) -> list[dict[str, str]]:
     result: list[dict[str, str]] = []
@@ -339,7 +339,9 @@ def _clean_objections(raw: Any) -> list[dict[str, str]]:
     return result
 
 
-def align_script(out: Any, valid_point_keys: set[str]) -> dict[str, Any]:
+def align_script(
+    out: Any, valid_point_keys: set[str] | frozenset[str]
+) -> dict[str, Any]:
     data = _require_dict(out, "结构化话术")
     required = (
         "opening_30s",

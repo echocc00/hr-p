@@ -85,7 +85,7 @@ def test_theme_switch_rendered_on_login_and_workbench(client, org):
     for option in ("light", "dark", "auto"):
         assert f'data-theme-option="{option}"' in login_body
     assert "workbench/js/theme.js" in login_body
-    assert "hrp-theme" in login_body
+    assert "workbench/js/theme-init.js" in login_body
 
     client.force_login(org["user"])
     r = client.get("/")
@@ -94,7 +94,7 @@ def test_theme_switch_rendered_on_login_and_workbench(client, org):
     for option in ("light", "dark", "auto"):
         assert f'data-theme-option="{option}"' in workbench_body
     assert "workbench/js/theme.js" in workbench_body
-    assert "hrp-theme" in workbench_body
+    assert "workbench/js/theme-init.js" in workbench_body
 
 
 def test_case_list_only_shows_visible_cases(client, org):

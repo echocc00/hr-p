@@ -1,4 +1,5 @@
 {% extends "workbench/base.html" %}
+{% load url_tags %}
 {% block title %}{{ target.name }} · 触达 - HRP{% endblock title %}
 {% block heading %}{{ target.name }}{% endblock heading %}
 {% block content %}
@@ -28,16 +29,20 @@
       <dd>{{ target.email|default:"未填写" }}</dd>
       <dt>领英</dt>
       <dd>
-        {% if target.linkedin_url %}
+        {% if target.linkedin_url and target.linkedin_url|is_http_url %}
           <a href="{{ target.linkedin_url }}" target="_blank" rel="noreferrer noopener">{{ target.linkedin_url }}</a>
+        {% elif target.linkedin_url %}
+          <span>{{ target.linkedin_url }}</span>
         {% else %}
           未填写
         {% endif %}
       </dd>
       <dt>GitHub</dt>
       <dd>
-        {% if target.github_url %}
+        {% if target.github_url and target.github_url|is_http_url %}
           <a href="{{ target.github_url }}" target="_blank" rel="noreferrer noopener">{{ target.github_url }}</a>
+        {% elif target.github_url %}
+          <span>{{ target.github_url }}</span>
         {% else %}
           未填写
         {% endif %}
@@ -46,7 +51,11 @@
       <dd data-social-profiles>
         {% if target.social_profiles %}
           {% for profile in target.social_profiles %}
-            <a href="{{ profile.url }}" target="_blank" rel="noreferrer noopener" data-social-profile-link>{{ profile.platform|default:"社交主页" }}</a>
+            {% if profile.url|is_http_url %}
+              <a href="{{ profile.url }}" target="_blank" rel="noreferrer noopener" data-social-profile-link>{{ profile.platform|default:"社交主页" }}</a>
+            {% else %}
+              <span data-social-profile-link>{{ profile.platform|default:"社交主页" }}</span>
+            {% endif %}
           {% endfor %}
         {% else %}
           未填写
@@ -165,9 +174,9 @@
               {% if candidate.label %}<span class="chain-muted">{{ candidate.label }}</span>{% endif %}
             </div>
             <p class="lookup-candidate__value">
-              {% if candidate.is_link %}<a href="{{ candidate.value }}" target="_blank" rel="noreferrer noopener" data-candidate-link>{{ candidate.value }}</a>{% else %}<span data-candidate-value>{{ candidate.value }}</span>{% endif %}
+              {% if candidate.is_link and candidate.value|is_http_url %}<a href="{{ candidate.value }}" target="_blank" rel="noreferrer noopener" data-candidate-link>{{ candidate.value }}</a>{% else %}<span data-candidate-value>{{ candidate.value }}</span>{% endif %}
             </p>
-            <p class="lookup-candidate__meta chain-muted">提供方：{{ candidate.provider|default:"—" }}{% if candidate.source_url %} · <a href="{{ candidate.source_url }}" target="_blank" rel="noreferrer noopener">来源链接</a>{% endif %}</p>
+            <p class="lookup-candidate__meta chain-muted">提供方：{{ candidate.provider|default:"—" }}{% if candidate.source_url and candidate.source_url|is_http_url %} · <a href="{{ candidate.source_url }}" target="_blank" rel="noreferrer noopener">来源链接</a>{% endif %}</p>
             {% if candidate.evidence %}<p class="lookup-candidate__evidence">{{ candidate.evidence|linebreaksbr }}</p>{% endif %}
             <div class="outreach-actions">
               <form method="post" action="{% url 'workbench:outreach_lookup_adopt' target.pk candidate.pk %}" data-lookup-adopt-form>
@@ -237,7 +246,7 @@
             <div class="outreach-fact__head">
               <strong>{{ fact.title }}</strong>
               <span class="badge">可信度 {{ fact.get_credibility_display }}</span>
-              {% if fact.source_url %}
+              {% if fact.source_url and fact.source_url|is_http_url %}
                 <a href="{{ fact.source_url }}" target="_blank" rel="noreferrer noopener">来源链接</a>
               {% endif %}
             </div>
@@ -374,7 +383,7 @@
                   <li class="outreach-basis__item" data-basis-fact="{{ item.fact_id }}">
                     <span class="badge">{{ item.title }}</span>
                     <span class="chain-muted">{{ item.excerpt }}</span>
-                    {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noreferrer noopener">来源</a>{% endif %}
+                    {% if item.url and item.url|is_http_url %}<a href="{{ item.url }}" target="_blank" rel="noreferrer noopener">来源</a>{% endif %}
                   </li>
                 {% endfor %}
               </ul>
@@ -404,7 +413,7 @@
                     <li class="outreach-basis__item" data-basis-fact="{{ item.fact_id }}">
                       <span class="badge">{{ item.title }}</span>
                       <span class="chain-muted">{{ item.excerpt }}</span>
-                      {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noreferrer noopener">来源</a>{% endif %}
+                      {% if item.url and item.url|is_http_url %}<a href="{{ item.url }}" target="_blank" rel="noreferrer noopener">来源</a>{% endif %}
                     </li>
                   {% endfor %}
                 </ul>

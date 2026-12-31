@@ -52,7 +52,8 @@ def can_access(user: User | AbstractBaseUser | Any, obj: Model) -> bool:
     scope = getattr(user, "data_scope", DataScope.SELF)
     if scope >= DataScope.ALL:
         return True
-    if getattr(obj, "owner_id", None) is not None and obj.owner_id == user.pk:
+    obj_owner_id = getattr(obj, "owner_id", None)
+    if obj_owner_id is not None and obj_owner_id == user.pk:
         return True
     team = getattr(user, "team", None)
     obj_team_id = getattr(obj, "team_id", None)
@@ -88,7 +89,7 @@ def assert_can_access(
 
 
 def _scoped_queryset(user: Any, model: type[Model]) -> QuerySet:
-    manager = model.objects
+    manager: Any = model.objects  # type: ignore[attr-defined]
     for_user = getattr(manager, "for_user", None)
     if callable(for_user):
         return for_user(user)

@@ -84,7 +84,7 @@ from app.plugin.module_coach.firstcall.prompt import MaterialInput, build_firstc
 from app.plugin.module_coach.firstcall.schema import FirstCallBriefOut
 from app.plugin.module_coach.firstcall.service import align_brief
 
-# 1) 20 点与收尾 4 项逐字对齐模板 v1（防止手抄漂移：读 docs/双三角/模板-首轮深度沟通要点-v1.md 比对标题行）
+# 1) 20 点与收尾 4 项逐字对齐模板 v1（历史方案：旧栈测试直接读模板文档比对；Django 栈改为内联快照）
 def test_template_points_match_v1_doc() -> None: ...
 
 # 2) 编号：有简历 → S1 简历、S2 网搜·个人、S3 网搜·公司、S4 JD；无简历 → 第一条材料为 S1；无 JD 时无 JD 来源
@@ -333,5 +333,5 @@ git commit -m "docs(reviews): first-call UI audit report"
 1. 回归：`cd backend && .venv/bin/python -m pytest -q tests/test_coach_firstcall.py tests/test_coach_firstcall_prompt.py tests/test_coach_firstcall_prompt.py tests/test_migrations.py tests/test_coach_case_scope.py tests/test_coach_menu_injection.py tests/test_coach_rubric_loader.py`（全绿，取退出码）；`cd frontend/web && npx vitest run src/__tests__/module-coach-case-firstcall.spec.ts src/__tests__/module-coach-case-detail.spec.ts && pnpm build`。
 2. L3 金路径：`bash scripts/verify_firstcall_flow.sh` exit 0。
 3. OC-1 独立走查（fresh verifier，只给 `docs/firstcall/使用与验收.md` 与隔离环境指引，不给实现细节）：按文档 ≤8 步完成「建案→录材料→生成→审阅 20 点与话术→保存判定→重读一致」，并跑两个负例（无材料生成 4xx；另一账号不可见 4xx），回报步数/耗时/摩擦/结论/原始响应摘要；把走查证据写 `docs/reviews/2026-12-26-firstcall-walkthrough.md`。
-4. vc-ymode：`record_evidence`（AC-1..AC-6、OC-1：criteriaResults 带 by/method/walkthrough/artifact、verifier `{fresh_agent:true, docs_only:true, independent:true}`、unverifiedItems、fiveChecks、destructive `{broken, testsTurnedRed:true}`）→ `complete_task` 35/36/37/38 → `submit_stage_gate(pilot_kit)` → `cd /Users/mac/soft/AI/zcode/project/vc-ymode && npm run release:check -- --project 103`（exit 0）→ `record_review` / `write_lesson`。
+4. vc-ymode：`record_evidence`（AC-1..AC-6、OC-1：criteriaResults 带 by/method/walkthrough/artifact、verifier `{fresh_agent:true, docs_only:true, independent:true}`、unverifiedItems、fiveChecks、destructive `{broken, testsTurnedRed:true}`）→ `complete_task` 35/36/37/38 → `submit_stage_gate(pilot_kit)` → `cd vc-ymode 本地仓库 && npm run release:check -- --project 103`（exit 0）→ `record_review` / `write_lesson`。
 5. 更新 `docs/遗留债清单.md`（如发现未覆盖项：如并发同版本重试仅单测覆盖、SQLite 登录 30s 属底座既有 D8、judgment 校准非本契约范围）。

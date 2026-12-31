@@ -6,6 +6,7 @@ from .models import AuditLog
 
 SENSITIVE_KEY_MARKERS = ("password", "token", "secret", "api_key")
 MASK = "***"
+REQUEST_ID_MAX_LENGTH = 64
 
 
 def _mask_sensitive(value: Any) -> Any:
@@ -43,6 +44,6 @@ def log_event(  # noqa: PLR0913
         object_id=str(obj.pk) if obj is not None and obj.pk is not None else "",
         before=_mask_sensitive(before),
         after=_mask_sensitive(after),
-        request_id=request_id or "",
+        request_id=(request_id or "")[:REQUEST_ID_MAX_LENGTH],
         ip_address=ip_address,
     )

@@ -1,7 +1,11 @@
 # ruff: noqa: RUF001, RUF003
 from __future__ import annotations
 
+import http.server
 import json
+import socket
+import threading
+import urllib.request
 from email.message import Message
 from http import HTTPStatus
 from typing import TYPE_CHECKING
@@ -449,3 +453,101 @@ def test_source_kind_choices_include_url():
     values = [value for value, _ in LeadPost.SourceKind.choices]
     assert "url" in values
     assert "liepin_crawler" in values
+
+
+# ── DNS pinning 与重定向边界 ────────────────────────────────────────────────
+
+
+def test_validate_public_url_rejects_mixed_private_dns_result(monkeypatch):
+    def fake_getaddrinfo(host, port, type=0):  # noqa: A002
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
+        ]
+
+    monkeypatch.setattr(link_import.socket, "getaddrinfo", fake_getaddrinfo)
+    with pytest.raises(LeadImportError) as exc:
+        validate_public_url("https://mixed.example.com/job")
+    assert "公网" in exc.value.message or "内网" in exc.value.message
+
+
+def _start_http_server(handler_cls):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def test_pinned_connection_uses_validated_ip_and_original_host(monkeypatch):
+    hits: list[tuple[str, str]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append((self.path, self.headers.get("Host", "")))
+            body = b"<html>ok</html>"
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):  # noqa: A002
+            return
+
+    server, thread = _start_http_server(Handler)
+    try:
+        port = server.server_port
+        resolves: list[tuple[str, int]] = []
+
+        def fake_resolve(host: str, resolved_port: int) -> str:
+            resolves.append((host, resolved_port))
+            assert host == "public.example.test"
+            return "127.0.0.1"
+
+        monkeypatch.setattr(link_import, "_resolve_public_address", fake_resolve)
+        request = urllib.request.Request(f"http://public.example.test:{port}/ok")
+        with link_import._open_url(request, 5.0) as response:  # noqa: SLF001
+            assert response.read() == b"<html>ok</html>"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert resolves == [("public.example.test", port)]
+    assert hits == [("/ok", f"public.example.test:{port}")]
+
+
+def test_open_url_rejects_redirect_to_internal_address(monkeypatch):
+    hits: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header(
+                "Location", f"http://127.0.0.1:{self.server.server_port}/secret"
+            )
+            self.end_headers()
+
+        def log_message(self, format, *args):  # noqa: A002
+            return
+
+    server, thread = _start_http_server(Handler)
+    original_resolve = link_import._resolve_public_address  # noqa: SLF001
+    try:
+        port = server.server_port
+
+        def fake_resolve(host: str, resolved_port: int) -> str:
+            if host == "public.example.test":
+                return "127.0.0.1"
+            return original_resolve(host, resolved_port)
+
+        monkeypatch.setattr(link_import, "_resolve_public_address", fake_resolve)
+        request = urllib.request.Request(f"http://public.example.test:{port}/start")
+        with pytest.raises(LeadImportError) as exc:
+            link_import._open_url(request, 5.0)  # noqa: SLF001
+        assert "公网" in exc.value.message or "内网" in exc.value.message
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert hits == ["/start"]

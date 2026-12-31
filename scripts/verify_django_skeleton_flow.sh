@@ -55,7 +55,7 @@ uv run python manage.py migrate --noinput >"$WORK_DIR/migrate.log" 2>&1 || {
   cat "$WORK_DIR/migrate.log" >&2
   fail "migrate 失败"
 }
-uv run python manage.py seed_demo >"$WORK_DIR/seed.log" 2>&1 || {
+uv run python manage.py seed_demo --force >"$WORK_DIR/seed.log" 2>&1 || {
   cat "$WORK_DIR/seed.log" >&2
   fail "seed_demo 失败"
 }

@@ -801,7 +801,7 @@ LiteLLM 网关统一记录每次调用成本，按小组/场景归集。设置�
 
 | 约束 | 理由 | 落地方式 |
 |---|---|---|
-| **一切配置外置，零硬编码路径** | macOS `/Users/mac/...` 在 Linux 不存在 | 配置全部走 `.env` / `settings`；禁止 `os.path` 硬编码绝对路径 |
+| **一切配置外置，零硬编码路径** | macOS `宿主绝对路径` 在 Linux 不存在 | 配置全部走 `.env` / `settings`；禁止 `os.path` 硬编码绝对路径 |
 | **路径必须 POSIX 风格 + 容器内路径一致** | macOS 与 Linux 路径语义差异 | 代码内统一 `/app/data` 风格；卷挂载点与容器内路径解耦 |
 | **数据库必须是 Linux 上有官方稳定镜像的** | 本地 MySQL 与云 PG 行为差异 | 优先 PG（官方 `postgres:16-alpine`）；**避免依赖 macOS 本地 DB 服务** |
 | **GPU 依赖全部隔离为可选服务** | 开发机无 GPU，Linux 云主机可能有 | ASR/推理做独立 compose profile（`--profile asr`），主服务不依赖 |

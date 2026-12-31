@@ -315,9 +315,12 @@ def _format_date(raw: str) -> str:
 
 
 def _card_to_item(card: dict[str, Any]) -> dict[str, Any] | None:
-    job = card.get("job") if isinstance(card.get("job"), dict) else {}
-    comp = card.get("comp") if isinstance(card.get("comp"), dict) else {}
-    recruiter = card.get("recruiter") if isinstance(card.get("recruiter"), dict) else {}
+    raw_job = card.get("job")
+    raw_comp = card.get("comp")
+    raw_recruiter = card.get("recruiter")
+    job: dict[str, Any] = raw_job if isinstance(raw_job, dict) else {}
+    comp: dict[str, Any] = raw_comp if isinstance(raw_comp, dict) else {}
+    recruiter: dict[str, Any] = raw_recruiter if isinstance(raw_recruiter, dict) else {}
     title = str(job.get("title") or "").strip()
     link = str(job.get("link") or "").strip()
     if not title or not link:

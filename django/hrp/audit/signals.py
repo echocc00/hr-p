@@ -6,13 +6,17 @@ from django.contrib.auth.signals import user_logged_in
 from django.contrib.auth.signals import user_login_failed
 from django.dispatch import receiver
 
+from hrp.accounts import login_throttle
+
+from .services import REQUEST_ID_MAX_LENGTH
 from .services import log_event
 
 
 def _meta_from_request(request: Any) -> tuple[str, str | None]:
     if request is None:
         return "", None
-    request_id = getattr(request, "headers", {}).get("X-Request-ID", "")
+    raw_request_id = getattr(request, "headers", {}).get("X-Request-ID", "") or ""
+    request_id = str(raw_request_id)[:REQUEST_ID_MAX_LENGTH]
     ip_address = getattr(request, "META", {}).get("REMOTE_ADDR")
     return request_id, ip_address
 
@@ -27,6 +31,7 @@ def handle_user_login_failed(
     """Audit failed logins; only the username is recorded, never the password."""
     credentials = credentials or {}
     username = credentials.get("username") or credentials.get("email") or ""
+    login_throttle.record_failure(request, str(username))
     request_id, ip_address = _meta_from_request(request)
     log_event(
         actor=None,
@@ -41,6 +46,9 @@ def handle_user_login_failed(
 def handle_user_logged_in(
     sender: Any, request: Any = None, user: Any = None, **kwargs: Any
 ) -> None:
+    login_throttle.clear_pair_failures(
+        request, user.get_username() if user is not None else ""
+    )
     request_id, ip_address = _meta_from_request(request)
     log_event(
         actor=user,

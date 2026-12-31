@@ -1,13 +1,2 @@
-{# 在样式表前应用已保存主题，避免首屏闪烁；未设置时保持跟随系统。 #}
-<script>
-  (function () {
-    try {
-      var theme = window.localStorage.getItem("hrp-theme");
-      if (theme === "light" || theme === "dark") {
-        document.documentElement.dataset.theme = theme;
-      }
-    } catch (error) {
-      /* localStorage 不可用时保持跟随系统 */
-    }
-  })();
-</script>
+{# 在样式表前应用已保存主题，避免首屏闪烁；未设置时保持跟随系统（外置脚本以兼容 CSP）。 #}
+{% load static %}<script src="{% static 'workbench/js/theme-init.js' %}"></script>

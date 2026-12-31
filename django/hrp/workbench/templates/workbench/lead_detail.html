@@ -1,4 +1,5 @@
 {% extends "workbench/base.html" %}
+{% load url_tags %}
 {% block title %}{{ lead.title }} - HRP{% endblock title %}
 {% block heading %}{{ lead.title }}{% endblock heading %}
 {% block content %}
@@ -38,8 +39,10 @@
       <dd>{{ lead.education|default:"未填写" }}</dd>
       <dt>来源链接</dt>
       <dd>
-        {% if lead.source_url %}
+        {% if lead.source_url and lead.source_url|is_http_url %}
           <a href="{{ lead.source_url }}" target="_blank" rel="noreferrer noopener">{{ lead.source_url }}</a>
+        {% elif lead.source_url %}
+          <span>{{ lead.source_url }}</span>
         {% else %}
           未填写
         {% endif %}
@@ -153,7 +156,11 @@
           <ul class="lead-evidence">
             {% for e in c.evidence %}
               <li class="lead-evidence__item">
-                <a data-evidence-link href="{{ e.url }}" target="_blank" rel="noreferrer noopener">{{ e.title|default:e.url }}</a>
+                {% if e.url|is_http_url %}
+                  <a data-evidence-link href="{{ e.url }}" target="_blank" rel="noreferrer noopener">{{ e.title|default:e.url }}</a>
+                {% else %}
+                  <span data-evidence-link>{{ e.title|default:e.url }}</span>
+                {% endif %}
                 {% if e.snippet %}<span class="chain-muted">{{ e.snippet|truncatechars:120 }}</span>{% endif %}
               </li>
             {% empty %}

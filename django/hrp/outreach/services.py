@@ -15,6 +15,8 @@ from hrp.audit.services import log_event
 from hrp.integrations.llm import LLMError
 from hrp.integrations.llm import ModelOutputError
 from hrp.integrations.llm import get_llm_client
+from hrp.integrations.long_tasks import long_task_slot
+from hrp.integrations.urls import is_http_url
 
 from . import alignment
 from . import prompts
@@ -29,13 +31,13 @@ from .constants import FACT_CONTENT_MAX
 from .constants import FACT_TITLE_MAX
 from .constants import NAME_MAX
 from .constants import NOTES_MAX
-from .constants import PHONE_RE
 from .constants import POSITION_MAX
 from .constants import ROUND_SPECS
 from .constants import STOPPED_STATUSES
 from .constants import SUBJECT_MAX
 from .constants import TARGET_STATUSES
 from .constants import URL_MAX
+from .constants import is_valid_phone_number
 from .errors import OutreachError
 from .errors import SendError
 from .models import OutreachEvent
@@ -65,7 +67,6 @@ __all__ = [
 ]
 
 EMAIL_PATTERN = re.compile(EMAIL_RE)
-PHONE_PATTERN = re.compile(PHONE_RE)
 
 
 def _actor(user: Any) -> Any:
@@ -74,10 +75,6 @@ def _actor(user: Any) -> Any:
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
-
-
-def _is_http_url(url: str) -> bool:
-    return url.startswith(("http://", "https://"))
 
 
 def _check_max(value: str, limit: int, label: str) -> str:
@@ -92,7 +89,7 @@ def _validate_optional_url(url: str, label: str) -> str:
     if not url:
         return ""
     _check_max(url, URL_MAX, label)
-    if not _is_http_url(url):
+    if not is_http_url(url, max_length=URL_MAX):
         msg = f"{label}必须以 http:// 或 https:// 开头"
         raise OutreachError(msg)
     return url
@@ -308,23 +305,28 @@ def generate_sequence(
     }
     system, user_prompt = prompts.build_prompt(input_payload)
     llm_client = llm if llm is not None else get_llm_client()
-    try:
-        raw = llm_client.chat_json(system, user_prompt)
-        touches = alignment.align_llm_touches(raw, facts_payload, specs)
-    except (LLMError, ModelOutputError) as exc:
-        raise OutreachError(str(exc), status=502) from exc
+    with long_task_slot(user=user):
+        try:
+            raw = llm_client.chat_json(system, user_prompt)
+            touches = alignment.align_llm_touches(raw, facts_payload, specs)
+        except (LLMError, ModelOutputError) as exc:
+            raise OutreachError(str(exc), status=502) from exc
     provider_name = str(
         getattr(llm_client, "name", "") or llm_client.__class__.__name__
     )[:50]
     owner = _actor(user)
     with transaction.atomic():
+        locked_target = OutreachTarget.objects.select_for_update().get(pk=target.pk)
+        _assert_not_stopped(locked_target, "重新生成序列")
         previous = (
-            OutreachSequence.objects.filter(target=target).order_by("-version").first()
+            OutreachSequence.objects.filter(target=locked_target)
+            .order_by("-version")
+            .first()
         )
         version = (previous.version if previous else 0) + 1
         superseded_ids = list(
             OutreachSequence.objects.filter(
-                target=target,
+                target=locked_target,
                 status__in=[
                     OutreachSequence.Status.DRAFT,
                     OutreachSequence.Status.CONFIRMED,
@@ -336,12 +338,12 @@ def generate_sequence(
                 status=OutreachSequence.Status.SUPERSEDED
             )
             OutreachTouch.objects.filter(
-                target=target,
+                target=locked_target,
                 sequence_id__in=superseded_ids,
                 status=OutreachTouch.Status.PENDING,
             ).update(status=OutreachTouch.Status.SKIPPED, updated_at=timezone.now())
         sequence = OutreachSequence.objects.create(
-            target=target,
+            target=locked_target,
             version=version,
             status=OutreachSequence.Status.DRAFT,
             provider=provider_name,
@@ -351,7 +353,7 @@ def generate_sequence(
         for item in touches:
             OutreachTouch.objects.create(
                 sequence=sequence,
-                target=target,
+                target=locked_target,
                 round_no=item["round_no"],
                 day_offset=item["day_offset"],
                 channel=item["channel"],
@@ -367,7 +369,7 @@ def generate_sequence(
         log_event(
             actor=owner,
             action="outreach_sequence_generate",
-            obj=target,
+            obj=locked_target,
             after={
                 "sequence_id": sequence.pk,
                 "version": version,
@@ -473,35 +475,72 @@ def edit_touch(  # noqa: PLR0913
     return touch
 
 
+def lock_target(target: OutreachTarget) -> OutreachTarget:
+    return OutreachTarget.objects.select_for_update().get(pk=target.pk)
+
+
+def _lock_touch(target: OutreachTarget, touch_id: int) -> OutreachTouch:
+    touch = (
+        OutreachTouch.objects.select_for_update()
+        .select_related("sequence", "target")
+        .filter(pk=touch_id, target=target)
+        .first()
+    )
+    if touch is None:
+        msg = "触达轮次不存在"
+        raise OutreachError(msg, status=404)
+    return touch
+
+
+def sync_target_fields(target: OutreachTarget, locked: OutreachTarget) -> None:
+    for field in (
+        "status",
+        "email",
+        "phone",
+        "phone_obtained_at",
+        "linkedin_url",
+        "github_url",
+        "social_profiles",
+        "updated_at",
+    ):
+        setattr(target, field, getattr(locked, field))
+
+
 def confirm_sequence(
     *, target: OutreachTarget, sequence_id: int, user: Any
 ) -> OutreachSequence:
     """确认最新草稿序列：草稿→已确认，目标 new→active。"""
-    sequence = OutreachSequence.objects.filter(pk=sequence_id, target=target).first()
-    if sequence is None:
-        msg = "触达序列不存在"
-        raise OutreachError(msg, status=404)
-    _assert_not_stopped(target, "确认序列")
-    latest = latest_sequence(target)
-    if latest is None or latest.pk != sequence.pk:
-        msg = "只能确认最新草稿序列"
-        raise OutreachError(msg)
-    if sequence.status != OutreachSequence.Status.DRAFT:
-        msg = "只能确认最新草稿序列"
-        raise OutreachError(msg)
     owner = _actor(user)
     with transaction.atomic():
+        locked_target = lock_target(target)
+        sequence = (
+            OutreachSequence.objects.select_for_update()
+            .filter(pk=sequence_id, target=locked_target)
+            .first()
+        )
+        if sequence is None:
+            msg = "触达序列不存在"
+            raise OutreachError(msg, status=404)
+        _assert_not_stopped(locked_target, "确认序列")
+        latest = latest_sequence(locked_target)
+        if latest is None or latest.pk != sequence.pk:
+            msg = "只能确认最新草稿序列"
+            raise OutreachError(msg)
+        if sequence.status != OutreachSequence.Status.DRAFT:
+            msg = "只能确认最新草稿序列"
+            raise OutreachError(msg)
         sequence.status = OutreachSequence.Status.CONFIRMED
         sequence.confirmed_by = owner
         sequence.confirmed_at = timezone.now()
         sequence.save(update_fields=["status", "confirmed_by", "confirmed_at"])
-        if target.status == OutreachTarget.Status.NEW:
-            target.status = OutreachTarget.Status.ACTIVE
-            target.save(update_fields=["status", "updated_at"])
+        if locked_target.status == OutreachTarget.Status.NEW:
+            locked_target.status = OutreachTarget.Status.ACTIVE
+            locked_target.save(update_fields=["status", "updated_at"])
+            sync_target_fields(target, locked_target)
         log_event(
             actor=owner,
             action="outreach_sequence_confirm",
-            obj=target,
+            obj=locked_target,
             after={"sequence_id": sequence.pk, "version": sequence.version},
         )
     return sequence
@@ -570,15 +609,17 @@ def mark_touch_sent(
     *, target: OutreachTarget, touch_id: int, user: Any
 ) -> OutreachTouch:
     """人工外发后标记某轮已发送（仅已确认最新序列的待执行轮次）。"""
-    touch = _get_touch(target, touch_id)
-    _assert_can_send(target, touch)
-    return _record_sent(
-        target=target,
-        touch=touch,
-        user=user,
-        via="manual",
-        audit_action="outreach_touch_sent",
-    )
+    with transaction.atomic():
+        locked_target = lock_target(target)
+        touch = _lock_touch(locked_target, touch_id)
+        _assert_can_send(locked_target, touch)
+        return _record_sent(
+            target=locked_target,
+            touch=touch,
+            user=user,
+            via="manual",
+            audit_action="outreach_touch_sent",
+        )
 
 
 def send_touch_email(
@@ -589,24 +630,26 @@ def send_touch_email(
     sender: Any = None,
 ) -> OutreachTouch:
     """通过邮件适配器发送邮件轮次（默认关闭；失败不写事件不改状态）。"""
-    touch = _get_touch(target, touch_id)
-    _assert_can_send(target, touch)
-    if touch.channel != OutreachTouch.Channel.EMAIL:
-        msg = "社交轮次不支持系统发送，请人工外发后标记已发送"
-        raise OutreachError(msg)
-    email = _validate_email(target.email, required=True)
-    email_sender = sender if sender is not None else get_email_sender()
-    try:
-        email_sender.send(to=email, subject=touch.subject, body=touch.body)
-    except SendError as exc:
-        raise OutreachError(exc.message, status=exc.status) from exc
-    return _record_sent(
-        target=target,
-        touch=touch,
-        user=user,
-        via="smtp",
-        audit_action="outreach_touch_email_sent",
-    )
+    with long_task_slot(user=user), transaction.atomic():
+        locked_target = lock_target(target)
+        touch = _lock_touch(locked_target, touch_id)
+        _assert_can_send(locked_target, touch)
+        if touch.channel != OutreachTouch.Channel.EMAIL:
+            msg = "社交轮次不支持系统发送，请人工外发后标记已发送"
+            raise OutreachError(msg)
+        email = _validate_email(locked_target.email, required=True)
+        email_sender = sender if sender is not None else get_email_sender()
+        try:
+            email_sender.send(to=email, subject=touch.subject, body=touch.body)
+        except SendError as exc:
+            raise OutreachError(exc.message, status=exc.status) from exc
+        return _record_sent(
+            target=locked_target,
+            touch=touch,
+            user=user,
+            via="smtp",
+            audit_action="outreach_touch_email_sent",
+        )
 
 
 def _stop_pending_touches(target: OutreachTarget) -> int:
@@ -617,19 +660,20 @@ def _stop_pending_touches(target: OutreachTarget) -> int:
 
 def record_reply(*, target: OutreachTarget, user: Any, note: str = "") -> OutreachEvent:
     """记录目标已回复：停止剩余待执行轮次，之后禁止再发送。"""
-    if target.status in (
-        OutreachTarget.Status.PHONE_OBTAINED,
-        OutreachTarget.Status.DECLINED,
-    ):
-        msg = "目标已结束触达，不能再记录回复"
-        raise OutreachError(msg)
     owner = _actor(user)
     with transaction.atomic():
-        target.status = OutreachTarget.Status.REPLIED
-        target.save(update_fields=["status", "updated_at"])
-        _stop_pending_touches(target)
+        locked_target = lock_target(target)
+        if locked_target.status in (
+            OutreachTarget.Status.PHONE_OBTAINED,
+            OutreachTarget.Status.DECLINED,
+        ):
+            msg = "目标已结束触达，不能再记录回复"
+            raise OutreachError(msg)
+        locked_target.status = OutreachTarget.Status.REPLIED
+        locked_target.save(update_fields=["status", "updated_at"])
+        _stop_pending_touches(locked_target)
         event = OutreachEvent.objects.create(
-            target=target,
+            target=locked_target,
             kind=OutreachEvent.Kind.REPLY,
             detail=_text(note)[:500],
             actor=owner,
@@ -637,9 +681,10 @@ def record_reply(*, target: OutreachTarget, user: Any, note: str = "") -> Outrea
         log_event(
             actor=owner,
             action="outreach_reply",
-            obj=target,
+            obj=locked_target,
             after={"event_id": event.pk},
         )
+        sync_target_fields(target, locked_target)
     return event
 
 
@@ -648,23 +693,24 @@ def record_phone_obtained(
 ) -> OutreachEvent:
     """记录已拿到电话：校验号码、保存电话、停止剩余轮次，之后禁止再发送/生成。"""
     phone = _text(phone)
-    if not phone or not PHONE_PATTERN.fullmatch(phone):
-        msg = "请填写有效的电话号码（3–32 位数字/空格/+/-/括号）"
-        raise OutreachError(msg)
-    if target.status == OutreachTarget.Status.DECLINED:
-        msg = "目标已拒绝，不能记录拿到电话"
+    if not is_valid_phone_number(phone):
+        msg = "请填写有效的电话号码（7–20 位数字，可含空格/+/-/括号，最长 32 字符）"
         raise OutreachError(msg)
     owner = _actor(user)
     with transaction.atomic():
-        target.phone = phone
-        target.status = OutreachTarget.Status.PHONE_OBTAINED
-        target.phone_obtained_at = timezone.now()
-        target.save(
+        locked_target = lock_target(target)
+        if locked_target.status == OutreachTarget.Status.DECLINED:
+            msg = "目标已拒绝，不能记录拿到电话"
+            raise OutreachError(msg)
+        locked_target.phone = phone
+        locked_target.status = OutreachTarget.Status.PHONE_OBTAINED
+        locked_target.phone_obtained_at = timezone.now()
+        locked_target.save(
             update_fields=["phone", "status", "phone_obtained_at", "updated_at"]
         )
-        _stop_pending_touches(target)
+        _stop_pending_touches(locked_target)
         event = OutreachEvent.objects.create(
-            target=target,
+            target=locked_target,
             kind=OutreachEvent.Kind.PHONE_OBTAINED,
             phone=phone,
             detail=_text(note)[:500],
@@ -673,9 +719,10 @@ def record_phone_obtained(
         log_event(
             actor=owner,
             action="outreach_phone_obtained",
-            obj=target,
-            after={"event_id": event.pk, "status": target.status},
+            obj=locked_target,
+            after={"event_id": event.pk, "status": locked_target.status},
         )
+        sync_target_fields(target, locked_target)
     return event
 
 
@@ -683,16 +730,17 @@ def record_declined(
     *, target: OutreachTarget, user: Any, note: str = ""
 ) -> OutreachEvent:
     """记录目标拒绝：停止剩余轮次，之后禁止再发送/生成。"""
-    if target.status == OutreachTarget.Status.PHONE_OBTAINED:
-        msg = "已拿到电话的目标不能标记拒绝"
-        raise OutreachError(msg)
     owner = _actor(user)
     with transaction.atomic():
-        target.status = OutreachTarget.Status.DECLINED
-        target.save(update_fields=["status", "updated_at"])
-        _stop_pending_touches(target)
+        locked_target = lock_target(target)
+        if locked_target.status == OutreachTarget.Status.PHONE_OBTAINED:
+            msg = "已拿到电话的目标不能标记拒绝"
+            raise OutreachError(msg)
+        locked_target.status = OutreachTarget.Status.DECLINED
+        locked_target.save(update_fields=["status", "updated_at"])
+        _stop_pending_touches(locked_target)
         event = OutreachEvent.objects.create(
-            target=target,
+            target=locked_target,
             kind=OutreachEvent.Kind.DECLINED,
             detail=_text(note)[:500],
             actor=owner,
@@ -700,9 +748,10 @@ def record_declined(
         log_event(
             actor=owner,
             action="outreach_declined",
-            obj=target,
+            obj=locked_target,
             after={"event_id": event.pk},
         )
+        sync_target_fields(target, locked_target)
     return event
 
 

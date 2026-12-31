@@ -5,7 +5,7 @@
 
 | # | 日期 | 决策 | 理由与依据 | 可逆性 | 状态 |
 |---|---|---|---|---|---|
-| D1 | 2026-12-26 | 新工程落在仓库内 `django/`；旧 `backend/`、`frontend/` 保留对照，不删不改、不 import | 用户拍板「仓库内新目录，旧代码暂留对照」；切换完成前删除属不可逆操作 | 可逆（删目录即回退） | 已定 |
+| D1 | 2026-12-26 | 新工程落在仓库内 `django/`；旧 `backend/`、`frontend/` 保留对照，不删不改、不 import | 用户拍板「仓库内新目录，旧代码暂留对照」；切换完成前删除属不可逆操作 | 可逆（删目录即回退） | 被取代 → D36 |
 | D2 | 2026-12-26 | 技术栈：Python 3.14 + Django 5.2.20 LTS + cookiecutter-django 2026.12.24（c05a986）+ django-unfold 0.113.0 + psycopg[binary] 3.3.11 | 方案 A1 选型（再对比报告 §7.2/§10.5 实跑）；`psycopg[c]` 无 pg_config 编译失败改 binary；模板默认 Django 6.0.11 显式降为 5.2.20 | 可逆（改 pyproject） | 已定 |
 | D3 | 2026-12-26 | 本 phase `stageTarget=toolchain`：全蓝图 11 域模型 + 页面骨架 + 三把 UI 审计；不引入 Celery/Redis worker、前端构建链、Dockerfile（`use_docker=n`） | 用户拍板「全蓝图设计+页面骨架，业务闭环留后续 phase」；契约 #61 | 可逆 | 已定 |
 | D4 | 2026-12-26 | 11 域 = 9 业务域（rubric/cases/diagnosis/callprep/recording/verdict/firstcall/feedback/integrations）+ accounts + audit；行级 `data_scope` 直接作用 `cases.Case`，其余域经 `case` 外键继承可见性 | 避免在各域冗余 owner/team；范围仅 Case 有归属字段（设计 §3 域口径） | 可逆（后续可加字段） | 已定 |
@@ -47,4 +47,67 @@
 | 决策 | 在既有触达工作台（契约 #69）之上新增**人工触发的自动查找联系方式**能力：A 公开网页（复用 `leads.link_import` 公网校验/安全抓取 + 明示信息抽取，跳过社交平台站内，最多 5 链接，不猜测邮箱）、B 第三方数据适配器（`FakeContactProvider` 仅显式 `HRP_CONTACT_PROVIDER=fake` 且标演示数据；`HttpJsonContactProvider` 通用 JSON 网关；`PeopleDataLabsProvider` Person Enrichment；`auto` 未配置抛可读提示绝不回退 fake）、C 社交检索（复用 `firstcall.social_search` Maigret 子进程，英文用户名/邮箱前缀/链接推导，中文姓名不猜）；电话按 a+b+c 全做（保留手工记录、公开页抽取公开工作电话候选、第三方返回电话候选，采纳走 `record_phone_obtained` 并停止剩余轮次）；新增 `OutreachLookupRun`/`OutreachLookupCandidate` 模型 + `OutreachTarget.social_profiles`（迁移 0002），候选全部待人工核实、不自动采纳/不自动写目标、唯一键 (target,source,kind,value) 去重且重复运行不恢复 dismissed；工作台详情页新增「自动查找联系方式」面板（来源勾选/公开链接/候选用户名/运行错误/候选采纳-忽略/已处理折叠/其他社交主页元信息）与 3 条 POST 路由（PRG + notice，跨范围 403+`permission_denied`、跨目标候选 404、已拒绝目标拒绝采纳）；`render_ui_snapshots --with-outreach` 幂等注入 3 条演示候选；`scripts/mock_lookup_gateway.py` + `scripts/verify_outreach_lookup_flow.sh`（14 项）+ `docs/outreach/自动查找使用与验收.md` + 调研文档；破坏验证 9/9 变红 |
 | 依据 | 用户 2026-12-28 指令「实际测试从给一个名字到拿电话/邮箱/社交联系全过程」→ 选择「先补自动查找能力再测」→ 数据来源 A+B+C 都做、调研先关注金融领域；Q2 原始答复「a d c 都做，c 调研相关的服务商」，因选项仅 a/b/c 按 a+b+c 全做理解并在契约 #70 `originalRef` 与验收文档明示为假设；调研 `docs/research/2026-12-28-contact-lookup-providers.md`（官方来源 + 7 条未核实项）；设计 `docs/plans/2026-12-28-outreach-lookup-design.md`；计划 `docs/plans/2026-12-28-outreach-lookup.md`；UI 只预判不判定、不伪造数据、候选人工确认复用既有教训与资产 |
 | 可逆性 | 可逆（新增模型/迁移/模块/路由/模板/CSS 追加段/夹具/脚本/文档；关闭 env 即停用第三方与社交来源，不修改契约 #69 既有行为；不新增 Django 依赖、不改旧 backend/frontend；不安装 Maigret；无真实付费 API 调用） |
+| 状态 | 已定 |
+
+## D36 旧 FastAPI 栈移出 main、根许可证与旧密钥轮换提醒 · 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | 旧 FastAPI 栈（`backend/`、`frontend/`、`docker/`）从 `main` 删除；冻结副本保留在 tag `v0.1.0-fastapiadmin-maintenance` 与分支 `maintenance/fastapiadmin`，查阅或回滚从冻结副本取，不改写 git 历史。仓库根新增 `LICENSE`（专有许可，All rights reserved，版权人 2026）。旧栈 `frontend/web/.env` 中曾跟踪的 `VITE_LOCK_ENCRYPT_KEY` 随 `frontend/` 从 `main` 移除，但历史提交中仍可检索：若该值曾用于任何真实环境，视为已暴露并尽快轮换；`.gitignore` 注释同步修正 |
+| 依据 | 用户 2026-12-31 确认：旧栈不再在 `main` 维护但保留冻结副本；根许可证采用专有 All rights reserved（版权人 2026）；不重写 git 历史、不删除本地 `django/.env` |
+| 可逆性 | 需回旧栈时从冻结 tag/分支恢复（不重写历史）；许可证变更需版权人决定 |
+| 状态 | 已定 |
+
+## D37 仓库包装、CI 与文档瘦身 · 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | 新增 `.github/workflows/ci.yml`：`lint-and-test-sqlite`（ruff lint/format、mypy、`manage.py check`、`makemigrations --check --dry-run`、pytest）、`test-postgres`（PostgreSQL 17 service 跑 pytest）、`env-example-smoke`（复制 `.env.example` 后 check/migrate/seed_demo）；重写 `.gitignore` 与 `django/.gitignore`（环境模板例外、`staticfiles/.gitkeep` 例外、本地私有资料忽略）；`docs/reviews` 删除 609 张 png（保留 md/json），挑 3 张代表图至 `docs/screenshots/{home,leads,outreach-detail}.png` 供 README 展示；根 `README.md`、`django/README.md`、`docs/README.md`、`Makefile`、`scripts/` 对齐 Django 栈；历史文档显式标注历史状态（`docs/security/upstream-tracking.md`、`eval/README.md`、`docs/reviews/2026-12-29-vc-audit-hrp.md` 复核状态块；验收文档「固定快照」措辞修正） |
+| 依据 | 用户 2026-12-31 确认全量整改 ①②⑤；审计 F13；公开仓库体积与可读性 |
+| 可逆性 | 可逆（文档/CI/脚本/展示图；已删截图可从 git 历史取回） |
+| 状态 | 已定 |
+
+## D38 安全边界统一（注册、TLS、SSRF、链接 scheme、CSP、电话、错误码）· 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 默认关闭自助注册：`ACCOUNT_ALLOW_REGISTRATION = env.bool("DJANGO_ACCOUNT_ALLOW_REGISTRATION", False)`。② SMTP STARTTLS 显式传 `ssl.create_default_context()` 校验证书。③ 公网链接抓取先解析并校验全部 IP，再固定连接到已校验 IP（保留 Host/SNI 与证书校验），显式 `ProxyHandler({})` 禁用环境代理，重定向逐跳校验，拒绝混合 DNS 与跳转私网。④ 模板动态链接只允许 http/https（`hrp/integrations/urls.py` + `is_http_url` 过滤器 + 导入/服务层后端校验）。⑤ 新增 CSP 中间件：`script-src 'self' 'unsafe-eval'`（不含 script `unsafe-inline`，保留 `unsafe-eval` 供 Alpine，`style-src` 保留 `unsafe-inline`），模板内联脚本外置为 `theme-init.js`/`workbench.js`。⑥ 电话校验统一为 `is_valid_phone_number`（7–20 位数字、最长 32 字符、仅数字/空格/+/-/括号）。⑦ 社交检索失败按类型返回 400/503/504/502/429，HTMX 失败片段带 `X-HTMX-Error-Fragment: 1`。⑧ `X-Request-ID` 审计落库截断至 64 字符 |
+| 依据 | 审计 F1/F2/F5/F9/F10；新发现 `javascript:` 链接与内联脚本注入面 |
+| 可逆性 | 可逆（中间件/过滤器/常量与模板外置脚本可回退；注册与 CSP 配置可用环境变量/设置调整） |
+| 状态 | 已定 |
+
+## D39 资源与并发护栏（长任务闸、登录限速、行锁与原子复核）· 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 长任务统一走 `hrp.integrations.long_tasks` 并发闸：全局默认 2（`HRP_LONG_TASK_MAX_CONCURRENCY`）、每用户默认 1（`HRP_LONG_TASK_MAX_PER_USER`）、槽位 TTL 300s、写过期时间、Redis 下 Lua 原子释放、缓存故障 fail-open；补齐长任务入口（firstcall 节点生成、社交检索、线索比对、链接导入抓取、触达序列生成、触达邮件发送、自动查找联系方式共 7 个调用点）。② 登录限速：账号 5 次 / IP 20 次 / 锁 300s（`HRP_LOGIN_*` 可配），超限 429 + `Retry-After`，缓存故障 fail-open，经 signals 接线。③ 触达目标写操作行锁与字段同步（`lock_target`/`sync_target_fields`）；自动查找候选采纳/忽略在事务内原子复核。④ `gunicorn.conf.py` worker timeout 默认 330s，与槽位 TTL 300s 配套 |
+| 依据 | 审计 F3；并发闸入口遗漏与登录暴力尝试风险 |
+| 可逆性 | 可逆（环境变量可调；移除中间件/signal 接线即回退） |
+| 状态 | 已定 |
+
+## D40 外部边界、配置加载与工程化（响应上限、异常脱敏、本地 env、mypy）· 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 新增 `hrp/integrations/http.py::read_limited`（默认 5MB 上限、分块循环读上限+1、超限抛 `ResponseTooLargeError`），接入 LLM、搜索与第三方联系方式适配器。② 未受控异常只写日志（记录类型，traceback 仅 debug 级），对外统一固定安全文案；受控 `OutreachError`/`SearchError.message` 保留。③ `local.py` 先加载本地 `.env` 再导入 base，支持 `HRP_DISABLE_LOCAL_ENV=1` 跳过与 `HRP_LOCAL_ENV_FILE` 指定替代文件；`production` 不经 local 加载。④ Maigret 子进程只传白名单环境变量（保留 PATH/HOME/TMPDIR/LANG/代理/CA 等，不继承应用密钥）。⑤ `seed_demo` 在 `DEBUG=False` 且未传 `--force` 时拒绝执行。⑥ mock 网关默认只绑 `127.0.0.1`。⑦ UI 审计脚本去除硬编码本机路径（`UI_DESIGN_DIR` 为空时清晰报错）。⑧ 落地 `lookup_summary(run)` 并供触达详情页使用。⑨ mypy 清零（162 个源文件 0 错误）并纳入 CI 与 `Makefile` `typecheck` |
+| 依据 | 审计 F4/F6/F8/F12/F14；新发现 Maigret 环境继承、演示种子误跑生产、mock 网关监听地址与脚本硬编码路径 |
+| 可逆性 | 可逆（各模块独立；环境变量/命令行开关可调） |
+| 状态 | 已定 |
+
+## D41 配置与部署配套（env 模板、生产设置、gunicorn、Dockerfile）· 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 重写 `django/.env.example`：默认 Fake 本地模式（FakeLLM + 本地搜索夹具），可直接复制为 `.env` 跑通；真实网关/博查/数据库/可选集成全部注释占位，不含真实值。② 新增 `django/.env.production.example`：生产必填项（`DJANGO_SECRET_KEY`、`DJANGO_ADMIN_URL`、`DJANGO_ALLOWED_HOSTS`、`DATABASE_URL`、`REDIS_URL` 等）+ 可选集成 + Gunicorn 变量，占位符为空。③ `production.py`：`SECURE_HSTS_SECONDS` 默认一年可配（`DJANGO_SECURE_HSTS_SECONDS`）；邮件后端可切换（默认 Django SMTP，`anymail.backends.mailgun.EmailBackend` 仅在显式选中时才要求 `MAILGUN_*`）。④ 新增 `django/gunicorn.conf.py`（bind/workers=2/timeout=330/graceful_timeout/keepalive 等 env 可配）。⑤ 根新增 `Dockerfile`（`python:3.14-slim` + uv 0.13.10，CMD 先 `collectstatic` 再 gunicorn）与 `.dockerignore`。⑥ 新增 `django/staticfiles/.gitkeep`（消除 pytest 目录缺失警告，并提供 collectstatic 目标目录） |
+| 依据 | 审计 F7；全量整改 ⑥；部署模板不含真实密钥 |
+| 可逆性 | 可逆（新增模板与配置；生产设置改动可由环境变量还原旧行为） |
+| 状态 | 已定 |
+
+## D42 文档隐私清理与整改记录 · 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 公开仓库文档/配置/脚本清理人名与本机绝对路径：本人姓名改为「业务顾问」，本机用户目录绝对路径改为相对路径或通用占位，本地私有资料路径改为「本地资料，未随仓库分发」说明（`.gitignore` 保留本地目录忽略规则）。② 历史审计与验收文档保留但标明历史状态并脱敏，不做 git 历史重写。③ 新增 `docs/reviews/2026-12-31-remediation.md`：逐项记录 F1–F14 与新发现的整改状态、验证命令/结果与未验证边界；外部审计报告原文（含外部平台内部引用与临时路径）不复制进公开仓库 |
+| 依据 | 用户 2026-12-31 确认公开仓库隐私边界与整改可追溯性；不复制外部报告原文 |
+| 可逆性 | 可逆（文档改动）；已公开的历史提交内容无法靠本次修改撤回（相关旧密钥按 D36 轮换） |
 | 状态 | 已定 |

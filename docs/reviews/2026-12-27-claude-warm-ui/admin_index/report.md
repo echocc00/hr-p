@@ -1,6 +1,6 @@
 # Design audit — http://127.0.0.1:61821/admin_index.html
 
-Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-claude-warm-ui/admin_index`
+Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `docs/reviews/2026-12-27-claude-warm-ui/admin_index`
 
 ## LOW · touch-target-comfort
 65 target(s) pass WCAG AA (24px) but sit under the 44px (WCAG AAA / Apple HIG) and 48px (Material Design) platform guidelines.

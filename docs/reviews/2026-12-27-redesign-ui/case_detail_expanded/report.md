@@ -1,6 +1,6 @@
 # Design audit — http://127.0.0.1:54250/case_detail_expanded.html
 
-Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `/Users/mac/soft/AI/minimax/project/hr-p/docs/reviews/2026-12-27-redesign-ui/case_detail_expanded`
+Viewports: 360, 390, 768, 1024, 1440, 1920px · 6 screenshots in `docs/reviews/2026-12-27-redesign-ui/case_detail_expanded`
 
 No objective defects detected across 6 viewport(s) and 36 check(s). That means the ruler found nothing — not that the page is good. Now look at the screenshots.
 

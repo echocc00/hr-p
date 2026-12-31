@@ -326,3 +326,24 @@ def test_status_and_priority_choices(org):
     lead.refresh_from_db()
     assert lead.get_priority_display() == "高"
     assert lead.get_status_display() == "待比对"
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "javascript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "file:///etc/passwd",
+        "http://",
+        "https:///no-host",
+    ],
+)
+def test_unsafe_source_url_scheme_is_rejected(bad_url):
+    raw = (
+        "标题：量化研究员（猎头发布）\n"
+        f"来源：{bad_url}\n"
+        "职位描述：负责量化策略研究，熟悉 Python。"
+    )
+    with pytest.raises(LeadImportError) as exc_info:
+        parse_posts(raw, "paste")
+    assert "来源链接" in exc_info.value.message

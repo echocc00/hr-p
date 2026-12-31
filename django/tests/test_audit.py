@@ -87,3 +87,22 @@ def test_login_success_writes_audit(client):
     log = AuditLog.objects.get(action="login_success")
     assert log.actor_id == user.pk
     assert log.after == {"username": "u2"}
+
+
+def test_log_event_truncates_request_id_to_column_limit():
+    actor = _make_user("actor3", "pw-3")
+    log = log_event(actor=actor, action="case_created", request_id="r" * 200)
+    log.refresh_from_db()
+    assert log.request_id == "r" * 64
+
+
+def test_login_with_oversized_request_id_header_is_truncated(client):
+    _make_user("u3", "correct-horse")
+    r = client.post(
+        "/login/",
+        {"username": "u3", "password": "correct-horse"},
+        HTTP_X_REQUEST_ID="x" * 200,
+    )
+    assert r.status_code == HTTPStatus.FOUND
+    log = AuditLog.objects.get(action="login_success")
+    assert log.request_id == "x" * 64
