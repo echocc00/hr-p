@@ -55,6 +55,8 @@ __all__ = [
 ]
 
 MAX_COLLECTED_RESULTS = 15
+MAX_RAW_TEXT_CHARS = 20_000
+MAX_RAW_PAYLOAD_VALUE_CHARS = 4_000
 
 
 @dataclass
@@ -75,6 +77,24 @@ def _existing_dedup_keys(*, team: Any, owner: Any, keys: list[str]) -> set[str]:
     return set(queryset.values_list("dedup_key", flat=True))
 
 
+def _bounded_raw_text(raw_text: str) -> str:
+    """限制单行保存的导入原文长度，避免大原文整批复制。"""
+    if len(raw_text) <= MAX_RAW_TEXT_CHARS:
+        return raw_text
+    return f"{raw_text[:MAX_RAW_TEXT_CHARS]}…（已截断）"
+
+
+def _compact_raw_payload(item: dict[str, Any]) -> dict[str, Any]:
+    """限制单行 raw_payload 字符串字段长度（不修改传入的解析结果）。"""
+    compact: dict[str, Any] = {}
+    for key, value in item.items():
+        if isinstance(value, str) and len(value) > MAX_RAW_PAYLOAD_VALUE_CHARS:
+            compact[key] = f"{value[:MAX_RAW_PAYLOAD_VALUE_CHARS]}…"
+        else:
+            compact[key] = value
+    return compact
+
+
 def import_posts(
     *,
     raw_text: str,
@@ -93,6 +113,7 @@ def import_posts(
     total = len(items)
     imported = 0
     duplicates = 0
+    raw_text_stored = _bounded_raw_text((raw_text or "").strip())
     with transaction.atomic():
         keys = [compute_dedup_key(item) for item in items]
         existing = _existing_dedup_keys(team=resolved_team, owner=owner, keys=keys)
@@ -102,6 +123,7 @@ def import_posts(
                 duplicates += 1
                 continue
             seen.add(key)
+            is_first_imported = imported == 0
             LeadPost.objects.create(
                 team=resolved_team,
                 owner=owner,
@@ -117,8 +139,8 @@ def import_posts(
                 education=item.get("education", ""),
                 description=item.get("description", ""),
                 published_at=item.get("published_at", ""),
-                raw_text=(raw_text or "").strip(),
-                raw_payload=item,
+                raw_text=raw_text_stored if is_first_imported else "",
+                raw_payload=_compact_raw_payload(item),
                 dedup_key=key,
                 status=LeadPost.Status.NEW,
                 priority=LeadPost.Priority.MEDIUM,
@@ -192,8 +214,14 @@ def match_lead(
         experience=lead.experience,
     )
     queries = build_search_queries(features, city=lead.city, title=lead.title)
-    provider = search_provider if search_provider is not None else get_search_provider()
-    llm_client = llm if llm is not None else get_llm_client()
+    try:
+        provider = (
+            search_provider if search_provider is not None else get_search_provider()
+        )
+        llm_client = llm if llm is not None else get_llm_client()
+    except (SearchError, LLMError) as exc:
+        message = getattr(exc, "message", None) or str(exc) or "AI 比对服务暂不可用"
+        raise LeadError(message, status=getattr(exc, "status", 502)) from exc
     with long_task_slot(user=user):
         results = _collect_results(provider, queries)
         input_payload = {

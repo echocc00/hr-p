@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 from django.db import IntegrityError
 from django.db import transaction
+from django.test import override_settings
 
 from hrp.accounts.models import DataScope
 from hrp.accounts.models import Team
@@ -630,3 +631,18 @@ def test_lookup_summary_aggregates_sources_errors_and_candidates(org):
     assert summary["candidate_count"] == run.candidates.count()
     assert summary["error_count"] == len(summary["errors"]) == len(run.errors)
     assert all(error["source_label"] for error in summary["errors"])
+
+
+def test_run_lookup_public_web_fail_closed_records_readable_config_error(org):
+    target = _target(org)
+    with override_settings(ALLOW_FAKE_PROVIDERS=False):
+        run = lookup_services.run_lookup(
+            target=target,
+            user=org["user"],
+            sources=["public_web"],
+        )
+    assert len(run.errors) == 1
+    assert run.errors[0]["source"] == "public_web"
+    assert "未配置真实公开搜索服务" in run.errors[0]["message"]
+    assert "HRP_ALLOW_FAKE=1" in run.errors[0]["message"]
+    assert OutreachLookupCandidate.objects.filter(target=target).count() == 0

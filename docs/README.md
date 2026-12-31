@@ -1,7 +1,7 @@
 # hr-p · 项目地图
 
 > 定位：HRP 猎头 AI 辅导工作台（顾问侧工作台 + 管理后台）
-> 当前版本：`v0.2.0`（tag `v0.2.0-django-rebuild`）· 2026-12-31 两轮审计整改后
+> 当前版本：`v0.2.0`（tag `v0.2.0-django-rebuild`）· 2027-01-01 第三轮审计整改后
 > 现行代码：`django/`（Django 5.2 LTS + HTMX）@ `main`；旧 FastAPI + Vue 栈已从 `main` 移除，冻结于 tag `v0.1.0-fastapiadmin-maintenance` 与分支 `maintenance/fastapiadmin`
 
 ## 先读这几份
@@ -10,7 +10,7 @@
 2. 新工程运行说明（冷启动 / 演示账号 / 路由 / 配置 / 测试）→ [../django/README.md](../django/README.md)
 3. 设计契约（视觉方向、tokens、各页面 Signature）→ [../django/DESIGN.md](../django/DESIGN.md)
 4. 决策记录（append-only）→ [decisions.md](decisions.md)
-5. 代码与安全审计结论（历史 F1–F14）→ [reviews/2026-12-29-vc-audit-hrp.md](reviews/2026-12-29-vc-audit-hrp.md)；2026-12-31 整改状态与验证边界 → [reviews/2026-12-31-remediation.md](reviews/2026-12-31-remediation.md)、[reviews/2026-12-31-remediation-round2.md](reviews/2026-12-31-remediation-round2.md)
+5. 代码与安全审计结论（历史 F1–F14）→ [reviews/2026-12-29-vc-audit-hrp.md](reviews/2026-12-29-vc-audit-hrp.md)；2026-12-31 两轮与 2027-01-01 第三轮整改状态与验证边界 → [reviews/2026-12-31-remediation.md](reviews/2026-12-31-remediation.md)、[reviews/2026-12-31-remediation-round2.md](reviews/2026-12-31-remediation-round2.md)、[reviews/2027-01-01-remediation-round3.md](reviews/2027-01-01-remediation-round3.md)
 
 ## 现行模块「使用与验收」
 

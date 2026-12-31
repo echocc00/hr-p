@@ -76,9 +76,17 @@ def _trusted_proxy_networks() -> tuple[
     return tuple(networks)
 
 
+def _normalize_ip(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """把 IPv4-mapped IPv6 地址（::ffff:a.b.c.d）归一为 IPv4 再参与匹配。"""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return mapped if mapped is not None else ip
+
+
 def is_trusted_proxy(address: str) -> bool:
     try:
-        ip = ipaddress.ip_address(address)
+        ip = _normalize_ip(ipaddress.ip_address(address))
     except ValueError:
         return False
     return any(ip in network for network in _trusted_proxy_networks())
@@ -86,7 +94,7 @@ def is_trusted_proxy(address: str) -> bool:
 
 def _canonical_ip(value: str) -> str:
     try:
-        return str(ipaddress.ip_address(value))
+        return str(_normalize_ip(ipaddress.ip_address(value)))
     except ValueError:
         return ""
 

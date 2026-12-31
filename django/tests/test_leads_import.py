@@ -571,3 +571,44 @@ def test_plain_source_label_fingerprint_key_differs_from_url_key(org):
     assert second.imported == 1
     assert LeadPost.objects.count() == 2
     assert LeadPost.objects.values("dedup_key").distinct().count() == 2
+
+
+def test_import_posts_stores_raw_text_once_per_batch(org):
+    result = services.import_posts(
+        raw_text=PASTE_TWO, source_kind="paste", user=org["user"]
+    )
+    assert result.imported == 2
+    rows = list(LeadPost.objects.order_by("id"))
+    assert rows[0].raw_text == PASTE_TWO.strip()
+    assert rows[1].raw_text == ""
+    assert all(row.source_kind == "paste" for row in rows)
+
+
+def test_import_posts_bounds_raw_storage_for_large_batch(org):
+    padding = "岗位职责说明" * 1600
+    jobs = [
+        {"title": f"量化职位{i}", "description": f"{padding} 序号{i}"}
+        for i in range(MAX_IMPORT_ITEMS)
+    ]
+    raw = json.dumps({"jobs": jobs}, ensure_ascii=False)
+    assert len(raw) > 1_900_000
+
+    result = services.import_posts(raw_text=raw, source_kind="json", user=org["user"])
+    assert result.imported == MAX_IMPORT_ITEMS
+
+    rows = list(LeadPost.objects.all())
+    assert sum(len(row.raw_text) for row in rows) <= services.MAX_RAW_TEXT_CHARS + 20
+    assert sum(1 for row in rows if row.raw_text) == 1
+    first_row = min(rows, key=lambda row: row.pk)
+    assert first_row.raw_text.endswith("（已截断）")
+    stored_payload = sum(
+        len(json.dumps(row.raw_payload, ensure_ascii=False)) for row in rows
+    )
+    assert stored_payload <= MAX_IMPORT_ITEMS * 6_000
+    assert all(
+        len(value) <= services.MAX_RAW_PAYLOAD_VALUE_CHARS + 1
+        for row in rows
+        for value in row.raw_payload.values()
+        if isinstance(value, str)
+    )
+    assert all(len(row.description) > 9000 for row in rows)

@@ -64,7 +64,7 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                  # 当前基线 546 passed
+uv run pytest -q                                  # 当前基线 564 passed
 uv run ruff check --no-fix .
 uv run ruff format --check .
 uv run mypy hrp config                            # 类型检查（已纳入 CI）
@@ -83,7 +83,7 @@ bash scripts/verify_outreach_lookup_flow.sh      # 自动查找联系方式（14
 bash scripts/verify_django_ui_audit.sh all       # 可选：三把 UI 审计 + 快照（需外部 ui-design 技能脚本，设置 UI_DESIGN_DIR 后才可跑；默认 make verify 不包含它）
 ```
 
-CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check / makemigrations / pytest；PostgreSQL 17 service 上跑 pytest；并做 `.env.example` 复制后的 `check → migrate → seed_demo` 冒烟。
+CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check / makemigrations / pytest；PostgreSQL 17 service 上跑 pytest；`.env.example` 复制后的 `check → migrate → seed_demo` 冒烟；另有生产设置 `check --deploy` 与 Docker 镜像构建/启动冒烟。
 
 ## 配置说明
 
@@ -94,24 +94,25 @@ CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check /
 - **`.env.example` 默认就是 Fake 本地模式**（不含真实网关地址与真实 key，密钥均为空占位符）；可直接 `cp .env.example .env` 后按注释取消注释切换真实 LLM / 博查 / 第三方 / 发送等。
 - 敏感配置不提交（`.env` 已被 `.gitignore` 排除）；生产变量模板见 `django/.env.production.example`。
 
-## 生产部署（模板，未在本机生产栈实测）
+## 生产部署（模板，已做 PostgreSQL 17/Redis 容器冒烟；真实反代与完整编排未演练）
 
 仓库提供部署配套：根目录 `Dockerfile` / `.dockerignore`、`django/gunicorn.conf.py`、`django/.env.production.example`。
 
 ```bash
 # 1) 注入生产环境变量（参照 django/.env.production.example，切勿把真实值提交进仓库）
-# 2) 数据库迁移（每个版本在发布时执行一次；多副本部署只跑一次）
-cd django && uv run python manage.py migrate --noinput
+cd django
+# 2) 数据库迁移（每个版本在发布时执行一次；PostgreSQL 下 migrate_safe 会用 advisory lock 串行化多副本）
+uv run python manage.py migrate_safe --noinput
 # 3) 收集静态资源（WhiteNoise 压缩 manifest 需要；Dockerfile 启动时也会自动执行）
-cd django && uv run python manage.py collectstatic --noinput
+uv run python manage.py collectstatic --noinput
 # 4) 启动 WSGI 服务（gunicorn 默认 timeout 330s，长任务槽位 TTL 默认 360s 配套）
 uv run gunicorn -c gunicorn.conf.py config.wsgi:application
 ```
 
-- 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。**不要直接公网暴露 8000**：`gunicorn.conf.py` 的 `FORWARDED_ALLOW_IPS` 默认只信任 `127.0.0.1,::1`，请设为反代 IP/CIDR；同时用 `HRP_TRUSTED_PROXY_IPS` 配置应用侧可信代理，默认 `127.0.0.1,::1`。应用侧 `TrustedProxyHeadersMiddleware` 会对不在 `HRP_TRUSTED_PROXY_IPS` 内的直连对端删除 `X-Forwarded-*` 头（防止伪造 `X-Forwarded-Proto` 绕过 SSL 跳转、伪造客户端 IP），并对可信代理用 `X-Forwarded-For` 解析客户端 IP（登录限速与审计共用）。容器端口映射经 Docker 网桥时，对端地址是网桥网关/代理地址，请按实际地址配置这两处白名单。
+- 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。**不要直接公网暴露 8000**：`gunicorn.conf.py` 的 `FORWARDED_ALLOW_IPS` 默认只信任 `127.0.0.1,::1`，请设为反代 IP/CIDR；同时用 `HRP_TRUSTED_PROXY_IPS` 配置应用侧可信代理，默认 `127.0.0.1,::1`。应用侧 `TrustedProxyHeadersMiddleware` 会对不在 `HRP_TRUSTED_PROXY_IPS` 内的直连对端删除 `X-Forwarded-*` 头（防止伪造 `X-Forwarded-Proto` 绕过 SSL 跳转、伪造客户端 IP），并对可信代理用 `X-Forwarded-For` 解析客户端 IP（登录限速与审计共用）。容器端口映射经 Docker 网桥时，对端地址是网桥网关/代理地址，请按实际地址配置这两处白名单。**白名单只列真实反代 IP/CIDR，不要填整个容器网段**（例如 `172.19.0.0/16`），否则网段内任意主机都能伪造 `X-Forwarded-*`；双栈连接时 IPv4-mapped 地址（`::ffff:`）会归一为 IPv4 再匹配。
 - 生产配置强制 `DEBUG=False`（忽略 `DJANGO_DEBUG`）；外部服务适配器默认 fail-closed：未配置 `HRP_LLM_BASE_URL` / 真实搜索时会返回可读配置错误，不会静默回退 Fake；仅演示环境显式设置 `HRP_ALLOW_FAKE=1` 才允许 Fake LLM / Fake 搜索 / `HRP_CONTACT_PROVIDER=fake`。
 - 生产缓存默认走 `REDIS_URL` 的 django-redis：长任务并发闸槽位、登录限速计数与登录失败/成功信号都依赖共享缓存（Redis 故障时并发闸与限速 fail-open 并记录日志）。
-- 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim` + uv 锁文件安装；CMD 默认先 `migrate --noinput`、再 `collectstatic`、最后 gunicorn）。多副本部署请设 `HRP_SKIP_MIGRATE=1` 并单独执行一次 `migrate`（避免并发迁移），按你的平台补 secret 注入与健康检查即可。
+- 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim` + uv 锁文件安装，非 root 用户运行并带 HTTP 健康检查；CMD 默认先 `migrate_safe --noinput`（PostgreSQL advisory lock 防多副本并发迁移）、再 `collectstatic`、最后 gunicorn）。多副本部署建议设 `HRP_SKIP_MIGRATE=1`（支持 `1/true/yes/on`，大小写不敏感）并单独执行一次迁移（可用独立迁移 job），按你的平台补 secret 注入即可。
 
 ## 设计 tokens 与 UI 契约
 
@@ -124,4 +125,5 @@ uv run gunicorn -c gunicorn.conf.py config.wsgi:application
 - 多轮个性化触达：`docs/outreach/使用与验收.md`、`docs/plans/2026-12-28-outreach-design.md`
 - 自动查找联系方式：`docs/outreach/自动查找使用与验收.md`、`docs/plans/2026-12-28-outreach-lookup-design.md`
 - 代码与安全审计（历史 F1–F14）：`docs/reviews/2026-12-29-vc-audit-hrp.md`
-- 2026-12-31 审计整改记录（逐项状态、验证与未验证边界）：`docs/reviews/2026-12-31-remediation.md`
+- 2026-12-31 审计整改记录（逐项状态、验证与未验证边界）：`docs/reviews/2026-12-31-remediation.md`、`docs/reviews/2026-12-31-remediation-round2.md`
+- 2027-01-01 第三轮审计整改记录：`docs/reviews/2027-01-01-remediation-round3.md`

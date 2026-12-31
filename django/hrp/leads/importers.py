@@ -721,8 +721,17 @@ def validate_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return _validate_items(items)
 
 
-def parse_posts(raw_text: str, source_kind: str) -> list[dict[str, Any]]:
-    """把四格式导入内容解析为规范职位字段列表；不合法抛 ``LeadImportError``。"""
+def parse_posts(
+    raw_text: str,
+    source_kind: str,
+    *,
+    allow_plain_source_label: bool = True,
+) -> list[dict[str, Any]]:
+    """把四格式导入内容解析为规范职位字段列表；不合法抛 ``LeadImportError``。
+
+    手动导入默认允许纯文本平台来源标签（D46 方案 B）；抓取路径传
+    ``allow_plain_source_label=False`` 保持严格校验。
+    """
     if source_kind not in SOURCE_KINDS:
         msg = "不支持的导入格式"
         raise LeadImportError(msg)
@@ -734,14 +743,14 @@ def parse_posts(raw_text: str, source_kind: str) -> list[dict[str, Any]]:
         msg = "链接导入需粘贴 http/https 职位链接并由抓取服务解析"
         raise LeadImportError(msg)
     if source_kind == "csv":
-        return _parse_csv(raw, allow_plain_source_label=True)
+        return _parse_csv(raw, allow_plain_source_label=allow_plain_source_label)
     if source_kind == "json":
-        return _parse_json(raw, allow_plain_source_label=True)
+        return _parse_json(raw, allow_plain_source_label=allow_plain_source_label)
     if source_kind == "html":
-        return _parse_html(raw, allow_plain_source_label=True)
+        return _parse_html(raw, allow_plain_source_label=allow_plain_source_label)
     if source_kind == "liepin_crawler":
         return _parse_html(raw)
-    return _parse_paste(raw, allow_plain_source_label=True)
+    return _parse_paste(raw, allow_plain_source_label=allow_plain_source_label)
 
 
 def parse_html_posts(raw_html: str) -> list[dict[str, Any]]:

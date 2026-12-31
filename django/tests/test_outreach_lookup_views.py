@@ -5,6 +5,7 @@ from http import HTTPStatus
 
 import pytest
 from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 
 from hrp.accounts.models import DataScope
@@ -435,3 +436,16 @@ def test_service_errors_are_re_raised_readable(org):
             target=target, candidate_id=candidate.pk, user=org["user"]
         )
     assert excinfo.value.message == "该候选已忽略，不能采纳"
+
+
+def test_run_lookup_public_web_fail_closed_returns_readable_error(client, org):
+    target = _target(org)
+    client.force_login(org["user"])
+    url = reverse("workbench:outreach_lookup_run", args=[target.pk])
+    with override_settings(ALLOW_FAKE_PROVIDERS=False):
+        response = client.post(url, {"sources": ["public_web"]})
+    assert response.status_code == HTTPStatus.FOUND
+    run = OutreachLookupRun.objects.filter(target=target).latest("id")
+    assert len(run.errors) == 1
+    assert "未配置真实公开搜索服务" in run.errors[0]["message"]
+    assert "HRP_ALLOW_FAKE=1" in run.errors[0]["message"]

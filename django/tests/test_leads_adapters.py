@@ -703,3 +703,15 @@ def test_bocha_search_provider_truncates_overlong_error_code(monkeypatch):
     message = exc.value.message
     assert f"业务码 {'x' * 80}…" in message
     assert "x" * 81 not in message
+
+
+def test_bocha_error_code_sanitizes_control_chars(monkeypatch):
+    recorder = _BochaRecorder(response=json.dumps({"code": "500\nforged\r\tline"}))
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    with pytest.raises(SearchError) as exc:
+        BochaSearchProvider("bocha-secret").search("查询")
+    message = exc.value.message
+    assert "\n" not in message
+    assert "\r" not in message
+    assert "\t" not in message
+    assert "500 forged  line" in message

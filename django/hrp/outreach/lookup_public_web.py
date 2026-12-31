@@ -476,12 +476,14 @@ def _collect_search_hits(
     )
     if not query:
         return []
-    provider = search_provider if search_provider is not None else get_search_provider()
-    provider_name = (
-        str(getattr(provider, "name", "") or "public_web")[:LOOKUP_PROVIDER_MAX]
-        or "public_web"
-    )
     try:
+        provider = (
+            search_provider if search_provider is not None else get_search_provider()
+        )
+        provider_name = (
+            str(getattr(provider, "name", "") or "public_web")[:LOOKUP_PROVIDER_MAX]
+            or "public_web"
+        )
         results = provider.search(query, limit=SEARCH_LIMIT)
     except SearchError as exc:
         message = str(exc.message or "").strip() or "请稍后重试"

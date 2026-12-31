@@ -6,6 +6,7 @@ from http import HTTPStatus
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.test import override_settings
 from django.urls import reverse
 
 from hrp.accounts.models import DataScope
@@ -658,3 +659,15 @@ def test_long_task_per_user_quota_applies_to_views(client, org, monkeypatch):
         response = client.post(reverse("workbench:outreach_generate", args=[target.pk]))
     assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
     assert "单账号" in response.content.decode()
+
+
+def test_generate_fail_closed_returns_readable_502(client, org):
+    target = _target(org)
+    client.force_login(org["user"])
+    with override_settings(ALLOW_FAKE_PROVIDERS=False):
+        response = client.post(reverse("workbench:outreach_generate", args=[target.pk]))
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+    html = response.content.decode()
+    assert "未配置真实 LLM 网关" in html
+    assert "HRP_ALLOW_FAKE=1" in html
+    assert OutreachSequence.objects.filter(target=target).count() == 0

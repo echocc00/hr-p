@@ -7,6 +7,7 @@ from http import HTTPStatus
 import pytest
 from django.core.cache import cache
 from django.core.management import call_command
+from django.test import override_settings
 
 from hrp.accounts.models import DataScope
 from hrp.accounts.models import Team
@@ -547,6 +548,25 @@ def test_match_rejects_when_long_task_slots_full(client, org, monkeypatch):
         r = client.post(f"/leads/{lead.pk}/match/")
     assert r.status_code == HTTPStatus.TOO_MANY_REQUESTS
     assert "并发" in r.content.decode()
+    assert LeadMatchRun.objects.count() == 0
+
+
+@override_settings(ALLOW_FAKE_PROVIDERS=False)
+def test_match_post_fail_closed_returns_readable_502(client, org, monkeypatch):
+    for name in (
+        "HRP_LLM_BASE_URL",
+        "HRP_LEAD_SEARCH_PROVIDER",
+        "HRP_LEAD_SEARCH_BASE_URL",
+        "HRP_LEAD_SEARCH_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    lead = _make_lead(org)
+    client.force_login(org["user"])
+    r = client.post(f"/leads/{lead.pk}/match/")
+    assert r.status_code == HTTPStatus.BAD_GATEWAY
+    body = r.content.decode()
+    assert "未配置真实" in body
+    assert "HRP_ALLOW_FAKE=1" in body
     assert LeadMatchRun.objects.count() == 0
 
 

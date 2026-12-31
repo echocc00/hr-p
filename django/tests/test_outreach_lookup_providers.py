@@ -525,3 +525,34 @@ def test_http_json_provider_caps_candidate_count(monkeypatch, target):
     items = provider.enrich(target)
     assert len(items) == lookup_providers.MAX_PROVIDER_CANDIDATES
     assert len(items) == 100
+
+
+def test_http_json_provider_caps_before_parsing_invalid_entries(monkeypatch, target):
+    provider = HttpJsonContactProvider("http://127.0.0.1:9999/enrich")
+    results = [
+        {"kind": "email", "value": f"user{i}@example.com"}
+        for i in range(lookup_providers.MAX_PROVIDER_CANDIDATES)
+    ]
+    results.append({"kind": "bogus", "value": "x"})
+    monkeypatch.setattr(
+        "hrp.outreach.lookup_providers.urllib.request.urlopen",
+        _Recorder(response=json.dumps({"results": results})),
+    )
+    items = provider.enrich(target)
+    assert len(items) == lookup_providers.MAX_PROVIDER_CANDIDATES
+
+
+def test_http_json_provider_sanitizes_control_chars_in_error(monkeypatch, target):
+    provider = HttpJsonContactProvider("http://127.0.0.1:9999/enrich")
+    payload = json.dumps({"results": [{"kind": "bad\nkind\r\t", "value": "x"}]})
+    monkeypatch.setattr(
+        "hrp.outreach.lookup_providers.urllib.request.urlopen",
+        _Recorder(response=payload),
+    )
+    with pytest.raises(LookupSourceError) as excinfo:
+        provider.enrich(target)
+    message = excinfo.value.message
+    assert "\n" not in message
+    assert "\r" not in message
+    assert "\t" not in message
+    assert "bad kind" in message

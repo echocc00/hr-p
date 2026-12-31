@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,11 +23,12 @@ logger = logging.getLogger(__name__)
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "search_results.json"
 BOCHA_DEFAULT_BASE_URL = "https://api.bocha.cn/v1/web-search"
 MAX_ERROR_VALUE_CHARS = 80
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _short_value(value: Any) -> str:
-    """截断第三方返回并写进错误消息的取值，避免超长/Control 字符放大错误文本。"""
-    text = str(value)
+    """截断第三方返回并写进错误消息的取值，清洗 Control 字符避免放大错误文本。"""
+    text = CONTROL_CHARS_RE.sub(" ", str(value))
     if len(text) <= MAX_ERROR_VALUE_CHARS:
         return text
     return f"{text[:MAX_ERROR_VALUE_CHARS]}…"

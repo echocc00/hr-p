@@ -33,6 +33,7 @@
 | 2026-12-30 | 发布 `v0.2.0-django-rebuild` | 版本号 `0.1.0 → 0.2.0`（`django/pyproject.toml` / `django/hrp/__init__.py` / `django/uv.lock`），全量 **419** 条测试通过 | — |
 | 2026-12-31 | 审计全量整改 | 旧栈移出 `main`、LICENSE/CI、docs 截图瘦身、URL/CSP/电话/状态码安全修复、并发闸与登录限速/行锁、异常脱敏与响应上限、SSRF DNS pinning、配置与部署配套（`.env.example`/生产模板/gunicorn/Dockerfile）、文档隐私清理；全量 **494** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) |
 | 2026-12-31 | 第二轮审计整改 | 容器启动自动 `migrate` 与生产 Fake fail-closed（`HRP_ALLOW_FAKE` 显式放开）+ 强制 `DEBUG=False`；登录限速路径从 `ADMIN_URL` 派生；可信代理 `X-Forwarded-For` 解析与 `X-Forwarded-*` 头清洗（登录限速/审计共用客户端 IP）；gunicorn `FORWARDED_ALLOW_IPS` 默认白名单；导入 200 条上限、第三方候选上限/错误文本截断、槽位 TTL 360s 对齐；非 URL 来源标签窄置空（`来源：猎聘` 等置空后按内容指纹去重，危险/疑似链接仍拒）；文档小项与历史断链修复；全量 **546** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) |
+| 2027-01-01 | 第三轮审计整改 | fail-closed 下 AI 比对/生成触达序列/公开搜索返回可读 502（不再 500）；批量导入原文写放大上限（`raw_text` 首行最多 20000 字符、`raw_payload` 单值最多 4000 字符）；可信代理 IPv4-mapped、错误文案控制字符清洗、候选上限提前截断、Fake 默认收紧、链接导入 JSON 严格来源校验；Docker 非 root/HEALTHCHECK/uv 镜像 digest pin/`migrate_safe` advisory lock；CI 权限/超时/action pin/生产代理与 Docker 冒烟；文档同步；全量 **564** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2027-01-01-remediation-round3.md`](docs/reviews/2027-01-01-remediation-round3.md) |
 
 > 当前阶段门：`toolchain`（工具链就绪：Django 新栈可运行、可测试、可验收）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
@@ -130,12 +131,12 @@ flowchart LR
 | 认证 | django-allauth（含 MFA）+ argon2 | `/login/` 为工作台入口，`/accounts/` 保留 |
 | 数据 | SQLite（本地/测试，默认）· PostgreSQL（生产，`DATABASE_URL`） | `ATOMIC_REQUESTS=True` |
 | 缓存 | LocMem（本地/测试）· Redis（生产，django-redis + hiredis） | 长任务并发槽与缓存 |
-| LLM | 可插拔 OpenAI 兼容网关 | 默认 `FakeLLMClient`（本地无密钥可端到端验收）；配置 `HRP_LLM_BASE_URL` 切真实网关；仅用标准库 `urllib`，错误信息不携带密钥/响应正文 |
-| 搜索 | 可插拔搜索适配器 | 默认 `FakeSearchProvider`（夹具）；通用 HTTP JSON 网关；内置 Bocha（博查）网页搜索 |
+| LLM | 可插拔 OpenAI 兼容网关 | 本地/测试默认 `FakeLLMClient`（无密钥可端到端验收）；生产默认 fail-closed（未配置 `HRP_LLM_BASE_URL` 返回可读配置错误，`HRP_ALLOW_FAKE=1` 才允许 Fake）；配置 `HRP_LLM_BASE_URL` 切真实网关；仅用标准库 `urllib`，错误信息不携带密钥/响应正文 |
+| 搜索 | 可插拔搜索适配器 | 本地/测试默认 `FakeSearchProvider`（夹具）；生产默认 fail-closed（未配置真实搜索返回可读配置错误，`HRP_ALLOW_FAKE=1` 才允许 Fake）；通用 HTTP JSON 网关；内置 Bocha（博查）网页搜索 |
 | 第三方联系方式 | 可插拔适配器 | `pdl` / 通用 HTTP JSON / `fake`（仅显式启用）；未配置时明确提示，不回退假数据 |
 | 社交检索 | Maigret 子进程（可选） | `HRP_MAIGRET_BIN` 指向可执行文件；项目不捆绑依赖 |
 | 邮件发送 | 默认关闭，显式开启后走 stdlib `smtplib` | `HRP_OUTREACH_SEND_ENABLED=1` 且 SMTP 配置齐全才启用；SMTP 密码只从环境变量读、不落库、不打印；开启 TLS 使用系统默认 CA 上下文 |
-| 长任务保护 | 共享缓存槽并发闸 | `django/hrp/integrations/long_tasks.py`：`cache.add` + 原子释放，默认全局最多 2、单账号最多 1、TTL 300s，满则 HTTP 429；登录失败限速（账号 5 次 / IP 20 次 / 300s） |
+| 长任务保护 | 共享缓存槽并发闸 | `django/hrp/integrations/long_tasks.py`：`cache.add` + 原子释放，默认全局最多 2、单账号最多 1、TTL 360s（大于 gunicorn timeout 330s），满则 HTTP 429；登录失败限速（账号 5 次 / IP 20 次 / 300s） |
 | 质量工具 | pytest-django · ruff · djlint · mypy(django-stubs) | 见「验收与质量门」 |
 
 **关键实现约定**
@@ -143,7 +144,7 @@ flowchart LR
 - **行级数据范围**：`accounts/scoping.py` 统一过滤（`ScopedQuerySet.for_user`），业务写操作只经 `services`（范围校验 + 审计）；越权详情 403、不可见列表为空。
 - **只追加审计**：`audit.AuditLog` 禁改禁删，记录 actor / action / object / 时间 / request_id；登录失败与权限拒绝写审计且不落密码。
 - **可追溯对齐**：AI 输出（首轮要点、话术、线索候选、触达文案）必须挂回输入来源（`S1..Sn` 或事实素材）；服务端做结构/对齐校验，模型输出不合规不落库（502）。
-- **安全默认值**：配置全部走环境变量（无硬编码密钥）；默认关闭公开注册；生产设置缺少 `DJANGO_SECRET_KEY` / `DATABASE_URL` 启动即报错。
+- **安全默认值**：运行配置走环境变量，真实密钥不落库不提交（local/test 仅内置开发用默认 `SECRET_KEY`，`seed_demo` 演示口令仅用于本地演示）；默认关闭公开注册；生产设置缺少 `DJANGO_SECRET_KEY` / `DATABASE_URL`（或 `POSTGRES_DB` 等 `POSTGRES_*` 兜底）启动即报错。
 
 ## 快速开始
 
@@ -171,7 +172,7 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                        # 546 passed
+uv run pytest -q                                        # 564 passed
 uv run ruff check --no-fix . && uv run ruff format --check .
 uv run mypy hrp config
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
@@ -188,7 +189,7 @@ DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigratio
 | `scripts/verify_outreach_flow.sh` | 多轮个性化触达（18 checks） |
 | `scripts/verify_outreach_lookup_flow.sh` | 自动查找联系方式（14 checks） |
 
-CI（`.github/workflows/ci.yml`）在 SQLite 与 PostgreSQL 17 上跑测试与静态检查，并对 `django/.env.example` 做复制冒烟。代码与安全审计（历史 F1–F14）见 [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md)；2026-12-31 全量整改的逐项状态、验证与未验证边界见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md)。生产部署配套见 [`django/README.md`](django/README.md#生产部署模板未在本机生产栈实测)。
+CI（`.github/workflows/ci.yml`）在 SQLite 与 PostgreSQL 17 上跑测试与静态检查，并对 `django/.env.example` 做复制冒烟；同时检查生产设置 `check --deploy`、做可信代理 gunicorn 冒烟，并构建/冒烟 Docker 镜像。代码与安全审计（历史 F1–F14）见 [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md)；2026-12-31 两轮与 2027-01-01 第三轮审计整改的逐项状态、验证与未验证边界见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md)、[`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md)、[`docs/reviews/2027-01-01-remediation-round3.md`](docs/reviews/2027-01-01-remediation-round3.md)。生产部署配套见 [`django/README.md`](django/README.md#生产部署模板已做-postgresql-17redis-容器冒烟真实反代与完整编排未演练)。
 
 ## 文档索引
 
@@ -201,6 +202,7 @@ CI（`.github/workflows/ci.yml`）在 SQLite 与 PostgreSQL 17 上跑测试与�
 - [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md) —— 代码与安全审计报告（历史快照，复核状态见整改记录）
 - [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) —— 2026-12-31 全量整改记录
 - [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) —— 2026-12-31 第二轮审计整改记录
+- [`docs/reviews/2027-01-01-remediation-round3.md`](docs/reviews/2027-01-01-remediation-round3.md) —— 2027-01-01 第三轮审计整改记录
 
 **各模块「使用与验收」（含主流程步骤、负例、已知边界）**
 
@@ -226,7 +228,7 @@ hr-p/
 ├── django/                  # ★ 现行工程（Django 5.2 LTS）
 │   ├── config/              # settings（base/local/production/test）、urls、wsgi
 │   ├── hrp/                 # 14 个业务 app + workbench + DESIGN.md
-│   ├── tests/               # pytest 测试（546 条）
+│   ├── tests/               # pytest 测试（564 条）
 │   └── pyproject.toml       # 依赖、ruff / pytest / mypy 配置
 ├── docs/                    # 决策、设计、计划、调研、审查、复盘与各模块使用与验收
 │   └── screenshots/         # README 展示用代表截图

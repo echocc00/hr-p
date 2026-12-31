@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF003
+# ruff: noqa: RUF001, RUF003, PLR2004
 from __future__ import annotations
 
 import http.server
@@ -566,3 +566,63 @@ def test_validate_link_url_rejects_overlong_and_control_characters():
         with pytest.raises(LeadImportError) as exc:
             link_import.validate_link_url(bad)
         assert "控制字符" in exc.value.message
+
+
+def test_fetch_url_posts_stops_early_when_items_exceed_limit():
+    calls = []
+
+    def fetcher(url: str) -> FetchedPage:
+        calls.append(url)
+        page_idx = len(calls)
+        jobs = [
+            {
+                "title": f"职位{page_idx}-{i}",
+                "description": f"负责研究 {page_idx}-{i}。",
+            }
+            for i in range(120)
+        ]
+        return FetchedPage(
+            url=url,
+            content_type="application/json",
+            text=json.dumps({"jobs": jobs}, ensure_ascii=False),
+        )
+
+    urls = "\n".join(f"https://example.com/jobs/{i}.json" for i in range(3))
+    with pytest.raises(LeadImportError) as excinfo:
+        fetch_url_posts(urls, fetcher=fetcher)
+    assert "单次导入最多 200 条" in excinfo.value.message
+    assert len(calls) == 2
+
+
+def test_fetch_url_posts_json_plain_source_label_rejected_strictly():
+    def fetcher(url: str) -> FetchedPage:
+        payload = json.dumps(
+            {
+                "jobs": [
+                    {
+                        "title": "JSON 职位",
+                        "description": "负责研究。",
+                        "source_url": "猎聘",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        )
+        return FetchedPage(url=url, content_type="application/json", text=payload)
+
+    with pytest.raises(LeadImportError) as excinfo:
+        fetch_url_posts("https://example.com/jobs/plain.json", fetcher=fetcher)
+    assert "第 1 条链接" in excinfo.value.message
+    assert "来源链接不合法" in excinfo.value.message
+
+
+def test_fetch_url_posts_json_missing_source_backfills_page_url():
+    def fetcher(url: str) -> FetchedPage:
+        payload = json.dumps(
+            {"jobs": [{"title": "JSON 职位", "description": "负责研究。"}]},
+            ensure_ascii=False,
+        )
+        return FetchedPage(url=url, content_type="application/json", text=payload)
+
+    items = fetch_url_posts("https://example.com/jobs/page.json", fetcher=fetcher)
+    assert items[0]["source_url"] == "https://example.com/jobs/page.json"

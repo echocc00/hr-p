@@ -1,9 +1,11 @@
 # 迁移到 Linux 云主机
 
+> **历史文档**：本手册对应旧 FastAPI + docker-compose 栈骨架阶段的**可迁移性验收**，已不代表当前 `django/` 栈；当前生产部署请见 [`django/README.md`](../django/README.md)（Dockerfile / gunicorn / 生产模板）。
+>
 > 本手册对应骨架阶段的**可迁移性验收**：同一套 `docker/docker-compose.dev.yaml` 拓扑，
 > 在 macOS 开发机跑通后，迁到 Linux 云主机只需要换 `.env` 与卷挂载，不改代码、不改拓扑。
 >
-> 前置阅读：[实施计划](../.superpowers/sdd/2026-11-25-骨架实施计划/task-1-brief.md)、[方案文档](wheel-first-方案-20261125.md)。
+> 前置阅读：旧栈骨架实施计划 task-1-brief（未纳入本仓库）、[方案文档](wheel-first-方案-20261125.md)。
 
 ---
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from http import HTTPStatus
 
 import pytest
+from django.test import override_settings
 
 from hrp.accounts.models import DataScope
 from hrp.accounts.models import Team
@@ -611,3 +612,17 @@ def test_lead_stats_and_queryset_filters(org):
     by_q = list(services.leads_queryset(org["user"], q="品种"))
     assert [x.pk for x in by_q] == [lead_b.pk]
     assert services.leads_queryset(other).count() == 0
+
+
+def test_match_lead_maps_missing_llm_to_readable_502(org, monkeypatch):
+    monkeypatch.delenv("HRP_LLM_BASE_URL", raising=False)
+    lead = _make_lead(org)
+    with override_settings(ALLOW_FAKE_PROVIDERS=False), pytest.raises(LeadError) as exc:
+        services.match_lead(
+            lead=lead,
+            user=org["user"],
+            search_provider=FakeSearchProvider(),
+        )
+    assert exc.value.status == HTTPStatus.BAD_GATEWAY
+    assert "未配置真实 LLM 网关" in exc.value.message
+    assert LeadMatchRun.objects.count() == 0

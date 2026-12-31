@@ -98,7 +98,7 @@ main() {
   echo "     或： cd django && uv run python manage.py runserver 8000"
   echo "  2) 浏览器打开 http://127.0.0.1:8000/ ，用 demo_consultant / demo_lead / demo_admin 登录（本地演示密码见 django/README.md，可用 HRP_DEMO_PASSWORD 覆盖）"
   echo "  3) 跑验收"
-  echo "       make test      # Django 全量测试（546 passed）"
+  echo "       make test      # Django 全量测试（564 passed）"
   echo "       make verify    # 5 个隔离金路径验收脚本"
   echo "  4) 接真实 LLM / 搜索网关：按 django/README.md「配置说明」配置进程环境变量，或把 .env.example 复制为 django/.env 后按注释取消注释（模板只含空占位，切勿提交真实密钥）"
 }

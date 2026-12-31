@@ -17,6 +17,7 @@ from typing import Any
 from hrp.integrations.urls import CONTROL_CHAR_LIMIT
 from hrp.integrations.urls import MAX_URL_LENGTH
 
+from .importers import MAX_IMPORT_ITEMS
 from .importers import LeadImportError
 from .importers import detect_liepin_page_problem
 from .importers import parse_html_job_postings
@@ -323,7 +324,7 @@ def _parse_page(url: str, page: FetchedPage) -> list[dict[str, Any]]:
         raise LeadImportError(msg)
     stripped = page.text.lstrip()
     if "json" in content_type or (not content_type and stripped.startswith(("{", "["))):
-        items = parse_posts(page.text, "json")
+        items = parse_posts(page.text, "json", allow_plain_source_label=False)
         for entry in items:
             entry["source_url"] = entry.get("source_url") or url
         return items
@@ -368,4 +369,10 @@ def fetch_url_posts(
         except LeadImportError as exc:
             msg = f"第 {index} 条链接：{exc.message}"
             raise LeadImportError(msg) from exc
+        if len(collected) > MAX_IMPORT_ITEMS:
+            msg = (
+                f"第 {index} 条链接：单次导入最多 {MAX_IMPORT_ITEMS} 条职位线索，"
+                "请分批导入"
+            )
+            raise LeadImportError(msg)
     return validate_items(collected)

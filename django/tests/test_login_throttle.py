@@ -241,3 +241,15 @@ def test_untrusted_peer_cannot_spoof_forwarded_for_to_bypass_ip_limit(
 
     assert _fail("1.1.1.1").status_code == HTTPStatus.OK
     assert _fail("2.2.2.2").status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+
+def test_ipv4_mapped_ipv6_peer_is_recognized_as_trusted_proxy():
+    assert login_throttle.is_trusted_proxy("::ffff:127.0.0.1") is True
+    assert login_throttle.is_trusted_proxy("::ffff:198.51.100.9") is False
+    request = _request_from("::ffff:127.0.0.1", "198.51.100.7")
+    assert login_throttle.client_ip(request) == "198.51.100.7"
+
+
+def test_ipv4_mapped_forwarded_hop_is_canonicalized():
+    request = _request_from("127.0.0.1", "::ffff:198.51.100.7")
+    assert login_throttle.client_ip(request) == "198.51.100.7"

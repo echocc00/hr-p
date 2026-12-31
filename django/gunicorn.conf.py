@@ -21,6 +21,6 @@ accesslog = "-"
 errorlog = "-"
 loglevel = os.getenv("GUNICORN_LOG_LEVEL", "info")
 # 仅信任反代传入的 X-Forwarded-* 头；默认仅本机回环。不要把 8000 直接暴露公网，
-# 按实际反代 IP/CIDR 通过 FORWARDED_ALLOW_IPS 配置
+# 按实际反代 IP/CIDR 通过 FORWARDED_ALLOW_IPS 配置（只列真实反代，勿填整个容器网段）
 # (与应用侧 HRP_TRUSTED_PROXY_IPS 配套)。
 forwarded_allow_ips = os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1,::1")

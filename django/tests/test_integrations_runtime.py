@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import types
+
 import pytest
 from django.test import override_settings
 
+from hrp.integrations import runtime
 from hrp.integrations.llm import FakeLLMClient
 from hrp.integrations.llm import LLMError
 from hrp.integrations.llm import get_llm_client
@@ -79,3 +82,8 @@ def test_explicit_allow_flag_restores_fake_providers(monkeypatch):
     assert isinstance(get_llm_client(), FakeLLMClient)
     assert isinstance(get_search_provider(), FakeSearchProvider)
     assert isinstance(get_contact_provider(), FakeContactProvider)
+
+
+def test_fake_providers_default_denied_when_setting_missing(monkeypatch):
+    monkeypatch.setattr(runtime, "settings", types.SimpleNamespace())
+    assert runtime.fake_providers_allowed() is False

@@ -304,7 +304,13 @@ def generate_sequence(
         "rounds": specs,
     }
     system, user_prompt = prompts.build_prompt(input_payload)
-    llm_client = llm if llm is not None else get_llm_client()
+    try:
+        llm_client = llm if llm is not None else get_llm_client()
+    except LLMError as exc:
+        message = (
+            getattr(exc, "message", None) or str(exc) or "触达序列生成服务暂不可用"
+        )
+        raise OutreachError(message, status=getattr(exc, "status", 502)) from exc
     with long_task_slot(user=user):
         try:
             raw = llm_client.chat_json(system, user_prompt)

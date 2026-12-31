@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,11 +39,12 @@ UNCONFIGURED_MESSAGE = (
 )
 MAX_PROVIDER_CANDIDATES = 100
 MAX_ERROR_VALUE_CHARS = 80
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _short_value(value: Any) -> str:
-    """截断第三方返回并回显到错误消息的取值（kind 等），避免错误文本被放大。"""
-    text = str(value)
+    """截断第三方返回并回显到错误消息的取值（kind 等），清洗控制字符并限制长度。"""
+    text = CONTROL_CHARS_RE.sub(" ", str(value))
     if len(text) <= MAX_ERROR_VALUE_CHARS:
         return text
     return f"{text[:MAX_ERROR_VALUE_CHARS]}…"
@@ -161,7 +163,9 @@ class HttpJsonContactProvider:
         self.api_key = api_key
         self.timeout = timeout
 
-    def enrich(self, target: Any) -> list[LookupCandidateData]:  # noqa: C901, PLR0912
+    def enrich(  # noqa: C901, PLR0912, PLR0915
+        self, target: Any
+    ) -> list[LookupCandidateData]:
         scheme = urllib.parse.urlsplit(self.base_url).scheme
         if scheme not in ("http", "https"):
             msg = "第三方数据服务地址必须是 http 或 https"
@@ -211,7 +215,10 @@ class HttpJsonContactProvider:
             raise LookupSourceError(msg)
 
         collected: list[LookupCandidateData] = []
+        seen: set[tuple[str, str]] = set()
         for entry in data["results"]:
+            if len(collected) >= MAX_PROVIDER_CANDIDATES:
+                break
             if not isinstance(entry, dict):
                 continue
             kind = _text(entry.get("kind")).lower()
@@ -229,6 +236,10 @@ class HttpJsonContactProvider:
             if source_url and not _http_url(source_url):
                 msg = "第三方数据服务返回的来源链接不是 http/https 地址"
                 raise LookupSourceError(msg)
+            key = (kind, value)
+            if key in seen:
+                continue
+            seen.add(key)
             collected.append(
                 LookupCandidateData(
                     kind=kind,
@@ -239,7 +250,7 @@ class HttpJsonContactProvider:
                     provider=self.name,
                 )
             )
-        return _dedupe(collected)
+        return collected
 
 
 class PeopleDataLabsProvider:
