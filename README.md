@@ -32,7 +32,7 @@
 | 2026-12-30 | `audit-remediation` | 安全整改 F1–F3：默认关闭注册、SMTP TLS 证书校验（`HRP_SMTP_USE_TLS` 默认开启）、长任务并发闸；搜索服务商状态展示 + 代码审计报告 | ✅ `toolchain` |
 | 2026-12-30 | 发布 `v0.2.0-django-rebuild` | 版本号 `0.1.0 → 0.2.0`（`django/pyproject.toml` / `django/hrp/__init__.py` / `django/uv.lock`），全量 **419** 条测试通过 | — |
 | 2026-12-31 | 审计全量整改 | 旧栈移出 `main`、LICENSE/CI、docs 截图瘦身、URL/CSP/电话/状态码安全修复、并发闸与登录限速/行锁、异常脱敏与响应上限、SSRF DNS pinning、配置与部署配套（`.env.example`/生产模板/gunicorn/Dockerfile）、文档隐私清理；全量 **494** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) |
-| 2026-12-31 | 第二轮审计整改 | 容器启动自动 `migrate` 与生产 Fake fail-closed（`HRP_ALLOW_FAKE` 显式放开）+ 强制 `DEBUG=False`；登录限速路径从 `ADMIN_URL` 派生；可信代理 `X-Forwarded-For` 解析与 `X-Forwarded-*` 头清洗（登录限速/审计共用客户端 IP）；gunicorn `FORWARDED_ALLOW_IPS` 默认白名单；导入 200 条上限、第三方候选上限/错误文本截断、槽位 TTL 360s 对齐；文档小项与历史断链修复；全量 **525** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) |
+| 2026-12-31 | 第二轮审计整改 | 容器启动自动 `migrate` 与生产 Fake fail-closed（`HRP_ALLOW_FAKE` 显式放开）+ 强制 `DEBUG=False`；登录限速路径从 `ADMIN_URL` 派生；可信代理 `X-Forwarded-For` 解析与 `X-Forwarded-*` 头清洗（登录限速/审计共用客户端 IP）；gunicorn `FORWARDED_ALLOW_IPS` 默认白名单；导入 200 条上限、第三方候选上限/错误文本截断、槽位 TTL 360s 对齐；非 URL 来源标签窄置空（`来源：猎聘` 等置空后按内容指纹去重，危险/疑似链接仍拒）；文档小项与历史断链修复；全量 **546** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) |
 
 > 当前阶段门：`toolchain`（工具链就绪：Django 新栈可运行、可测试、可验收）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
@@ -171,7 +171,7 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                        # 525 passed
+uv run pytest -q                                        # 546 passed
 uv run ruff check --no-fix . && uv run ruff format --check .
 uv run mypy hrp config
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
@@ -226,7 +226,7 @@ hr-p/
 ├── django/                  # ★ 现行工程（Django 5.2 LTS）
 │   ├── config/              # settings（base/local/production/test）、urls、wsgi
 │   ├── hrp/                 # 14 个业务 app + workbench + DESIGN.md
-│   ├── tests/               # pytest 测试（525 条）
+│   ├── tests/               # pytest 测试（546 条）
 │   └── pyproject.toml       # 依赖、ruff / pytest / mypy 配置
 ├── docs/                    # 决策、设计、计划、调研、审查、复盘与各模块使用与验收
 │   └── screenshots/         # README 展示用代表截图

@@ -60,7 +60,7 @@
 | 文档 | 一句话 |
 |---|---|
 | [reviews/2026-12-31-remediation.md](reviews/2026-12-31-remediation.md) | 2026-12-31 审计全量整改记录（逐项已修/部分/保留、验证与未验证边界） |
-| [reviews/2026-12-31-remediation-round2.md](reviews/2026-12-31-remediation-round2.md) | 2026-12-31 第二轮审计整改记录（部署/生产 Fake、登录限速与可信代理、导入/响应边界） |
+| [reviews/2026-12-31-remediation-round2.md](reviews/2026-12-31-remediation-round2.md) | 2026-12-31 第二轮审计整改记录（部署/生产 Fake、登录限速与可信代理、导入/响应边界、来源窄置空） |
 | [reviews/2026-12-29-vc-audit-hrp.md](reviews/2026-12-29-vc-audit-hrp.md) | 全项目代码与安全审计（历史快照 F1–F14，文首有复核状态） |
 | [reviews/2026-12-26-django-rebuild-final.md](reviews/2026-12-26-django-rebuild-final.md) | Django 新工程分层验证与最终结论 |
 | [reviews/2026-12-26-firstcall-chain-ui-review.md](reviews/2026-12-26-firstcall-chain-ui-review.md) | 首轮链路 UI 视觉评审 |

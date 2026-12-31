@@ -136,5 +136,14 @@
 |---|---|
 | 决策 | ① 导入条数上限：`importers.MAX_IMPORT_ITEMS = 200`，`_validate_items` 与 paste/csv/json 解析前提前拒绝超限（整批 400、零落库）。② 第三方候选上限 100（`lookup_providers.MAX_PROVIDER_CANDIDATES`，在 `_dedupe` 统一截断）；Bocha 业务码与第三方 `kind` 错误文本截断至 80 字符。③ `validate_link_url` 增加最大长度 500 与控制字符/空白拒绝。④ 长任务槽位 TTL 默认 300→360s（大于 gunicorn timeout 330s），`.env.production.example` 暴露 `HRP_LONG_TASK_SLOT_TTL` 并注明 360s。⑤ 文档同步：触达电话规则改为「7–20 位数字，最长 32 字符」；`setup-local.sh` 与 README 对齐 `.env.example` 复制说明；`docs/firstcall/使用与验收.md` 标注历史（旧 FastAPI 栈）并指向 `docs/firstcall-chain/使用与验收.md`；`docs/fastapiadmin` 7 处相对链接修复；README 验收标题改「当前基线」并同步测试数 |
 | 依据 | 第二轮外部审计 ④⑤（导入无上限、候选/错误文本未截断、TTL/超时错配、`validate_link_url` 无长度/控制字符上限、文档小残留）；相对链接扫描确认 7 处断链均在 `docs/fastapiadmin/` |
-| 可逆性 | 可逆（常量/文案/文档调整可回退；`来源：猎聘` 非 URL 整批拒绝、clone 历史体积、LICENSE 专有、README 长图未改） |
+| 可逆性 | 可逆（常量/文案/文档调整可回退；`来源：猎聘` 非 URL 整批拒绝后由 D46 窄采纳取代、clone 历史体积、LICENSE 专有、README 长图未改） |
+| 状态 | 已定 |
+
+## D46 非 URL 来源标签窄置空（方案 B）与去重影响 · 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 手动导入（paste/csv/json/html，经 `parse_posts`）的 `来源` 字段在 `_validate_items` 校验：`is_http_url` 通过则保留；否则若为纯文本平台/渠道标签（`MAX_SOURCE_LABEL_LENGTH = 50`，strip 后非空、不含 ASCII scheme `^[A-Za-z][A-Za-z0-9+.-]*:`、不含 `: / \ ? # @ .` 等 URL 标记，全角冒号/空白允许）则将 `source_url` 置空。② 其余非法值（`javascript:`/`data:`/`file:`/`ftp:`/`mailto:`、畸形 `http(s)`、`www.`/域名/带 `/` 的疑似链接、超长文本）仍整批 400，错误文案提示「平台名请填『发布猎头』或删除来源行」。③ 置空发生在 `compute_dedup_key` 之前，去重键契约不变（`external_id > 归一化 source_url > sha256(title\|city\|publisher\|description)`）；有 `external_id` 仍走 `ext:` 键可跨格式去重，无 `external_id` 且来源置空时退化为 `fp:` 指纹键（与同职位 `url:` 键可能两行）。④ 作用域仅限手动导入（`paste`/`csv`/`json`/`html`）；`liepin_crawler`、公开 `validate_items` 与 `fetch_url_posts`（链接导入）保持严格不置空；已有数据不回填；`raw_text` 保留原「来源：猎聘」，`source_url` 为空 |
+| 依据 | 第二轮外部审计建议「来源：猎聘 非 URL 置空」；方案评估（A 仅改文案 / B 窄置空 / C 全置空 / D 改双键去重）推荐并确认方案 B：兼容真实用户粘贴的平台名，同时不放过危险 scheme、疑似链接与超长输入，不改变既有去重契约 |
+| 可逆性 | 可逆（移除 `allow_plain_source_label` 参数即恢复整批拒绝；去重键与库表结构未改） |
 | 状态 | 已定 |

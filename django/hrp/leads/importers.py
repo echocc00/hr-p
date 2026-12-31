@@ -42,6 +42,9 @@ LIEPIN_JOB_ID_RE = re.compile(r"liepin\.com/(?:a|job)/(\d+)\.shtml", re.IGNORECA
 JSON_CONTROL_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 CHALLENGE_PAGE_MAX_LEN = 4096
 MAX_IMPORT_ITEMS = 200
+MAX_SOURCE_LABEL_LENGTH = 50
+SOURCE_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+SOURCE_URL_MARKER_RE = re.compile(r"[:/\\?#@.]")
 
 
 class LeadImportError(LeadError):
@@ -179,7 +182,19 @@ def _normalize_item(raw: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def _validate_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _is_plain_source_label(value: str) -> bool:
+    """是否为平台/渠道纯文本来源标签（如「猎聘」），而非链接或疑似链接。"""
+    text = value.strip()
+    if not text or len(text) > MAX_SOURCE_LABEL_LENGTH:
+        return False
+    if SOURCE_SCHEME_RE.match(text):
+        return False
+    return SOURCE_URL_MARKER_RE.search(text) is None
+
+
+def _validate_items(
+    items: list[dict[str, Any]], *, allow_plain_source_label: bool = False
+) -> list[dict[str, Any]]:
     if not items:
         msg = "未解析到任何职位线索，请检查导入内容"
         raise LeadImportError(msg)
@@ -197,7 +212,13 @@ def _validate_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if source_url and not is_http_url(
             source_url, max_length=_LIMITS.get("source_url", 500)
         ):
-            msg = "来源链接不合法（仅支持 http:// 或 https:// 链接）"
+            if allow_plain_source_label and _is_plain_source_label(source_url):
+                item["source_url"] = ""
+                continue
+            msg = (
+                "来源链接不合法（仅支持 http:// 或 https:// 链接；"
+                "平台名请填「发布猎头」或删除来源行）"
+            )
             raise LeadImportError(msg)
     return items
 
@@ -282,7 +303,9 @@ def _parse_paste_block(block: str) -> dict[str, Any]:
     return _normalize_item(mapped)
 
 
-def _parse_paste(raw: str) -> list[dict[str, Any]]:
+def _parse_paste(
+    raw: str, *, allow_plain_source_label: bool = False
+) -> list[dict[str, Any]]:
     text = raw.replace("\r\n", "\n").replace("\r", "\n").strip()
     if SEPARATOR_RE.search(text):
         blocks = [b for b in SEPARATOR_RE.split(text) if b.strip()]
@@ -298,10 +321,15 @@ def _parse_paste(raw: str) -> list[dict[str, Any]]:
         msg = f"单次导入最多 {MAX_IMPORT_ITEMS} 条职位线索，请分批导入"
         raise LeadImportError(msg)
     items = [_parse_paste_block(block) for block in blocks]
-    return _validate_items([item for item in items if item])
+    return _validate_items(
+        [item for item in items if item],
+        allow_plain_source_label=allow_plain_source_label,
+    )
 
 
-def _parse_csv(raw: str) -> list[dict[str, Any]]:
+def _parse_csv(
+    raw: str, *, allow_plain_source_label: bool = False
+) -> list[dict[str, Any]]:
     text = raw.lstrip("\ufeff")
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames:
@@ -315,10 +343,12 @@ def _parse_csv(raw: str) -> list[dict[str, Any]]:
         if len(items) > MAX_IMPORT_ITEMS:
             msg = f"单次导入最多 {MAX_IMPORT_ITEMS} 条职位线索，请分批导入"
             raise LeadImportError(msg)
-    return _validate_items(items)
+    return _validate_items(items, allow_plain_source_label=allow_plain_source_label)
 
 
-def _parse_json(raw: str) -> list[dict[str, Any]]:
+def _parse_json(
+    raw: str, *, allow_plain_source_label: bool = False
+) -> list[dict[str, Any]]:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -347,7 +377,7 @@ def _parse_json(raw: str) -> list[dict[str, Any]]:
             msg = "JSON 条目结构不合法"
             raise LeadImportError(msg)
         items.append(_from_mapping(entry))
-    return _validate_items(items)
+    return _validate_items(items, allow_plain_source_label=allow_plain_source_label)
 
 
 class _SnapshotHTMLParser(HTMLParser):
@@ -669,16 +699,21 @@ def parse_liepin_detail_html(
     return normalized
 
 
-def _parse_html(raw: str) -> list[dict[str, Any]]:
+def _parse_html(
+    raw: str, *, allow_plain_source_label: bool = False
+) -> list[dict[str, Any]]:
     items = parse_html_job_postings(raw)
     if items:
-        return _validate_items(items)
+        return _validate_items(items, allow_plain_source_label=allow_plain_source_label)
     parser = _SnapshotHTMLParser()
     parser.feed(raw)
     parser.close()
     title = _text("".join(parser.title_parts))
     body = _clean_description("".join(parser.body_parts))
-    return _validate_items([_normalize_item({"title": title, "description": body})])
+    return _validate_items(
+        [_normalize_item({"title": title, "description": body})],
+        allow_plain_source_label=allow_plain_source_label,
+    )
 
 
 def validate_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -699,12 +734,14 @@ def parse_posts(raw_text: str, source_kind: str) -> list[dict[str, Any]]:
         msg = "链接导入需粘贴 http/https 职位链接并由抓取服务解析"
         raise LeadImportError(msg)
     if source_kind == "csv":
-        return _parse_csv(raw)
+        return _parse_csv(raw, allow_plain_source_label=True)
     if source_kind == "json":
-        return _parse_json(raw)
-    if source_kind in ("html", "liepin_crawler"):
+        return _parse_json(raw, allow_plain_source_label=True)
+    if source_kind == "html":
+        return _parse_html(raw, allow_plain_source_label=True)
+    if source_kind == "liepin_crawler":
         return _parse_html(raw)
-    return _parse_paste(raw)
+    return _parse_paste(raw, allow_plain_source_label=True)
 
 
 def parse_html_posts(raw_html: str) -> list[dict[str, Any]]:

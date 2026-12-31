@@ -14,6 +14,7 @@ from hrp.leads.importers import MAX_IMPORT_ITEMS
 from hrp.leads.importers import LeadImportError
 from hrp.leads.importers import compute_dedup_key
 from hrp.leads.importers import parse_posts
+from hrp.leads.importers import validate_items
 from hrp.leads.models import LeadPost
 from hrp.leads.services import LeadError
 
@@ -406,3 +407,167 @@ def test_html_import_rejects_more_than_max_items():
     with pytest.raises(LeadImportError) as exc_info:
         parse_posts(html, "html")
     assert f"最多 {MAX_IMPORT_ITEMS} 条" in exc_info.value.message
+
+
+# ── 来源字段：纯文本平台标签窄置空（方案 B） ─────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("source_kind", "raw"),
+    [
+        (
+            "paste",
+            (
+                "标题：量化研究员\n发布猎头：某匿名猎头\n来源：猎聘\n"
+                "职位描述：负责量化策略研究。"
+            ),
+        ),
+        (
+            "csv",
+            "标题,发布猎头,来源,职位描述\n量化研究员,某匿名猎头,猎聘,负责量化策略研究。\n",
+        ),
+        (
+            "json",
+            json.dumps(
+                {
+                    "title": "量化研究员",
+                    "publisher": "某匿名猎头",
+                    "source_url": "猎聘",
+                    "description": "负责量化策略研究。",
+                },
+                ensure_ascii=False,
+            ),
+        ),
+    ],
+)
+def test_plain_text_source_label_is_cleared_to_blank(source_kind, raw):
+    items = parse_posts(raw, source_kind)
+    assert len(items) == 1
+    assert items[0]["source_url"] == ""
+
+
+def test_html_snapshot_plain_source_label_is_cleared():
+    html = (
+        '<html><head><script type="application/ld+json">'
+        + json.dumps(
+            {
+                "@context": "https://schema.org",
+                "@type": "JobPosting",
+                "title": "量化研究员",
+                "description": "负责量化策略研究。",
+                "url": "猎聘",
+            },
+            ensure_ascii=False,
+        )
+        + "</script></head><body></body></html>"
+    )
+    items = parse_posts(html, "html")
+    assert len(items) == 1
+    assert items[0]["source_url"] == ""
+
+
+@pytest.mark.parametrize(
+    "label", ["猎聘", "BOSS直聘", "内推", "猎聘 内推", "猎聘：某猎头", "LinkedIn"]
+)
+def test_plain_source_labels_are_accepted(label):
+    raw = f"标题：量化研究员\n来源：{label}\n职位描述：负责量化策略研究。"
+    items = parse_posts(raw, "paste")
+    assert items[0]["source_url"] == ""
+
+
+@pytest.mark.parametrize(
+    "bad_source",
+    [
+        "www.liepin.com",
+        "liepin.com/job/1",
+        "//evil.example.com/job",
+        "猎聘/官网",
+        "mailto:hr@example.com",
+        "ftp://example.com/job",
+        "x" * 51,
+    ],
+)
+def test_url_like_or_overlong_source_values_are_rejected(bad_source):
+    raw = f"标题：量化研究员\n来源：{bad_source}\n职位描述：负责量化策略研究。"
+    with pytest.raises(LeadImportError) as exc:
+        parse_posts(raw, "paste")
+    assert "来源链接" in exc.value.message
+    assert "发布猎头" in exc.value.message
+
+
+def test_validate_items_still_rejects_plain_label_for_link_import_path():
+    with pytest.raises(LeadImportError) as exc:
+        validate_items(
+            [
+                {
+                    "title": "量化研究员",
+                    "description": "负责量化策略研究。",
+                    "source_url": "猎聘",
+                }
+            ]
+        )
+    assert "来源链接" in exc.value.message
+
+
+def test_plain_source_label_keeps_external_id_priority():
+    plain = parse_posts(
+        "标题：量化研究员\n外部ID：LP-1\n来源：猎聘\n职位描述：负责策略研究。",
+        "paste",
+    )[0]
+    with_url = parse_posts(
+        "标题：量化研究员\n外部ID：LP-1\n"
+        "来源：https://www.liepin.com/a/83265277.shtml\n"
+        "职位描述：负责策略研究。",
+        "paste",
+    )[0]
+    assert plain["source_url"] == ""
+    assert compute_dedup_key(plain) == compute_dedup_key(with_url)
+
+
+def test_plain_source_label_import_persists_blank_and_dedups_by_fingerprint(org):
+    raw = (
+        "标题：量化研究员（猎头发布）\n"
+        "城市：上海\n"
+        "发布猎头：某匿名猎头\n"
+        "来源：猎聘\n"
+        "职位描述：负责期货量化策略研究与交易模型开发。"
+    )
+    first = services.import_posts(raw_text=raw, source_kind="paste", user=org["user"])
+    assert first.imported == 1
+    lead = LeadPost.objects.get()
+    assert lead.source_url == ""
+    assert "来源：猎聘" in lead.raw_text
+    expected = compute_dedup_key(
+        {
+            "title": lead.title,
+            "city": lead.city,
+            "publisher": lead.publisher,
+            "description": lead.description,
+        }
+    )
+    assert lead.dedup_key == expected
+
+    again = services.import_posts(raw_text=raw, source_kind="paste", user=org["user"])
+    assert again.imported == 0
+    assert again.duplicates == 1
+
+
+def test_plain_source_label_fingerprint_key_differs_from_url_key(org):
+    url_raw = (
+        "标题：量化研究员（猎头发布）\n"
+        "城市：上海\n"
+        "发布猎头：某匿名猎头\n"
+        "来源：https://www.liepin.com/a/83265277.shtml\n"
+        "职位描述：负责期货量化策略研究与交易模型开发。"
+    )
+    plain_raw = url_raw.replace("https://www.liepin.com/a/83265277.shtml", "猎聘")
+    first = services.import_posts(
+        raw_text=url_raw, source_kind="paste", user=org["user"]
+    )
+    second = services.import_posts(
+        raw_text=plain_raw, source_kind="paste", user=org["user"]
+    )
+    assert first.imported == 1
+    assert second.imported == 1
+    assert LeadPost.objects.count() == 2
+    assert LeadPost.objects.values("dedup_key").distinct().count() == 2
