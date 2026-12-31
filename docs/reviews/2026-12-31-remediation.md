@@ -20,7 +20,7 @@
 | F4 | Low | 已修 | 5 个来源模块接入 `logging`；未受控异常对外只返回固定安全文案（原始信息只记日志，traceback 仅 debug 级）；受控 `OutreachError`/`SearchError.message` 保留 | `django/tests/test_outreach_lookup_services.py::test_run_lookup_handles_unexpected_source_exception`、`test_outreach_lookup_public_web.py::test_search_and_fetch_unexpected_errors_are_sanitized`、`test_outreach_lookup_providers.py`、`test_leads_adapters.py`（脱敏断言）；`test_firstcall_chain_llm.py`（错误响应体不泄露断言） |
 | F5 | Medium | 已修 | `django/hrp/leads/link_import.py` 实现 DNS pinning：单次解析并校验全部 IP 后，固定连接到已校验公网 IP（保留 Host/SNI 与证书校验）；显式 `ProxyHandler({})` 禁用环境代理；重定向逐跳校验并拒绝跳私网 | `django/tests/test_leads_url_import.py` 新增 `test_validate_public_url_rejects_mixed_private_dns_result`、`test_pinned_connection_uses_validated_ip_and_original_host`、`test_open_url_rejects_redirect_to_internal_address`；未做在线利用复现 |
 | F6 | Medium | 已修 | 新增 `django/hrp/integrations/http.py::read_limited`（默认 5MB 上限、分块循环读上限+1、超限抛 `ResponseTooLargeError`），接入 LLM、搜索、第三方联系方式适配器 | `django/tests/test_integrations_http.py`：分块读取、恰好等于上限、超限拒绝三组 `read_limited` 用例，以及 5 类适配器（LLM / HTTP 搜索 / 博查 / HTTP 联系方式 / PDL）超限响应参数化测试 |
-| F7 | Medium | 部分 | 已补：`django/.env.example` 默认 Fake 可复制、`django/.env.production.example` 生产模板（空占位）、邮件后端可切换（默认 Django SMTP，仅显式选 `anymail.backends.mailgun.EmailBackend` 才要求 `MAILGUN_*`）、HSTS 默认一年可配、`django/gunicorn.conf.py`、根 `Dockerfile`/`.dockerignore`、`django/staticfiles/.gitkeep`、部署文档。**未实测**：Docker 镜像构建/运行、真实 PostgreSQL/Redis 生产编排、真实反向代理 HTTPS | `check --deploy`（仅冒烟测试密钥 W009）、`collectstatic` 169 文件、production 设置 + gunicorn 临时 SQLite 冒烟（见 §4.1） |
+| F7 | Medium | 部分 | 已补：`django/.env.example` 默认 Fake 可复制、`django/.env.production.example` 生产模板（空占位）、邮件后端可切换（默认 Django SMTP，仅显式选 `anymail.backends.mailgun.EmailBackend` 才要求 `MAILGUN_*`）、HSTS 默认一年可配、`django/gunicorn.conf.py`、根 `Dockerfile`/`.dockerignore`、`django/staticfiles/.gitkeep`、部署文档。**未实测**：真实 PostgreSQL/Redis 生产编排、真实反向代理 HTTPS（本机已完成 Docker 镜像构建与容器启动冒烟，数据库以临时 SQLite 替代） | `check --deploy`（仅冒烟测试密钥 W009）、`collectstatic` 169 文件、production 设置 + gunicorn 临时 SQLite 冒烟、Docker 构建与容器冒烟（见 §4.1） |
 | F8 | Low | 已修 | `django/config/settings/local.py` 先加载本地 `.env`（支持 `HRP_DISABLE_LOCAL_ENV=1` 跳过与 `HRP_LOCAL_ENV_FILE` 指定替代文件），`overwrite=False`，之后才导入 `base`；`production` 不经 local 加载 | `django/tests/test_settings_local.py`（subprocess 验证 `.env` 的 `DATABASE_URL` 与注册开关生效、禁用开关生效） |
 | F9 | Medium | 已修 | 电话校验统一为 `django/hrp/outreach/constants.py::is_valid_phone_number`（仅数字/空格/+/-/括号，7–20 位数字、最长 32 字符），手工记录、自动查找采纳与网页抽取三处复用同一函数 | `django/tests/test_outreach_services.py::test_record_phone_obtained_rejects_invalid_numbers`（`---`、`+()`、`123`、`123456`、超长数字、非法字符）；采纳/抽取入口复用同一函数 |
 | F10 | Medium | 已修 | 社交检索失败按类型返回 400/503/504/502/429（输入/不可用/超时/上游或格式/并发），HTMX 失败片段带 `X-HTMX-Error-Fragment: 1`；整页与 HTMX 均按错误状态码返回 | `django/tests/test_firstcall_social_search.py`：服务层断言 502/503/504，视图层断言 400/503/429 与 `X-HTMX-Error-Fragment` |
@@ -37,6 +37,7 @@
 - Maigret 子进程环境变量白名单：`django/hrp/firstcall/social_search.py` 只传递白名单变量（保留 PATH/HOME/TMPDIR/LANG/代理/CA 等），不继承应用密钥。
 - `seed_demo` 守卫：`DEBUG=False` 且未传 `--force` 时抛 `CommandError`；6 个 verify 脚本与测试显式传 `--force`；local 开发脚本 `DEBUG=True` 不受影响。
 - mock 网关（`scripts/mock_llm_gateway.py`、`mock_asr_gateway.py`）默认只绑 `127.0.0.1`；`scripts/verify_django_ui_audit.sh` 去除硬编码本机路径，`UI_DESIGN_DIR` 为空时清晰报错。
+- Dockerfile 运行期修正：设置 `UV_NO_SYNC=1` 并在 CMD 使用 `uv run --no-sync`，避免容器启动时重新同步虚拟环境、下载 dev 依赖（ruff/mypy/sphinx 等）；`exec uv run --no-sync gunicorn ...` 把 `sh` 替换为 `uv run`（PID 1 为 `uv run`，gunicorn master 为其子进程）；`docker stop` 的优雅退出未单独验证。
 - 登录限速接线：新增 `django/hrp/accounts/login_throttle.py`（账号 5 次 / IP 20 次 / 300s，429 + `Retry-After`，缓存故障 fail-open），通过 signals（账号维度）与中间件（IP 维度）生效。
 - 隐私清理与旧密钥提醒：见 §6。
 
@@ -68,12 +69,13 @@ make verify
 - **生产设置**：`HRP_DISABLE_LOCAL_ENV=1 DJANGO_SETTINGS_MODULE=config.settings.production` + 临时假值环境变量（不设 `MAILGUN_*`）执行 `manage.py check --deploy` → 仅 `security.W009`（冒烟用短测试密钥），无 HSTS/HTTPS 告警；显式设 `DJANGO_EMAIL_BACKEND=anymail.backends.mailgun.EmailBackend` 时因缺 `MAILGUN_API_KEY` 报 `ImproperlyConfigured`（预期）。
 - **`collectstatic`**：production 设置下 `collectstatic --noinput` → 169 static files copied，489 post-processed，WhiteNoise manifest 生成成功。
 - **Gunicorn**：production 设置 + 临时 SQLite（`DJANGO_SECURE_SSL_REDIRECT=false`）执行 `gunicorn -c gunicorn.conf.py config.wsgi:application` → 启动无错误；`GET /login/` 返回 200 且响应带 CSP 头；静态 CSS 返回 200（41954 bytes）。冒烟后已清理 `django/staticfiles/` 生成物，仅保留 `.gitkeep`。
+- **Docker 镜像与容器**：本机 `docker build -t hrp-smoke:20261231 .` 构建成功（`python:3.14-slim` + uv 0.13.10，`uv sync --frozen --no-dev --no-install-project`）；以假环境变量（临时 SQLite 替代 PostgreSQL、不传 `DJANGO_SECURE_SSL_REDIRECT=false`、随机映射 `127.0.0.1::8000`，不占用本机 8000）启动容器：CMD 自动执行 `collectstatic`（169 static files copied，489 post-processed）并由 gunicorn 监听（2 workers，PID 1 为 `uv run --no-sync gunicorn …`，gunicorn master 为其子进程），日志无运行期依赖下载、无错误；镜像 `/app` 下无 `.env`/sqlite 文件；容器内 `manage.py check` 0 issues、`migrate` 成功、`seed_demo --force` 成功，`DEBUG=False` 且默认 `FakeLLMClient`/`FakeSearchProvider`；HTTP 冒烟：不带 `X-Forwarded-Proto` 的 `/login/` 返回 301 跳转 HTTPS，带头时 `/login/` 返回 200（含 CSP 与 `Strict-Transport-Security` 头）、`/admin/login/` 返回 200、静态 CSS 返回 200（41954 bytes）。`docker stop` 优雅退出未单独验证；冒烟后已删除本次容器与镜像。
 
 ## 5. 未验证边界
 
 - **GitHub Actions**：本地无法实际运行 GitHub runner；`.github/workflows/ci.yml`（SQLite lint/test、PostgreSQL 17、`.env.example` 冒烟）实际执行结果需推送后在 GitHub 确认。
 - **真实生产栈**：未用真实 PostgreSQL 17 + Redis + 反向代理跑生产编排；`check --deploy` 仅本机冒烟、未纳入 CI。
-- **Docker**：根 `Dockerfile` 与 `.dockerignore` 未在本机构建/运行镜像。
+- **Docker**：根 `Dockerfile` 与 `.dockerignore` 已在本机完成镜像构建与容器启动冒烟（容器内以临时 SQLite 替代 PostgreSQL，未接 Redis）；真实 PostgreSQL/Redis 编排与反向代理 HTTPS 未演练。
 - **真实浏览器 CSP 交互**：未在真实浏览器手工点测 HTMX/Alpine/Unfold admin 在 CSP 下的交互；仅验证 CSP 响应头、静态资源 200 与 pytest 模板/契约测试。
 - **真实 Maigret**：验收脚本使用假 maigret；子进程环境变量白名单仅由单测覆盖，未跑真实 Maigret。
 - **真实外部服务**：未调用真实 LLM 网关、博查搜索、People Data Labs 或付费联系方式服务（全部 Fake/本地）。

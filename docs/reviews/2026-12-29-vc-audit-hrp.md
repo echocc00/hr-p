@@ -4,7 +4,7 @@
 >
 > **复核状态（2026-12-31 审计整改后）**：本报告是 2026-12-29 时点的历史审计快照，文中 F1–F14 的「现状」描述已过时。整改完成情况（已修/部分/保留项、验证结果与未验证边界）以 [2026-12-31-remediation.md](2026-12-31-remediation.md) 为准：
 > - 已修：F1、F2、F4、F5、F6、F8、F9、F10、F13、F14；
-> - 部分：F3（并发闸/单用户并发/登录限速/gunicorn 超时已上；后台队列化与任务总预算未做）、F7（生产配置/容器模板/gunicorn/collectstatic/部署文档已补；真实 Postgres/Redis/Docker 未实测）、F12（CI/mypy/logging 已补；模板覆盖率与 `check --deploy` 未纳入）；
+> - 部分：F3（并发闸/单用户并发/登录限速/gunicorn 超时已上；后台队列化与任务总预算未做）、F7（生产配置/容器模板/gunicorn/collectstatic/部署文档已补，本机 Docker 构建与容器冒烟通过（SQLite 替代 PG）；真实 Postgres/Redis 编排与反代 HTTPS 未实测）、F12（CI/mypy/logging 已补；模板覆盖率与 `check --deploy` 未纳入）；
 > - 保留未改：F11（跨 app 边界重构，超出本轮范围，见整改记录「保留项」）。
 
 ## 0. 审计对象与前提

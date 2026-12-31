@@ -7,6 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
+    UV_NO_SYNC=1 \
     DJANGO_SETTINGS_MODULE=config.settings.production
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /bin/
@@ -23,4 +24,4 @@ EXPOSE 8000
 
 # 启动前收集静态资源（WhiteNoise CompressedManifestStaticFilesStorage 需要 manifest）
 # 再以 gunicorn 启动；生产 env 由部署平台注入，切勿打进镜像。
-CMD ["sh", "-c", "uv run python manage.py collectstatic --noinput && uv run gunicorn -c gunicorn.conf.py config.wsgi:application"]
+CMD ["sh", "-c", "uv run --no-sync python manage.py collectstatic --noinput && exec uv run --no-sync gunicorn -c gunicorn.conf.py config.wsgi:application"]
