@@ -74,7 +74,7 @@ make verify
 ## 5. 未验证边界与未处理项
 
 - **真实反向代理与真实外部服务**：未部署真实 nginx/Caddy 终止 TLS；容器冒烟以 `X-Forwarded-Proto` 请求头 + 两处白名单模拟反代；未调用真实 LLM/搜索/第三方服务，仅验证 fail-closed 可读错误与本地假网关/单测。
-- **GitHub Actions 实跑**：推送提交 `78d50a6` 后触发 run `53015273378` 全部 5 个 job 成功（`Lint, checks & tests (SQLite)`、`Tests (PostgreSQL)`（日志 `564 passed in 11.37s`）、`Production check & trusted proxy smoke`、`Docker build & run smoke`、`.env.example copy smoke test`）；基础镜像 digest pin 的后续提交由同一 workflow（含 `docker-smoke`）在推送后复核。
+- **GitHub Actions 实跑**：推送提交 `78d50a6` 后触发 run `53015273378` 全部 5 个 job 成功（`Lint, checks & tests (SQLite)`、`Tests (PostgreSQL)`（日志 `564 passed in 11.37s`）、`Production check & trusted proxy smoke`、`Docker build & run smoke`、`.env.example copy smoke test`）；基础镜像 digest pin 提交 `b2fd2ef` 触发 run `53016971643` 全部 5 个 job 成功（`Docker build & run smoke` 32s，按 pinned digest 构建通过；`Tests (PostgreSQL)` 日志 `564 passed in 13.12s`）。
 - **保留未改项**：git 历史约 276MB、`LICENSE` 专有、README 长截图（1440×6303）；§4.3 上轮保留项（crawler 抓取未复用 pinned/redirect-safe fetcher、admin ModelAdmin URL validator、`edit_touch`/`delete_fact`/`run_lookup` 行锁、SMTP 事务内发送、F11 架构重构、F12 模板覆盖率、F3 队列化）以及 `docs/reviews/` 约 245 处历史截图索引（docs/README 已声明）均未在本轮范围。
 
 ## 6. 对应决策
