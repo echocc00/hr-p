@@ -8,8 +8,8 @@
 #   ③ 把「沟通提纲」的提示词变成合法的 CallPrepOut JSON（五段）；
 #   ④ 把「沟通草稿抽取」的提示词变成合法的 CommunicationDraft JSON（Stage 2 语音链路）。
 #
-# 它存在的唯一理由：本地没有真实模型网关，而骨架端到端验收
-# （scripts/verify_skeleton_flow.sh 第 5 步）**必须真的调一次模型**，
+# 它存在的唯一理由：本地没有真实模型网关，而 Django 栈的隔离验收脚本
+# （scripts/verify_*_flow.sh）**必须真的过一次 OpenAI 兼容 HTTP**，
 # 否则「跑得通」只是断言，不是事实。
 #
 # **维度 key 从提示词解析**（不是读方法论文件）：提示词里的维度块才是后端
@@ -19,14 +19,14 @@
 # 边界（不要越界）：
 #   - 不做鉴权、不限流、不落库、不记业务日志；
 #   - 返回的简历内容是**它自己编的**，不是模型推理结果 → 不能用于任何业务判断；
-#   - 永远不要把它指到生产网关地址，也不要在生产 compose 里起它。
+#   - 永远不要把它指到生产网关地址，也不要在任何生产环境起它。
 #
 # 用法（宿主机）：
 #   python3 scripts/mock_llm_gateway.py --port 9099
 #
-# 容器访问（后端容器 → 宿主机）：
-#   OPENAI_BASE_URL=http://host.docker.internal:9099/v1
-#   （Linux 上需给 backend 服务加 extra_hosts: host.docker.internal:host-gateway）
+# Django 栈接入（scripts/verify_*_flow.sh 会自行起停并注入）：
+#   HRP_LLM_BASE_URL=http://127.0.0.1:9099/v1
+#   HRP_LLM_MODEL=mock-llm-gateway
 #
 # 约束：
 #   G3 配置全外置：监听地址 / 端口 / 方法论文件路径全部从环境变量或命令行读；

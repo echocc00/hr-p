@@ -1,32 +1,26 @@
 #!/usr/bin/env bash
 # ============================================================================
-# 本地开发栈一键起停（**仅本地开发用**）
+# 本地开发栈一键起停（**仅本地开发用** · 现行 Django 栈）
 #
-# 起四个进程，凑成「能干活」的本地环境：
-#   ① 假 LLM 网关   scripts/mock_llm_gateway.py   → 9099（OpenAI 兼容 chat/completions）
-#   ② 假 ASR 网关   scripts/mock_asr_gateway.py   → 9098（OpenAI 兼容 audio/transcriptions）
-#   ③ 后端          backend/main.py run --env=dev  → 8001
-#   ④ 前端 dev      vite --mode development        → 9528
+# 起 1 个进程，凑成「能干活」的本地环境：
+#   Django 开发服务器   uv run python manage.py runserver → 8000
+#   （LLM 走 Django 本地配置：没有 django/.env 时默认内置 FakeLLMClient；存在 django/.env 时按其中配置，
+#     可设 HRP_DISABLE_LOCAL_ENV=1 跳过 .env 自动加载）
 #
 # 用法：
-#   ./scripts/dev_stack.sh start     # 缺哪个起哪个（已在跑的跳过）
-#   ./scripts/dev_stack.sh status    # 打印四个服务的 pid / 端口 / 健康
+#   ./scripts/dev_stack.sh start     # 缺则起（先 migrate + seed_demo），已在跑的跳过
+#   ./scripts/dev_stack.sh status    # 打印 pid / 端口 / 健康
 #   ./scripts/dev_stack.sh stop      # 只停本脚本起过的进程（按 pid 文件 + 命令行双重校验）
 #   ./scripts/dev_stack.sh restart
-#
-# 为什么要有它：
-#   - 手动起这四个进程要记一堆环境变量（OPENAI_* / ASR_* / 端口），**漏一个就出现
-#     「页面报服务器繁忙」这类假故障**（见 docs/骨架验收清单.md 的 2026-11-28 踩坑）；
-#   - 后端重启后，**前端 dev server 的代理会因僵死 keep-alive 连接返回 500** →
-#     `restart` 会把四个一起重起，代理问题自然消失。
 #
 # 约束（与仓库其它脚本一致）：
 #   G1 零硬编码绝对路径（仓库根由脚本位置推导）
 #   G2 POSIX 风格路径
 #   G3 配置全外置（端口 / 日志目录都能用环境变量改）
-#   G10 不写死任何 token / 口令 —— 后端账号口令由调用方自行配置，与本脚本无关
+#   G10 不写死任何 token / 口令 —— 演示口令来自 seed_demo（HRP_DEMO_PASSWORD 可覆盖）
 #
-# ⚠️ 假网关返回的是**编造内容**，只用于本地跑通链路，绝不能指到生产环境。
+# 旧 FastAPI 栈（backend/、frontend/、docker/）的开发栈脚本已随旧栈冻结，
+# 可从 tag v0.1.0-fastapiadmin-maintenance 取回。
 # ============================================================================
 set -uo pipefail
 
@@ -34,22 +28,15 @@ set -uo pipefail
 # 仓库根与目录（G1：零硬编码绝对路径）
 # ---------------------------------------------------------------------------
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BACKEND_DIR="$REPO_ROOT/backend"
-FRONTEND_DIR="$REPO_ROOT/frontend/web"
+DJANGO_DIR="$REPO_ROOT/django"
 
 # ---------------------------------------------------------------------------
 # 配置（G3：全外置）
 # ---------------------------------------------------------------------------
-BACKEND_PORT="${HRP_DEV_BACKEND_PORT:-8001}"
-FRONTEND_PORT="${HRP_DEV_FRONTEND_PORT:-9528}"
-MOCK_LLM_PORT="${HRP_DEV_MOCK_LLM_PORT:-9099}"
-MOCK_ASR_PORT="${HRP_DEV_MOCK_ASR_PORT:-9098}"
+PORT="${HRP_DEV_DJANGO_PORT:-8000}"
 RUN_DIR="${HRP_DEV_RUN_DIR:-${TMPDIR:-/tmp}/hrp-dev-stack}"
 LOG_DIR="${HRP_DEV_LOG_DIR:-$RUN_DIR/logs}"
 PID_DIR="${HRP_DEV_PID_DIR:-$RUN_DIR/pids}"
-
-# 前端端口默认 9528 的原因：9527 常被 Docker Desktop 占用，vite 会自动跳端口
-# → URL 会变 → 书签失效。这里显式 pin 住。
 
 GREEN=$'\033[0;32m'; YELLOW=$'\033[0;33m'; RED=$'\033[0;31m'; NC=$'\033[0m'
 
@@ -114,8 +101,7 @@ owned_alive() {
 # 启一个后台常驻进程（**注意这里的写法**）
 #
 # ⚠️ **不能用 `( cmd & echo $! > pid )`**：bash 的**子 shell 会等自己的后台子进程结束**
-#    才退出 → 常驻服务（网关 / 后端 / vite）永远等不到 → 脚本挂死。
-#    （这正是本脚本第一版的 bug：起完假 LLM 网关就卡住。）
+#    才退出 → 常驻服务永远等不到 → 脚本挂死。
 # ✅ 正确写法：`( cd dir && exec nohup cmd >log 2>&1 </dev/null ) & disown`
 #    - `exec` 让子 shell **变成**目标进程 → `$!` 就是真正的服务 pid；
 #    - `disown` 把 job 从任务表摘掉 → 脚本退出时不等它；
@@ -130,63 +116,32 @@ spawn_bg() {
   disown "$pid" 2>/dev/null || true
 }
 
-start_mocks() {
+start_django() {
   mkdir -p "$LOG_DIR" "$PID_DIR"
-  if owned_alive mock_llm mock_llm_gateway.py; then
-    ok "假 LLM 网关已在跑（pid=$(pid_of mock_llm)，端口 ${MOCK_LLM_PORT}）"
-  else
-    spawn_bg "$REPO_ROOT" mock_llm "$LOG_DIR/mock_llm.log" \
-      python3 scripts/mock_llm_gateway.py --port "$MOCK_LLM_PORT"
-    ok "假 LLM 网关已起（端口 ${MOCK_LLM_PORT}，日志 $LOG_DIR/mock_llm.log）"
-  fi
-  if owned_alive mock_asr mock_asr_gateway.py; then
-    ok "假 ASR 网关已在跑（pid=$(pid_of mock_asr)，端口 ${MOCK_ASR_PORT}）"
-  else
-    spawn_bg "$REPO_ROOT" mock_asr "$LOG_DIR/mock_asr.log" \
-      python3 scripts/mock_asr_gateway.py --port "$MOCK_ASR_PORT"
-    ok "假 ASR 网关已起（端口 ${MOCK_ASR_PORT}，日志 $LOG_DIR/mock_asr.log）"
-  fi
-}
-
-start_backend() {
-  mkdir -p "$LOG_DIR" "$PID_DIR"
-  if owned_alive backend "main.py run"; then
-    ok "后端已在跑（pid=$(pid_of backend)，端口 ${BACKEND_PORT}）"
+  if owned_alive django "manage.py runserver"; then
+    ok "Django 开发服务器已在跑（pid=$(pid_of django)，端口 ${PORT}）"
     return 0
   fi
-  if port_busy "$BACKEND_PORT"; then
-    warn "端口 $BACKEND_PORT 已被别的进程占用 → 不起后端（请先处理占用）"
+  if port_busy "$PORT"; then
+    local holder
+    holder="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)"
+    warn "端口 $PORT 已被别的进程占用（pid=${holder:-?}）→ 不起 Django（先处理占用，或 HRP_DEV_DJANGO_PORT 换端口）"
     return 1
   fi
-  # 环境变量覆盖 backend/env/.env.dev —— ASR 指向本机假网关（G3：配置外置）
-  spawn_bg "$BACKEND_DIR" backend "$LOG_DIR/backend.log" \
-    env \
-      SERVER_PORT="$BACKEND_PORT" \
-      OPENAI_BASE_URL="http://127.0.0.1:${MOCK_LLM_PORT}/v1" \
-      OPENAI_MODEL="mock-llm-gateway" \
-      LLM_MODEL="mock-llm-gateway" \
-      ASR_PROVIDER="cloud" \
-      ASR_BASE_URL="http://127.0.0.1:${MOCK_ASR_PORT}/v1" \
-      ASR_MODEL="mock-asr" \
-      ASR_API_KEY="mock-asr-key" \
-      ASR_RESPONSE_FORMAT="verbose_json" \
-      .venv/bin/python main.py run --env=dev
-  ok "后端已起（端口 ${BACKEND_PORT}，日志 $LOG_DIR/backend.log）"
-}
-
-start_frontend() {
-  mkdir -p "$LOG_DIR" "$PID_DIR"
-  if owned_alive frontend "vite"; then
-    ok "前端 dev server 已在跑（pid=$(pid_of frontend)，端口 ${FRONTEND_PORT}）"
-    return 0
-  fi
-  if port_busy "$FRONTEND_PORT"; then
-    warn "端口 $FRONTEND_PORT 已被别的进程占用 → 不起前端（请先处理占用）"
+  # 本地默认 SQLite：先应用迁移 + 幂等种子（日志落 LOG_DIR，不污染终端）
+  if ! ( cd "$DJANGO_DIR" && uv run python manage.py migrate --noinput ) \
+      > "$LOG_DIR/migrate.log" 2>&1; then
+    bad "migrate 失败（看 $LOG_DIR/migrate.log）"
     return 1
   fi
-  spawn_bg "$FRONTEND_DIR" frontend "$LOG_DIR/frontend.log" \
-    node node_modules/vite/bin/vite.js --mode development --port "$FRONTEND_PORT"
-  ok "前端 dev server 已起（端口 ${FRONTEND_PORT}，日志 $LOG_DIR/frontend.log）"
+  if ! ( cd "$DJANGO_DIR" && uv run python manage.py seed_demo ) \
+      > "$LOG_DIR/seed.log" 2>&1; then
+    bad "seed_demo 失败（看 $LOG_DIR/seed.log）"
+    return 1
+  fi
+  spawn_bg "$DJANGO_DIR" django "$LOG_DIR/django.log" \
+    uv run python manage.py runserver "127.0.0.1:${PORT}" --noreload
+  ok "Django 开发服务器已起（端口 ${PORT}，日志 $LOG_DIR/django.log）"
 }
 
 # ---------------------------------------------------------------------------
@@ -209,10 +164,7 @@ wait_for() {
 }
 
 wait_all() {
-  wait_for "假 LLM 网关" "http://127.0.0.1:${MOCK_LLM_PORT}/health" 15
-  wait_for "假 ASR 网关" "http://127.0.0.1:${MOCK_ASR_PORT}/health" 15
-  wait_for "后端" "http://127.0.0.1:${BACKEND_PORT}/api/v1/monitor/health/check" 60
-  wait_for "前端" "http://127.0.0.1:${FRONTEND_PORT}/" 40
+  wait_for "Django 开发服务器" "http://127.0.0.1:${PORT}/login/" 60
 }
 
 # ---------------------------------------------------------------------------
@@ -230,6 +182,11 @@ stop_one() {
   cmd="$(ps -p "$pid" -o command= 2>/dev/null)"
   case "$cmd" in
     *"$marker"*)
+      # uv run 可能再 fork 出 python 子进程：连同子进程一起收掉
+      local child
+      for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+        kill "$child" >/dev/null 2>&1 || true
+      done
       kill "$pid" >/dev/null 2>&1
       sleep 1
       if pid_alive "$pid"; then kill -9 "$pid" >/dev/null 2>&1; fi
@@ -244,10 +201,7 @@ stop_one() {
 }
 
 stop_all() {
-  stop_one frontend "vite"
-  stop_one backend "main.py run"
-  stop_one mock_asr "mock_asr_gateway.py"
-  stop_one mock_llm "mock_llm_gateway.py"
+  stop_one django "manage.py runserver"
 }
 
 # ---------------------------------------------------------------------------
@@ -255,35 +209,20 @@ stop_all() {
 # ---------------------------------------------------------------------------
 
 status_all() {
-  printf '\n%s本地栈状态%s\n' "$GREEN" "$NC"
-  local pid state
-  row() {  # row <名字> <端口> <pid> <健康?>
-    local name="$1" port="$2" pid="$3" healthy="$4"
-    case "$healthy" in
-      yes) state="${GREEN}健康${NC}" ;;
-      # 端口能应答、但**不是我们起的那个进程** → 如 compose 容器占着 8001/9527
-      # 此时报「健康」是误导（会让人以为本地栈还活着）→ 单独标出来
-      other) state="${YELLOW}端口被别的服务占用${NC}（本地进程未运行）" ;;
-      *) state="${RED}不通${NC}" ;;
-    esac
-    printf '  %-12s 端口 %-6s pid %-8s %b\n' "$name" "$port" "${pid:--}" "$state"
-  }
-  # 端口通不通 与 「是不是我们起的」是两件事 → 分开判
-  # svc_state <服务键> <显示名> <端口> <pid> <健康检查URL> <进程标记>
-  # ⚠️ 服务键（mock_llm/backend…）用来查 pid 文件；显示名只给人看 —— 两者不能混用
-  svc_state() {
-    local key="$1" name="$2" port="$3" pid="$4" url="$5" marker="$6"
-    if ! http_ok "$url"; then row "$name" "$port" "$pid" no
-    elif owned_alive "$key" "$marker"; then row "$name" "$port" "$pid" yes
-    else row "$name" "$port" "$pid" other
-    fi
-  }
-  svc_state "mock_llm" "假 LLM 网关" "$MOCK_LLM_PORT" "$(pid_of mock_llm)" "http://127.0.0.1:${MOCK_LLM_PORT}/health" "mock_llm_gateway.py"
-  svc_state "mock_asr" "假 ASR 网关" "$MOCK_ASR_PORT" "$(pid_of mock_asr)" "http://127.0.0.1:${MOCK_ASR_PORT}/health" "mock_asr_gateway.py"
-  svc_state "backend" "后端" "$BACKEND_PORT" "$(pid_of backend)" "http://127.0.0.1:${BACKEND_PORT}/api/v1/monitor/health/check" "main.py run"
-  svc_state "frontend" "前端 dev" "$FRONTEND_PORT" "$(pid_of frontend)" "http://127.0.0.1:${FRONTEND_PORT}/" "vite"
-  printf '\n  前端地址：http://127.0.0.1:%s/#/coach/workbench\n' "$FRONTEND_PORT"
-  printf '  金路径：HRP_BACKEND_ROOT_URL=http://127.0.0.1:%s bash scripts/verify_skeleton_flow.sh\n\n' "$BACKEND_PORT"
+  printf '\n%s本地栈状态（Django 栈）%s\n' "$GREEN" "$NC"
+  local state pid
+  pid="$(pid_of django)" || pid="-"
+  if ! http_ok "http://127.0.0.1:${PORT}/login/"; then
+    state="${RED}不通${NC}"
+  elif owned_alive django "manage.py runserver"; then
+    state="${GREEN}健康${NC}"
+  else
+    state="${YELLOW}端口被别的服务占用${NC}（本地进程未运行）"
+  fi
+  printf '  %-12s 端口 %-6s pid %-8s %b\n' "Django" "$PORT" "$pid" "$state"
+  printf '\n  工作台：http://127.0.0.1:%s/  （演示账号见 django/README.md）\n' "$PORT"
+  printf '  骨架验收：bash scripts/verify_skeleton_flow.sh\n'
+  printf '  全量验收：make verify\n\n'
 }
 
 # ---------------------------------------------------------------------------
@@ -294,10 +233,8 @@ cmd="${1:-status}"
 case "$cmd" in
   start)
     say "启动本地栈…"
-    start_mocks
-    start_backend
-    start_frontend
-    wait_all
+    start_django || exit 1
+    wait_all || exit 1
     status_all
     ;;
   stop)
@@ -308,10 +245,8 @@ case "$cmd" in
     say "重启本地栈…"
     stop_all
     sleep 2
-    start_mocks
-    start_backend
-    start_frontend
-    wait_all
+    start_django || exit 1
+    wait_all || exit 1
     status_all
     ;;
   status)

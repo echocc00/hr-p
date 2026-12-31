@@ -13,19 +13,13 @@
 # 边界（不要越界）：
 #   - 不做鉴权、不限流、不落库、不记业务日志；
 #   - 返回的转写文本是**它自己编的**，不是真实识别结果 → 不能用于任何业务判断；
-#   - 永远不要把它指到生产网关地址，也不要在生产 compose 里起它。
+#   - 永远不要把它指到生产网关地址，也不要在任何生产环境起它。
 #
 # 用法（宿主机）：
 #   python3 scripts/mock_asr_gateway.py --port 9098
 #
-# 后端接入（只改配置，不改代码 —— G3）：
-#   ASR_BASE_URL=http://127.0.0.1:9098/v1
-#   ASR_MODEL=mock-asr
-#   ASR_API_KEY=mock-asr-key
-#
-# 容器访问（后端容器 → 宿主机）：
-#   ASR_BASE_URL=http://host.docker.internal:9098/v1
-#   （Linux 上需给 backend 服务加 extra_hosts: host.docker.internal:host-gateway）
+# 现状：现行 Django 栈的 recording 仅有领域骨架，尚未接入录音 / ASR 链路；
+# 本脚本作为通用 OpenAI 兼容假 ASR 网关保留备用（旧 FastAPI 栈验收曾使用）。
 #
 # 约束：
 #   G3 配置全外置：监听地址 / 端口 / 转写文本 / 时长全部从环境变量或命令行读；
