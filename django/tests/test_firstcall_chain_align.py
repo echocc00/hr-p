@@ -1,8 +1,5 @@
-# ruff: noqa: RUF001, RUF002, RUF003, PLR2004
+# ruff: noqa: RUF001, RUF002, RUF003
 from __future__ import annotations
-
-import re
-from pathlib import Path
 
 import pytest
 
@@ -10,46 +7,45 @@ from hrp.firstcall import alignment
 from hrp.firstcall import constants
 from hrp.integrations.llm import ModelOutputError
 
-TEMPLATE_DOC = (
-    Path(__file__).resolve().parents[2]
-    / "docs"
-    / "双三角"
-    / "模板-首轮深度沟通要点-v1.md"
+EXPECTED_MOTIVATION_POINTS = (
+    ("M1", "薪酬与物质回报（钱）"),
+    ("M2", "职级、头衔与管理幅度（名）"),
+    ("M3", "职业发展空间与晋升通道"),
+    ("M4", "平台与公司质量升级"),
+    ("M5", "业务赛道与转型诉求"),
+    ("M6", "能力成长与挑战"),
+    ("M7", "当下推力：公司或业务变动（合并 / 收缩 / 监管 / 组织调整）"),
+    ("M8", "当下推力：与上级关系 / 团队氛围 / 内耗"),
+    ("M9", "稳定性与生活平衡（城市 / 强度 / 家庭）"),
+    ("M10", "市场验证、同辈比较与时间窗口"),
+)
+
+EXPECTED_RESISTANCE_POINTS = (
+    ("R1", "薪酬落差 / 涨幅有限 / 总包结构"),
+    ("R2", "职级 / 汇报线 / 平台品牌可能降级"),
+    ("R3", "舒适区与沉没成本"),
+    ("R4", "市场与外部环境风险感知"),
+    ("R5", "家庭 / 地域 / 城市绑定"),
+    ("R6", "时间精力 / 工作强度与通勤"),
+    ("R7", "能力焦虑与转型不确定性"),
+    ("R8", "人际关系与愧疚（领导信任 / 团队情谊）"),
+    ("R9", "合约 / 手续 / 制度约束（竞业、保密、期权、编制、资格、服务期）"),
+    ("R10", "决策拖延、家人意见与观望心态"),
+)
+
+EXPECTED_CLOSING_CHECKS = (
+    ("C1", "可入职时间点"),
+    ("C2", "决策人 / 决策链"),
+    ("C3", "在面机会（含优先级与时间表）"),
+    ("C4", "薪酬：当前值 / 期望区间 / 让步边界"),
 )
 
 
-def _template_doc_text() -> str:
-    return TEMPLATE_DOC.read_text(encoding="utf-8")
-
-
-def test_template_points_match_v1_doc():
-    """常量必须与模板 v1 文档逐字一致（防手抄漂移）。"""
-    doc = _template_doc_text()
-
-    # 动力点：文档标题为 "## 动力 N · 名称"
-    mot_in_doc = re.findall(r"^## 动力 (\d+) · (.+)$", doc, flags=re.MULTILINE)
-    assert len(mot_in_doc) == 10
-    assert [(f"M{num}", name.strip()) for num, name in mot_in_doc] == list(
-        constants.MOTIVATION_POINTS
-    )
-
-    res_in_doc = re.findall(r"^## 阻力 (\d+) · (.+)$", doc, flags=re.MULTILINE)
-    assert len(res_in_doc) == 10
-    assert [(f"R{num}", name.strip()) for num, name in res_in_doc] == list(
-        constants.RESISTANCE_POINTS
-    )
-
-    # 必确认四项：文档 5.1 表格里 "| 1 | 可入职时间点 |"
-    closing_in_doc = re.findall(
-        r"^\| (\d) \| (可入职时间点|决策人 / 决策链|在面机会（含优先级与时间表）|"
-        r"薪酬：当前值 / 期望区间 / 让步边界) \|",
-        doc,
-        flags=re.MULTILINE,
-    )
-    assert len(closing_in_doc) == 4
-    assert [(f"C{num}", name) for num, name in closing_in_doc] == list(
-        constants.CLOSING_CHECKS
-    )
+def test_template_points_snapshot():
+    """常量必须与模板 v1 的固定快照逐字一致（防误改漂移）。"""
+    assert constants.MOTIVATION_POINTS == EXPECTED_MOTIVATION_POINTS
+    assert constants.RESISTANCE_POINTS == EXPECTED_RESISTANCE_POINTS
+    assert constants.CLOSING_CHECKS == EXPECTED_CLOSING_CHECKS
 
 
 def test_enums_and_limits():

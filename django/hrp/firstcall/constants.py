@@ -1,5 +1,5 @@
-# ruff: noqa: RUF001, RUF002, E501
-"""首轮深度沟通的模板 v1 常量（唯一事实来源：docs/双三角/模板-首轮深度沟通要点-v1.md）。"""
+# ruff: noqa: RUF001, RUF002
+"""首轮深度沟通的模板 v1 常量（10 动力点 + 10 阻力点 + 收尾必确认四项）。"""
 
 from __future__ import annotations
 
