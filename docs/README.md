@@ -1,34 +1,93 @@
 # hr-p · 项目地图
 
 > 定位：HRP 猎头 AI 辅导工作台（顾问侧工作台 + 管理后台）
-> 当前阶段：toolchain（工具链就绪：全蓝图模型 + 页面骨架） · 2026-12-26
-> 代码仓库：`django/`（新工程，方案 A1）@ `main`；旧 `backend/`、`frontend/` 保留对照
+> 当前版本：`v0.2.0`（tag `v0.2.0-django-rebuild`）· 2026-12-30
+> 现行代码：`django/`（Django 5.2 LTS + HTMX）@ `main`；旧 `backend/`、`frontend/`、`docker/`（FastAPI + Vue）冻结于 `v0.1.0-fastapiadmin-maintenance`，仅作对照保留
 
-## 阅读顺序
+## 先读这几份
 
-1. 方案对比与选型（为什么做、为什么选 Django）→ [research/2026-12-26-refactor-from-scratch-recompare.md](research/2026-12-26-refactor-from-scratch-recompare.md)
-2. 本轮复用调研与拆分方案 → [research/2026-12-26-django-rebuild-reuse.md](research/2026-12-26-django-rebuild-reuse.md)
-3. 顶层设计（模块卡 + 场景 + Acceptance Plan + UI-SPEC）→ [plans/2026-12-26-django-rebuild-design.md](plans/2026-12-26-django-rebuild-design.md)
-4. 实施计划（Task 1–6）→ [plans/2026-12-26-django-rebuild.md](plans/2026-12-26-django-rebuild.md)
-5. 新工程运行说明（冷启动 / 演示账号 / 测试）→ [../django/README.md](../django/README.md)
+1. 项目总览（能做什么、阶段进度、架构图、快速开始、验收门）→ [../README.md](../README.md)
+2. 新工程运行说明（冷启动 / 演示账号 / 路由 / 配置 / 测试）→ [../django/README.md](../django/README.md)
+3. 设计契约（视觉方向、tokens、各页面 Signature）→ [../django/DESIGN.md](../django/DESIGN.md)
+4. 决策记录（append-only）→ [decisions.md](decisions.md)
+5. 代码与安全审计结论（F1–F14 及整改进度）→ [reviews/2026-12-29-vc-audit-hrp.md](reviews/2026-12-29-vc-audit-hrp.md)
 
-## 文档索引
+## 现行模块「使用与验收」
 
-| 文档 | 类型 | 状态 | 一句话 |
-|---|---|---|---|
-| [decisions.md](decisions.md) | 决策 | 现行 | 项目定版决策（append-only） |
-| [research/2026-12-26-refactor-from-scratch-recompare.md](research/2026-12-26-refactor-from-scratch-recompare.md) | 调研 | 现行 | 从零重构再对比：方案 A1（Django）胜出与 §7.2 蓝图 |
-| [research/2026-12-26-refactor-stack-constraint-django-vs-sqladmin.md](research/2026-12-26-refactor-stack-constraint-django-vs-sqladmin.md) | 调研 | 现行 | 技术栈约束对比：Django vs SQLAdmin |
-| [research/2026-12-26-django-rebuild-reuse.md](research/2026-12-26-django-rebuild-reuse.md) | 复用调研 | 现行 | cookiecutter-django + Unfold 整轮子选型与模块拆分 |
-| [plans/2026-12-26-django-rebuild-design.md](plans/2026-12-26-django-rebuild-design.md) | 设计 | 现行 | 11 域模型 / 权限 / 审计 / 工作台骨架顶层设计 |
-| [plans/2026-12-26-django-rebuild.md](plans/2026-12-26-django-rebuild.md) | 计划 | 现行 | Task 1–6 实施与验收计划 |
-| [reviews/2026-12-26-django-rebuild-ui-source.md](reviews/2026-12-26-django-rebuild-ui-source.md) | 验收 | 现行 | ui-source-audit 源码扫描报告（0 high / 0 medium） |
-| [reviews/2026-12-26-django-rebuild-ui-review.md](reviews/2026-12-26-django-rebuild-ui-review.md) | 验收 | 现行 | 6 视口截图视觉评审（Gate 3 六轴） |
-| [reviews/2026-12-26-django-rebuild-final.md](reviews/2026-12-26-django-rebuild-final.md) | 验收 | 现行 | 分层验证与最终结论 |
-| [retros/2026-12-26-django-rebuild.md](retros/2026-12-26-django-rebuild.md) | 复盘 | 现行 | 本 phase 目标/实际/差距与教训 |
-| [../django/DESIGN.md](../django/DESIGN.md) | 设计契约 | 现行 | 视觉方向、tokens、6 步进度轨 signature |
+| 文档 | 一句话 |
+|---|---|
+| [firstcall-chain/使用与验收.md](firstcall-chain/使用与验收.md) | 首轮深度沟通 5 节点链路：主流程、负例、已知边界 |
+| [leads/使用与验收.md](leads/使用与验收.md) | 职位线索挖掘：导入、AI 比对、确认/转案件 |
+| [outreach/使用与验收.md](outreach/使用与验收.md) | 多轮个性化触达：固定 4 轮生成、编辑确认、发送与回复/电话闭环 |
+| [outreach/自动查找使用与验收.md](outreach/自动查找使用与验收.md) | 自动查找联系方式：A 公开网页 / B 第三方 / C 社交检索与人工采纳 |
 
-## 决策与交接
+## 设计与计划
 
-- 决策记录：[decisions.md](decisions.md)
-- 当前交接：`.code-flow/handoff.md`（下一步动作只看那份；不要在本文件复述）
+| 文档 | 一句话 |
+|---|---|
+| [plans/2026-12-26-django-rebuild-design.md](plans/2026-12-26-django-rebuild-design.md) | Django 新工程顶层设计（11 域模型、权限、审计、数据流） |
+| [plans/2026-12-26-django-rebuild.md](plans/2026-12-26-django-rebuild.md) | Django 新工程 Task 1–6 实施与验收计划 |
+| [plans/2026-12-26-firstcall-chain-design.md](plans/2026-12-26-firstcall-chain-design.md) | 首轮深度沟通 5 节点链路设计（节点输入/输出、来源覆盖、过期规则） |
+| [plans/2026-12-26-firstcall-chain.md](plans/2026-12-26-firstcall-chain.md) | 首轮深度沟通 5 节点链路实施计划 |
+| [plans/2026-12-28-lead-mining-design.md](plans/2026-12-28-lead-mining-design.md) | 职位线索挖掘设计（导入、特征、候选还原、转案件） |
+| [plans/2026-12-28-lead-mining.md](plans/2026-12-28-lead-mining.md) | 职位线索挖掘实施计划 |
+| [plans/2026-12-28-outreach-design.md](plans/2026-12-28-outreach-design.md) | 多轮触达设计（4 轮节奏、事实对齐、状态机） |
+| [plans/2026-12-28-outreach.md](plans/2026-12-28-outreach.md) | 多轮触达实施计划 |
+| [plans/2026-12-28-outreach-lookup-design.md](plans/2026-12-28-outreach-lookup-design.md) | 自动查找联系方式设计（A/B/C 三路、候选与采纳） |
+| [plans/2026-12-28-outreach-lookup.md](plans/2026-12-28-outreach-lookup.md) | 自动查找联系方式实施计划 |
+
+## 调研与选型
+
+| 文档 | 一句话 |
+|---|---|
+| [research/2026-12-26-refactor-from-scratch-recompare.md](research/2026-12-26-refactor-from-scratch-recompare.md) | 从零重构再对比：方案 A1（Django）胜出与 §7.2 蓝图 |
+| [research/2026-12-26-refactor-stack-constraint-django-vs-sqladmin.md](research/2026-12-26-refactor-stack-constraint-django-vs-sqladmin.md) | 技术栈约束对比：Django vs SQLAdmin |
+| [research/2026-12-26-django-rebuild-reuse.md](research/2026-12-26-django-rebuild-reuse.md) | cookiecutter-django + Unfold 整轮子选型与模块拆分 |
+| [research/2026-12-26-first-deep-call-reuse.md](research/2026-12-26-first-deep-call-reuse.md) | 首轮深度沟通要点（旧栈初版）复用调研 |
+| [research/2026-12-26-firstcall-chain-reuse.md](research/2026-12-26-firstcall-chain-reuse.md) | 5 节点链路复用调研 |
+| [research/2026-12-27-social-platform-reuse.md](research/2026-12-27-social-platform-reuse.md) | 社交平台公开主页检索复用调研（Maigret 等） |
+| [research/2026-12-28-lead-mining-reuse.md](research/2026-12-28-lead-mining-reuse.md) | 职位线索挖掘复用调研 |
+| [research/2026-12-28-liepin-crawl-api.md](research/2026-12-28-liepin-crawl-api.md) | 猎聘「猎头发布」低频抓取调研 |
+| [research/2026-12-28-outreach-reuse.md](research/2026-12-28-outreach-reuse.md) | 多轮触达复用调研 |
+| [research/2026-12-28-outreach-scenario.md](research/2026-12-28-outreach-scenario.md) | 多轮触达场景推演 |
+| [research/2026-12-28-contact-lookup-providers.md](research/2026-12-28-contact-lookup-providers.md) | 第三方联系方式服务商对比（PDL 等） |
+| [research/2026-12-28-search-gateway-integration.md](research/2026-12-28-search-gateway-integration.md) | 搜索网关接入调研（通用 HTTP JSON 适配） |
+| [research/2026-12-28-maigret-verification.md](research/2026-12-28-maigret-verification.md) | Maigret 实跑验证记录 |
+| [research/2026-12-29-bocha-a-path-integration.md](research/2026-12-29-bocha-a-path-integration.md) | Bocha（博查）A 路公开网页检索接入记录 |
+
+## 审查与复盘
+
+| 文档 | 一句话 |
+|---|---|
+| [reviews/2026-12-29-vc-audit-hrp.md](reviews/2026-12-29-vc-audit-hrp.md) | 全项目代码与安全审计（F1–F14，含已修/未修口径） |
+| [reviews/2026-12-26-django-rebuild-final.md](reviews/2026-12-26-django-rebuild-final.md) | Django 新工程分层验证与最终结论 |
+| [reviews/2026-12-26-firstcall-chain-ui-review.md](reviews/2026-12-26-firstcall-chain-ui-review.md) | 首轮链路 UI 视觉评审 |
+| [reviews/2026-12-28-lead-mining-ui-review.md](reviews/2026-12-28-lead-mining-ui-review.md) | 线索挖掘 UI 视觉评审 |
+| [reviews/2026-12-28-outreach-ui-review.md](reviews/2026-12-28-outreach-ui-review.md) | 触达 UI 视觉评审 |
+| [reviews/2026-12-28-outreach-lookup-ui-review.md](reviews/2026-12-28-outreach-lookup-ui-review.md) | 自动查找 UI 视觉评审 |
+| [reviews/2026-12-28-outreach-destructive.md](reviews/2026-12-28-outreach-destructive.md) | 触达破坏性走查 |
+| [reviews/2026-12-28-outreach-lookup-destructive.md](reviews/2026-12-28-outreach-lookup-destructive.md) | 自动查找破坏性走查 |
+| [retros/2026-12-26-django-rebuild.md](retros/2026-12-26-django-rebuild.md) | Django 重建 phase 复盘 |
+| [retros/2026-12-27-firstcall-chain-ui.md](retros/2026-12-27-firstcall-chain-ui.md) | 首轮链路 UI phase 复盘 |
+
+> `reviews/` 下还有各阶段的源码扫描（`*-ui-source.md`）、UI 评分（`*-ui-rubric.json`）、逐屏截图目录、warm/redesign 对比与覆盖率快照，均为历史验收产物，按需查阅。
+
+## 历史资料（旧栈与早期阶段，仅作追溯）
+
+| 文档 | 说明 |
+|---|---|
+| [firstcall/使用与验收.md](firstcall/使用与验收.md) | 首轮深度沟通要点（旧 FastAPI 栈初版口径） |
+| [plans/2026-12-26-first-deep-call-design.md](plans/2026-12-26-first-deep-call-design.md)、[plans/2026-12-26-first-deep-call.md](plans/2026-12-26-first-deep-call.md) | 旧栈首版深度沟通设计与计划 |
+| [plans/2026-12-27-social-platform.md](plans/2026-12-27-social-platform.md) | 社交平台检索计划（旧栈阶段） |
+| [research/2026-12-26-framework-selection.md](research/2026-12-26-framework-selection.md) | 早期框架选型调研 |
+| [wheel-first-方案-20261125.md](wheel-first-方案-20261125.md)、[wheel-first-方案-20261126-辅导工作台深化.md](wheel-first-方案-20261126-辅导工作台深化.md)、[wheel-first-方案-20261127-简历档案与作业面.md](wheel-first-方案-20261127-简历档案与作业面.md) | 早期旧栈阶段的复用调研 |
+| [fastapiadmin/DESIGN-SPEC.md](fastapiadmin/DESIGN-SPEC.md)、[fastapiadmin/UI-ENGINEERING-SPEC.md](fastapiadmin/UI-ENGINEERING-SPEC.md)、[fastapiadmin/COVERAGE-PLAN.md](fastapiadmin/COVERAGE-PLAN.md) | 旧 FastAPI 栈前端规范（冻结） |
+| [骨架验收清单.md](骨架验收清单.md)、[遗留债清单.md](遗留债清单.md) | 旧栈阶段验收与遗留清单（历史） |
+| [迁移到Linux云主机.md](迁移到Linux云主机.md) | 旧栈部署笔记（历史） |
+| [security/upstream-tracking.md](security/upstream-tracking.md) | 上游依赖跟踪记录 |
+| [superpowers/plans/](superpowers/plans/) | 旧栈阶段实施计划（4 篇，历史） |
+
+## 说明与交接
+
+- 决策追加到 [decisions.md](decisions.md)；文档中出现的「契约 #67」「project 103」等编号来自本地 vc-ymode 证据台账，不在本仓库内，仓库内可查证据以设计/计划/审查文档与 `docs/retros/` 为准。
+- 当前交接以 [../README.md](../README.md) 与 [../django/README.md](../django/README.md) 为准；本文件只做索引，不复述实施细节。

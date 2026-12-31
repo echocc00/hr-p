@@ -1,50 +1,44 @@
 # rubric/ —— 方法论资产目录
 
-本目录存放**猎头本人的方法论 YAML**（评判维度、档位标准、取证提示等）。
-它是业务资产，不是代码：**不烘进镜像**，通过 compose 卷挂载到容器内 `/app/rubric`（只读）。
+本目录存放**猎头本人的方法论 YAML**（评判维度、档位标准、取证提示等）。它是业务资产，不是代码。
 
-- 容器内路径由 `RUBRIC_DIR` 环境变量指定，见 `docker/.env.development.example`；
-- 本地直跑不设该变量时，代码按**仓库根**解析到本目录（`<仓库根>/rubric`）——
-  容器与本地指向的是**同一份文件**；
-- 方法论内容由**猎头本人**维护：补内容、改内容都不需要改代码、不需要重新构建镜像。
+> **当前状态（v0.2.0）**：现行 Django 栈尚未接入本目录的 YAML loader 与发布流程；修改这里的 YAML **不会**影响工作台数据。Django 侧 `hrp.rubric` 只有模型、迁移、后台与只读列表（见下节）。旧的 FastAPI 版 loader / 发布接口（`POST /coach/rubric/publish`、`GET /coach/rubric/current/{scene}`、`GET /coach/rubric/diff/{scene}`、`coach_rubric_version` 表、compose 卷挂载 `/app/rubric` 与 `RUBRIC_DIR`）随旧栈冻结于 `v0.1.0-fastapiadmin-maintenance`，现行栈不再提供。
 
 ## 目录结构与命名约定
 
 ```
 rubric/
 ├── README.md
-├── resume/            # 场景目录：目录名 = 代码里的 scene 取值
-│   └── v1.yaml        # 版本文件：v<version>.yaml
+├── resume/            # 场景目录：目录名 = scene 取值
+│   ├── v1.yaml        # 版本文件：v<version>.yaml
+│   └── v2.yaml
 └── call/
     └── v1.yaml
 ```
 
-规则：
+约定：
 
-1. **场景目录名**必须与代码里的场景取值严格对应 —— 目前支持 `resume`（简历）与 `call`（通话），
-   loader 靠目录名定位场景，目录名写错会直接报「不支持的方法论场景」。
-2. **版本文件名**固定为 `v<version>.yaml`，`<version>` 是正整数（版本号与 YAML 里的
-   `version` 字段保持一致）。
-3. 同一场景下可以有多个版本文件；**哪一版生效由数据库里的发布记录决定**
-   （`coach_rubric_version` 表，`status=1` 的那一条），不靠文件名约定。
+1. **场景目录名**与 `scene` 取值对应 —— 目前为 `resume`（简历）与 `call`（通话）。
+2. **版本文件名**为 `v<version>.yaml`，`<version>` 为正整数，与 YAML 内 `version` 字段一致。
+3. 同一场景可有多个版本文件；改动方法论时新增版本文件，不覆盖旧版本内容。
 
 ## YAML 内容约定
 
-每份方法论文件的顶层必须有三个字段：
+每份方法论文件顶层字段：
 
 | 字段 | 说明 |
 |---|---|
-| `scene` | 场景（`resume` / `call`），必须与所在目录名一致 |
+| `scene` | 场景（`resume` / `call`），与所在目录名一致 |
 | `version` | 版本号（正整数），与文件名里的版本号一致 |
 | `dimensions` | 评判维度列表（至少一个） |
 
-每个维度必须写：
+每个维度：
 
 | 字段 | 说明 |
 |---|---|
 | `key` | 维度标识（机器可读，跨版本保持稳定，版本 diff 靠它对齐） |
 | `name` | 维度名称（人读） |
-| `weight` | 权重；**同一场景下所有维度的权重之和必须为 1.0**（允许 ±0.01 的浮点误差） |
+| `weight` | 权重；同一场景下所有维度的权重之和为 1.0（允许 ±0.01 浮点误差） |
 | `source_ref` | **必填**：方法论原文出处（如「方法论手册 §2.3」） |
 | `criteria` | 各档位判定标准（至少一条） |
 
@@ -56,25 +50,17 @@ rubric/
 | `desc` | 该档位的判定描述 |
 | `evidence_hint` | 可选：取证提示（AI 判断时要找的证据形态） |
 
-`source_ref` 必填不是形式主义：AI 产出的每条判断都要能回引到方法论原文，
-否则「AI 跑的是你的方法论」这句话无法验证，方法论升级也无从追溯。
+`source_ref` 必填不是形式主义：AI 产出的每条判断都要能回引到方法论原文，否则「AI 跑的是你的方法论」这句话无法验证，方法论升级也无从追溯。
 
-## 怎么改、怎么生效
+当前 `rubric/resume/v1.yaml`、`rubric/resume/v2.yaml`、`rubric/call/v1.yaml` 的 `source_ref` 仍是占位文案，待猎头本人补真实出处。
 
-1. 在对应场景目录**新增** `v<版本号>.yaml`
-   （同一版本号重发布会**覆盖**原发布记录，见下条）；
-2. 由**平台管理员**调用 `POST /coach/rubric/publish` 发布该版本
-   （`{"scene": "resume", "file_path": "resume/v2.yaml"}`）——
-   发布动作不会自动发生，AI 不得自动发布方法论；
-3. 发布后旧版本自动置为历史，`GET /coach/rubric/current/{scene}` 立刻返回新版本；
-   `GET /coach/rubric/diff/{scene}?from_version=1&to_version=2` 可以看清这次改了什么。
+## 现行 Django 侧（`django/hrp/rubric/`）
 
-> **改方法论必须用新版本号。** 库里只存内容指纹（checksum）与相对路径，
-> **不存内容快照** —— 同一版本号重发布会**原地覆盖**原发布记录
-> （checksum 与发布时间被改写），**原始内容不保留**。
->
-> 文件被直接改动（绕过发布）后，内容指纹与发布记录不一致，
-> `GET /coach/rubric/current/{scene}` 与 `GET /coach/rubric/diff/{scene}`
-> **都会**报错并提示「请重新发布」—— 已发布的方法论版本**不可悄悄漂移**。
-> （这里的保证是「读出来的一定是发布时那份内容或明确的报错」，
-> 不是「历史版本内容可回溯」：库里没有内容快照，旧版本的内容只能靠当时的文件本身。）
+- 模型：`RubricVersion`（`name`、`version`、`status` = `draft` / `published` / `archived`、`checksum`、`published_at`、`created_by`、时间戳；`name + version` 唯一）与 `RubricCriterion`（`version` 外键、`key`、`title`、`description`、`weight`、`order`、`is_required`；`version + key` 唯一）。
+- 页面：`/rubric/` 为评分表版本只读列表；编辑走 `/admin/`（Unfold 后台，仅 staff）。
+- 种子：`python manage.py seed_demo` 创建 1 个评分表版本（`猎头辅导评分表 v1`，`published`，2 条维度：`trust`、`evidence`），**不读取本目录 YAML**。
+- 当前 Django 代码未读取 `rubric/` 下的任何 YAML，也没有校验、发布、版本 diff 或按场景取当前版本的接口；`weight` 在模型中为整数，与 YAML 的 0.0–1.0 小数权重口径不同。
+
+## 后续接入时要补的
+
+接入 YAML loader / 校验 / 发布流程后，再在本文件补充「改 YAML → 发布 → 生效」的操作步骤与生效口径；在那之前，本目录是**方法论内容的唯一人工维护来源**，改动只在此留档。

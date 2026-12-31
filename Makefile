@@ -1,82 +1,75 @@
 # ============================================================================
-# hr-p 开发命令别名
+# hr-p 开发命令别名（现行 Django 栈）
 #
-#   make setup     一键准备本地环境（脚本见 scripts/setup-local.sh）
-#   make dev       起整套栈（PG + Redis + 后端 + 前端）
-#   make test      跑后端 + 前端测试
+#   make setup     准备本地依赖（cd django && uv sync）
+#   make dev       起本地开发服务器（http://127.0.0.1:8000/）
+#   make test      跑 Django 全量测试（pytest）
+#   make check     配置检查 + 迁移漂移检查
+#   make verify    跑 5 个隔离金路径验收脚本（不碰 django/db.sqlite3）
 #
-# 约定：后续任务统一用这里的别名，不要各自另起命令名。
+# 旧 FastAPI + Vue 栈（backend/、frontend/、docker/）已冻结于 tag
+# v0.1.0-fastapiadmin-maintenance，仅作对照保留，不再提供 make 目标。
 # ============================================================================
 
 SHELL := /bin/bash
-COMPOSE := docker compose -f docker/docker-compose.dev.yaml
-BACKEND_DIR := backend
-FRONTEND_DIR := frontend/web
+DJANGO_DIR := django
+MANAGE := uv run python manage.py
 
-.PHONY: help setup dev dev-backend dev-frontend up down restart ps logs build \
-        migrate migrate-new collect test test-backend test-frontend \
-        type-check lint clean
+.DEFAULT_GOAL := help
+
+.PHONY: help setup dev shell migrate seed migrate-new collect test check \
+        lint format verify clean
 
 help: ## 显示可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 # ---------- 环境准备 ----------
-setup: ## 一键准备本地环境
-	@bash scripts/setup-local.sh
+setup: ## 准备本地依赖（uv sync）
+	@cd $(DJANGO_DIR) && uv sync
 
-# ---------- 起栈 ----------
-dev: up ## 起整套 compose 栈并打印状态
-up: ## docker compose up -d
-	@$(COMPOSE) up -d
-	@$(COMPOSE) ps
+# ---------- 本地运行 ----------
+dev: ## 起本地开发服务器（127.0.0.1:8000）
+	@cd $(DJANGO_DIR) && $(MANAGE) runserver 8000
 
-dev-backend: ## 本机直跑后端（需要先起 PG + Redis）
-	@cd $(BACKEND_DIR) && uv run main.py run --env=dev
-
-dev-frontend: ## 本机直跑前端
-	@cd $(FRONTEND_DIR) && pnpm dev
-
-down: ## 停栈（保留数据卷）
-	@$(COMPOSE) down
-
-restart: ## 重启栈
-	@$(COMPOSE) restart
-
-ps: ## 查看栈状态
-	@$(COMPOSE) ps
-
-logs: ## 跟踪后端日志
-	@$(COMPOSE) logs -f backend
-
-build: ## 重新构建镜像
-	@$(COMPOSE) build
+shell: ## 进入 Django shell
+	@cd $(DJANGO_DIR) && $(MANAGE) shell
 
 # ---------- 数据库 ----------
-migrate: ## 应用 alembic 迁移到 head（本机直连 PG）
-	@cd $(BACKEND_DIR) && uv run alembic upgrade head
+migrate: ## 应用数据库迁移
+	@cd $(DJANGO_DIR) && $(MANAGE) migrate
 
-migrate-new: ## 生成 alembic 迁移（需写明 message）
-	@cd $(BACKEND_DIR) && uv run main.py revision --env=dev --message "$(m)"
+seed: ## 写入本地演示种子（幂等）
+	@cd $(DJANGO_DIR) && $(MANAGE) seed_demo
 
-# ---------- 测试 ----------
-collect: ## 只收集后端测试用例（验证依赖是否装对，不跑全量）
-	@cd $(BACKEND_DIR) && uv run pytest --collect-only -q
+migrate-new: ## 生成迁移（需指定 app label，如 make migrate-new app=cases）
+	@cd $(DJANGO_DIR) && $(MANAGE) makemigrations $(app)
 
-test: test-backend test-frontend ## 跑后端 + 前端测试
+# ---------- 测试与质量 ----------
+collect: ## 只收集测试用例（验证依赖是否装对，不跑全量）
+	@cd $(DJANGO_DIR) && uv run pytest --collect-only -q
 
-test-backend: ## 后端 pytest
-	@cd $(BACKEND_DIR) && uv run pytest
+test: ## 跑 Django 全量测试（pytest）
+	@cd $(DJANGO_DIR) && uv run pytest -q
 
-test-frontend: ## 前端 vitest
-	@cd $(FRONTEND_DIR) && pnpm test
+check: ## Django check + 迁移漂移检查（test settings）
+	@cd $(DJANGO_DIR) && DJANGO_SETTINGS_MODULE=config.settings.test $(MANAGE) check
+	@cd $(DJANGO_DIR) && DJANGO_SETTINGS_MODULE=config.settings.test $(MANAGE) makemigrations --check --dry-run
 
-type-check: ## 前端类型检查
-	@cd $(FRONTEND_DIR) && pnpm type-check
+lint: ## ruff 检查 + 格式校验（不改文件）
+	@cd $(DJANGO_DIR) && uv run ruff check --no-fix .
+	@cd $(DJANGO_DIR) && uv run ruff format --check .
 
-lint: ## 前端 lint
-	@cd $(FRONTEND_DIR) && pnpm lint
+format: ## ruff 自动修复 + 格式化
+	@cd $(DJANGO_DIR) && uv run ruff check --fix .
+	@cd $(DJANGO_DIR) && uv run ruff format .
 
-clean: ## 清理本地产物
-	@cd $(BACKEND_DIR) && uv run ruff check --fix . || true
-	@cd $(FRONTEND_DIR) && pnpm clean || true
+verify: ## 跑 5 个隔离金路径验收脚本（在仓库根目录执行）
+	@for s in verify_django_skeleton_flow.sh verify_firstcall_chain_flow.sh \
+	          verify_lead_mining_flow.sh verify_outreach_flow.sh verify_outreach_lookup_flow.sh; do \
+		echo "== scripts/$$s"; \
+		bash scripts/$$s || exit $$?; \
+	done
+
+clean: ## 清理本地产物（缓存、覆盖率）
+	@rm -rf $(DJANGO_DIR)/.pytest_cache $(DJANGO_DIR)/.ruff_cache $(DJANGO_DIR)/.coverage $(DJANGO_DIR)/htmlcov $(DJANGO_DIR)/.mypy_cache

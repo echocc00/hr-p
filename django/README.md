@@ -1,6 +1,9 @@
-# HRP 工作台（Django 新工程）
+# HRP 工作台（Django 工程）
 
-HRP 猎头 AI 辅导工作台的方案 A1 新工程骨架：Django 5.2 LTS + cookiecutter-django + Unfold 后台 + Django 模板 / HTMX / Alpine 顾问工作台页面骨架。本阶段只到「工具链就绪」（全蓝图模型 + 页面骨架），业务闭环留后续 phase。
+HRP 猎头 AI 辅导工作台的现行工程：Django 5.2 LTS + cookiecutter-django 项目结构 + Unfold 管理后台 + Django 模板 / HTMX / Alpine 顾问工作台。当前版本 `v0.2.0`（tag `v0.2.0-django-rebuild`）；旧 FastAPI + Vue 栈（`backend/`、`frontend/`、`docker/`）已冻结于 `v0.1.0-fastapiadmin-maintenance`，仅作对照保留。
+
+- **已交付、可在工作台使用**：职位线索挖掘（`/leads/`）、案件首轮深度沟通 5 节点链路（`/cases/<id>/first-call/`）、多轮个性化触达（`/outreach/`）、自动查找联系方式（触达目标详情页）；底座含账号 / 团队 / 行级 `data_scope` / 只追加审计 / Unfold 后台。
+- **模型与页面骨架已就绪（业务闭环待深化）**：`rubric`、`diagnosis`、`callprep`、`recording`、`verdict`、`feedback` 领域模型与后台已落库；`/rubric/` 目前只有评分表版本列表；案件 6 步面试骨架（建档 → 诊断 → 提纲 → 沟通 → 判定 → 反馈）为骨架态。
 
 ## 快速开始（本地冷启动）
 
@@ -14,11 +17,11 @@ uv run python manage.py seed_demo
 uv run python manage.py runserver 8000
 ```
 
-浏览器打开 <http://127.0.0.1:8000/>，未登录会跳转到 `/login/`。
+浏览器打开 <http://127.0.0.1:8000/>，未登录会跳转到 `/login/`。也可以用仓库根的 Makefile：`make setup` / `make dev` / `make test` / `make verify`。
 
 ### 演示账号（仅本地种子用）
 
-`seed_demo` 幂等创建 2 个团队 / 3 个用户 / 2 个案件 / 1 个评分表版本：
+`seed_demo` 幂等创建 2 个团队 / 3 个用户 / 2 个案件 / 1 个评分表版本 / 2 个职位线索 / 1 个触达目标：
 
 | 用户名 | 数据范围 | 说明 |
 |---|---|---|
@@ -30,15 +33,30 @@ uv run python manage.py runserver 8000
 
 ## 页面与路由
 
+完整路由定义见 [`hrp/workbench/urls.py`](hrp/workbench/urls.py)（40 条）；带动作的路径为 POST（表单 / HTMX，带 CSRF）。
+
 | 路径 | 说明 |
 |---|---|
 | `/login/`、`/logout/` | 登录 / 登出（Django auth） |
-| `/` | 工作台首页（可见案件数、评分表版本数） |
-| `/cases/` | 按 `data_scope` 过滤的案件列表 |
-| `/cases/<id>/` | 案件详情：6 步进度轨（`data-step` ×6、当前步 `aria-current="step"`）+ HTMX 步骤面板 |
-| `/htmx/cases/<id>/step/<step>/` | HTMX 局部片段（步骤面板） |
-| `/cases/<id>/first-call/` | 首轮沟通骨架（占位，后续 phase 实现） |
-| `/rubric/` | 评分表版本列表 |
+| `/` | 工作台首页（可见案件数、评分表版本数等统计） |
+| `/cases/`、`/cases/<id>/` | 按 `data_scope` 过滤的案件列表 / 案件详情（首轮链路入口 + 6 步进度轨） |
+| `/cases/<id>/first-call/` | 首轮深度沟通 5 节点链路主页面 |
+| `/cases/<id>/first-call/nodes/<node>/generate/` | 生成某个节点（① 简历分析 → ② 网搜事实 → ③ 动力/阻力分析 → ④ 沟通要点 → ⑤ 结构化话术） |
+| `/cases/<id>/first-call/materials/add/`、`materials/<id>/delete/` | 添加 / 删除内线材料 |
+| `/cases/<id>/first-call/social-search/` | 社交平台公开主页线索检索（Maigret，只作候选） |
+| `/cases/<id>/first-call/talking-points/judgments/` | 话术要点逐点判定（命中 / 排除 / 待确认） |
+| `/cases/<id>/interview/` | 面试辅导（6 步骨架） |
+| `/htmx/cases/<id>/step/<step>/` | 6 步进度轨 HTMX 局部片段（骨架态） |
+| `/rubric/` | 评分表版本列表（只读） |
+| `/leads/`、`/leads/import/`、`/leads/<id>/` | 职位线索列表 / 导入 / 详情 |
+| `/leads/<id>/match/` | 触发 AI 全网比对还原候选雇主 |
+| `/leads/<id>/candidates/<cid>/confirm/`、`candidates/<cid>/exclude/` | 确认 / 排除候选雇主 |
+| `/leads/<id>/confirm-manual/`、`priority/`、`exclude/`、`convert/` | 手工确认雇主、优先级、排除线索、一键转案件 |
+| `/outreach/`、`/outreach/new/`、`/outreach/<id>/` | 多轮触达列表 / 新建目标 / 详情 |
+| `/outreach/<id>/facts/add/`、`facts/<fid>/delete/`、`generate/` | 新增 / 删除已知事实素材、生成固定 4 轮序列 |
+| `/outreach/<id>/touches/<tid>/edit/`、`sequences/<sid>/confirm/`、`touches/<tid>/send/`、`send-email/` | 编辑单轮、确认序列、标记已发 / 系统发邮件 |
+| `/outreach/<id>/reply/`、`phone/`、`decline/` | 记录回复、拿到电话（停止剩余轮次）、对象拒绝 |
+| `/outreach/<id>/lookup/`、`lookup/candidates/<cid>/adopt/`、`dismiss/` | 自动查找联系方式（A 公开网页 / B 第三方数据 / C 社交检索）与候选采纳 / 忽略 |
 | `/admin/` | Unfold 管理后台（仅 staff；审计日志只读） |
 | `/accounts/` | django-allauth 路由（保留，与 `/login/` 不冲突） |
 
@@ -46,26 +64,42 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q
+uv run pytest -q                                  # 当前基线 419 passed
 uv run ruff check --no-fix .
+uv run ruff format --check .
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigrations --check --dry-run
 ```
 
-验收脚本（在仓库根目录执行）：
+隔离金路径验收脚本（在仓库根目录执行，各自起临时 SQLite / 假网关，不碰 `django/db.sqlite3`）：
 
 ```bash
-bash scripts/verify_django_skeleton_flow.sh      # 隔离 SQLite + 种子 + 金路径 curl 检查
+bash scripts/verify_django_skeleton_flow.sh      # 骨架主流程（20 checks）
+bash scripts/verify_firstcall_chain_flow.sh      # 首轮深度沟通 5 节点链路（19 checks）
+bash scripts/verify_lead_mining_flow.sh          # 职位线索挖掘（14 checks）
+bash scripts/verify_outreach_flow.sh             # 多轮个性化触达（18 checks）
+bash scripts/verify_outreach_lookup_flow.sh      # 自动查找联系方式（14 checks）
 bash scripts/verify_django_ui_audit.sh all       # 三把 UI 审计 + 快照
 ```
 
 ## 配置说明
 
-- `config/settings/local.py`：本地默认 SQLite（`django/db.sqlite3`），设置 `DATABASE_URL` 可切到其他库。
+- `config/settings/local.py`：本地默认 SQLite（`django/db.sqlite3`）；若存在 `django/.env` 会自动加载（进程环境变量优先；设 `HRP_DISABLE_LOCAL_ENV=1` 可跳过）。默认 `DEBUG=True`、LocMem 缓存、console 邮件。
 - `config/settings/test.py`：未设 `DATABASE_URL` 时默认内存 SQLite，测试不依赖外部 PostgreSQL。
-- `config/settings/production.py`：PostgreSQL + Redis，必须提供 `DJANGO_SECRET_KEY` 与 `DATABASE_URL`（或 `POSTGRES_DB` 等），缺失即启动报错。
-- 敏感配置不提交；不提供 Dockerfile / Celery / 前端构建链（本轮非目标）。
+- `config/settings/production.py`：PostgreSQL + Redis。必须提供 `DJANGO_SECRET_KEY`、`DATABASE_URL`（或 `POSTGRES_DB` 等 `POSTGRES_*`）、`DJANGO_ADMIN_URL`、`MAILGUN_API_KEY`、`MAILGUN_DOMAIN`（可选 `MAILGUN_API_URL`）；`DJANGO_ALLOWED_HOSTS` 默认 `["example.com"]`。缺必填项启动即报错。
+- 默认关闭公开注册：`ACCOUNT_ALLOW_REGISTRATION` 默认 `False`（需要时设 `DJANGO_ACCOUNT_ALLOW_REGISTRATION=1`）。
+- **`.env.example` 是真实网关占位模板，不要直接复制成 `django/.env`**：其中 `HRP_LLM_BASE_URL` 指向真实 LLM 网关、`HRP_LEAD_SEARCH_PROVIDER=bocha`，会离开默认的 Fake 本地模式（Fake LLM / Fake 搜索夹具）。只想本地跑通请不建 `.env`，或删掉这两项（及对应空 key）。
+- **`DATABASE_URL` 只认进程环境变量**：写进 `django/.env` 时 `base.py` 在加载 `.env` 前已读过该变量，会落回 base 的 PostgreSQL 默认配置而非 SQLite。要切库请显式 `DATABASE_URL=... uv run python manage.py ...`。
+- 敏感配置不提交（`.env` 已被 `.gitignore` 排除）。当前不提供 Dockerfile / gunicorn 部署配置 / Celery / 前端构建链，生产部署尚未配套。
 
 ## 设计 tokens 与 UI 契约
 
-见 `django/DESIGN.md`（enterprise-dense、6 步进度轨 signature、tokens 唯一来源 `hrp/static/workbench/css/tokens.css`）。
+见 `django/DESIGN.md`（enterprise-dense、6 步进度轨 signature、各业务页面 Signature、tokens 唯一来源 `hrp/static/workbench/css/tokens.css`）。
+
+## 设计与验收文档
+
+- 首轮深度沟通 5 节点链路：`docs/firstcall-chain/使用与验收.md`、`docs/plans/2026-12-26-firstcall-chain-design.md`
+- 职位线索挖掘：`docs/leads/使用与验收.md`、`docs/plans/2026-12-28-lead-mining-design.md`
+- 多轮个性化触达：`docs/outreach/使用与验收.md`、`docs/plans/2026-12-28-outreach-design.md`
+- 自动查找联系方式：`docs/outreach/自动查找使用与验收.md`、`docs/plans/2026-12-28-outreach-lookup-design.md`
+- 安全与健壮性审计（F1–F14 及整改进度）：`docs/reviews/2026-12-29-vc-audit-hrp.md`
