@@ -94,7 +94,7 @@ CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check /
 - **`.env.example` 默认就是 Fake 本地模式**（不含真实网关地址与真实 key，密钥均为空占位符）；可直接 `cp .env.example .env` 后按注释取消注释切换真实 LLM / 博查 / 第三方 / 发送等。
 - 敏感配置不提交（`.env` 已被 `.gitignore` 排除）；生产变量模板见 `django/.env.production.example`。
 
-## 生产部署（模板，已做 PostgreSQL 17/Redis 容器冒烟；真实反代与完整编排未演练）
+## 生产部署（模板，已做 PostgreSQL 17/Redis 与临时 Nginx 反代链容器冒烟；真实云主机与完整编排未演练）
 
 仓库提供部署配套：根目录 `Dockerfile` / `.dockerignore`、`django/gunicorn.conf.py`、`django/.env.production.example`。
 
@@ -109,7 +109,7 @@ uv run python manage.py collectstatic --noinput
 uv run gunicorn -c gunicorn.conf.py config.wsgi:application
 ```
 
-- 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。**不要直接公网暴露 8000**：`gunicorn.conf.py` 的 `FORWARDED_ALLOW_IPS` 默认只信任 `127.0.0.1,::1`，请设为反代 IP/CIDR；同时用 `HRP_TRUSTED_PROXY_IPS` 配置应用侧可信代理，默认 `127.0.0.1,::1`。应用侧 `TrustedProxyHeadersMiddleware` 会对不在 `HRP_TRUSTED_PROXY_IPS` 内的直连对端删除 `X-Forwarded-*` 头（防止伪造 `X-Forwarded-Proto` 绕过 SSL 跳转、伪造客户端 IP），并对可信代理用 `X-Forwarded-For` 解析客户端 IP（登录限速与审计共用）。容器端口映射经 Docker 网桥时，对端地址是网桥网关/代理地址，请按实际地址配置这两处白名单。**白名单只列真实反代 IP/CIDR，不要填整个容器网段**（例如 `172.19.0.0/16`），否则网段内任意主机都能伪造 `X-Forwarded-*`；双栈连接时 IPv4-mapped 地址（`::ffff:`）会归一为 IPv4 再匹配。
+- 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。**不要直接公网暴露 8000**：`gunicorn.conf.py` 的 `FORWARDED_ALLOW_IPS` 默认只信任 `127.0.0.1,::1`，请设为反代 IP/CIDR；同时用 `HRP_TRUSTED_PROXY_IPS` 配置应用侧可信代理，默认 `127.0.0.1,::1`。应用侧 `TrustedProxyHeadersMiddleware` 会对不在 `HRP_TRUSTED_PROXY_IPS` 内的直连对端删除 `X-Forwarded-*` 头（防止伪造 `X-Forwarded-Proto` 绕过 SSL 跳转、伪造客户端 IP），并对可信代理用 `X-Forwarded-For` 解析客户端 IP（登录限速与审计共用）。容器端口映射经 Docker 网桥时，对端地址是网桥网关/代理地址，请按实际地址配置这两处白名单。**白名单只列真实反代 IP/CIDR，不要填整个容器网段**（例如 `172.19.0.0/16`），否则网段内任意主机都能伪造 `X-Forwarded-*`；双栈连接时 IPv4-mapped 地址（`::ffff:`）会归一为 IPv4 再匹配。2027-01-01 已用临时 Nginx 容器（80/443 双监听 + 自签证书）演练反代链：Nginx 侧使用 `proxy_set_header Host $http_host;`、`proxy_set_header X-Forwarded-Proto $scheme;`、`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`（不要透传客户端传入的 `$http_x_forwarded_*`），两处白名单只填 Nginx 地址；伪造 `X-Forwarded-Proto`/`X-Forwarded-For` 经反代与直连上游均被拒（见 `docs/reviews/2027-01-01-remediation-round3.md` §4.3）。
 - 生产配置强制 `DEBUG=False`（忽略 `DJANGO_DEBUG`）；外部服务适配器默认 fail-closed：未配置 `HRP_LLM_BASE_URL` / 真实搜索时会返回可读配置错误，不会静默回退 Fake；仅演示环境显式设置 `HRP_ALLOW_FAKE=1` 才允许 Fake LLM / Fake 搜索 / `HRP_CONTACT_PROVIDER=fake`。
 - 生产缓存默认走 `REDIS_URL` 的 django-redis：长任务并发闸槽位、登录限速计数与登录失败/成功信号都依赖共享缓存（Redis 故障时并发闸与限速 fail-open 并记录日志）。
 - 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim@sha256:6d1ef73b…`（按 digest 固定）+ uv 锁文件安装，非 root 用户运行并带 HTTP 健康检查；CMD 默认先 `migrate_safe --noinput`（PostgreSQL advisory lock 防多副本并发迁移）、再 `collectstatic`、最后 gunicorn）。多副本部署建议设 `HRP_SKIP_MIGRATE=1`（支持 `1/true/yes/on`，大小写不敏感）并单独执行一次迁移（可用独立迁移 job），按你的平台补 secret 注入即可。
