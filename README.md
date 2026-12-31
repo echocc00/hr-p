@@ -1,286 +1,237 @@
 # 猎头 AI 辅导工作台（hr-p）
 
-给猎头团队用的 AI 辅助工作台：把「简历筛选 → 找简历漏洞 → 电话沟通辅导 → 拿面试反馈 → 多轮迭代」做成 **输入 → 输出 → 校验回馈** 的闭环，AI 的判断贴着**猎头本人（你）的方法论**跑。
+给猎头团队用的 AI 辅助工作台：把「职位线索挖掘 → 首轮深度沟通 → 多轮个性化触达拿电话 → 面试辅导与反馈」做成可追溯、可校验的闭环，AI 的输出贴着猎头本人的方法论与已录入事实跑。
 
-## 当前状态
+- **当前版本**：`v0.2.0`（tag `v0.2.0-django-rebuild`，2026-12-30）
+- **现行代码**：`django/`（Django 5.2 LTS + Python 3.14 + HTMX）
+- **重构前旧栈**：`backend/`、`frontend/`、`docker/`（FastAPI + Vue，冻结于 `v0.1.0-fastapiadmin-maintenance`，仅作对照保留，不参与当前开发）
 
-✅ **骨架轮与辅导工作台深化轮均已完成**，进入「方法论真实内容录入」阶段。
-方案见 [`docs/wheel-first-方案-20261125.md`](docs/wheel-first-方案-20261125.md)（骨架轮）与
-[`docs/wheel-first-方案-20261126-辅导工作台深化.md`](docs/wheel-first-方案-20261126-辅导工作台深化.md)（深化轮）。
+## 阶段进度
 
-| 阶段 | 状态 |
-|---|---|
-| 复用调研与拆分（P1-P4） | ✅ 完成 |
-| 实施计划 | ✅ 完成（两轮合计 17 Task：骨架轮 8 Task（Task 1–7 完成，Task 8 语音链路后置）+ 深化轮 9 Task） |
-| walking skeleton（骨架） | ✅ Task 1–7 完成（骨架端到端验收 + 可迁移性二次验收已通过） |
-| 辅导工作台深化轮 | ✅ Task 1–9 完成（金路径 14 步全 ✓；门禁 A/B、前端、可迁移性全绿） |
-| **简历档案与作业面轮** | ✅ Task 1–6 全完成（金路径 **19 步**全 ✓）；Stage 2 语音链路已落地（**待接真实 ASR 端点与密钥**，验收路径已备好） |
-| **首轮深度沟通（firstcall）** | ✅ Task 1–5 完成（`pilot_kit` 阶段门通过）：案件详情新增「首轮沟通」页签（网搜材料 → 生成 20 点要点/4 必确认/结构化话术 → 逐点判定与确认）；使用与验收见 [`docs/firstcall/使用与验收.md`](docs/firstcall/使用与验收.md) |
-| 方法论真实内容录入 | ⏸ 后置 |
-| 语音链路（可插拔 ASR） | ✅ **默认云端** OpenAI 兼容转写；本地 FunASR 保留可切位（`ASR_PROVIDER=funasr`）—— 适配器见 `backend/app/plugin/module_coach/recording/asr/` |
+项目按 phase 推进，每个 phase 都有结果契约、验收证据与阶段门（证据台账在本地 vc-ymode，仓库内落盘为设计/计划/审查文档）：
 
-已登记的残余项（真债 / 残余风险 / 有意设计 / 底座债 / 后置）见
-[`docs/遗留债清单.md`](docs/遗留债清单.md) —— 验收结论见
-[`docs/骨架验收清单.md`](docs/骨架验收清单.md)。
+| 日期 | 阶段（phase） | 交付内容 | 阶段门 |
+|---|---|---|---|
+| 2026-12-26 | `first-deep-call` | 首轮深度沟通要点初版（旧 FastAPI 栈验证） | ✅ `pilot_kit` |
+| 2026-12-26 | `django-rebuild` | Django 5.2 新工程：11 域模型与迁移、accounts / 行级 `data_scope` / 只追加审计、Unfold 后台、顾问工作台页面骨架 | ✅ `toolchain` |
+| 2026-12-26 | `firstcall-chain` | 首轮深度沟通转化 **5 节点链路**（简历分析 → 网搜事实 → 动力/阻力分析 → 沟通要点 → 结构化话术），成为案件主流程 | ✅ `deliverable` |
+| 2026-12-28 | `lead-mining` / `lead-mining-fetch` | 职位线索挖掘：导入（粘贴 / CSV / JSON / HTML / 链接）→ AI 全网比对还原匿名雇主 → 确认/排除 → 一键转案件；支持猎聘「猎头发布」低频实抓 | ✅ `deliverable` |
+| 2026-12-28 | `outreach` | 多轮个性化触达工作台：固定 4 轮节奏（D1 邮件 → D3 社交 → D5 邮件 → D7 邮件）生成、人工编辑确认、外发或标记已发、回复/拒绝记录，直到拿到电话 | ✅ `deliverable` |
+| 2026-12-28 | `outreach-lookup` | 自动查找联系方式：A 公开网页 / B 第三方数据 / C 社交检索三路候选，带来源与原文链接，人工采纳或忽略 | ✅ `deliverable` |
+| 2026-12-30 | `audit-remediation` | 安全整改 F1–F3：默认关闭注册、SMTP TLS 强制校验、长任务并发闸；搜索服务商状态展示 + 代码审计报告 | ✅ `toolchain` |
+| 2026-12-30 | 发布 `v0.2.0-django-rebuild` | 版本号 `0.1.0 → 0.2.0`（`django/pyproject.toml` / `django/hrp/__init__.py` / `django/uv.lock`），全量 **419** 条测试通过 | — |
 
-## 技术栈
+> 当前阶段门：`toolchain`（工具链就绪：Django 新栈可运行、可测试、可验收）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
-| 层 | 选型 | 理由 |
+## 功能范围（能做什么）
+
+### 已交付、可在工作台使用
+
+1. **职位线索挖掘**（`/leads/`、`/leads/import/`、`/leads/<pk>/`）
+   - 导入猎聘「猎头发布」匿名职位（粘贴 / CSV / JSON / HTML 快照 / 链接导入，去重与整批校验）；
+   - 触发 AI 全网比对：确定性 JD 特征 + 多查询搜索 + 服务端规则分 + LLM 候选对齐，还原候选雇主（置信度、匹配分、命中点、证据链接，可多家）；
+   - 顾问确认 / 排除 / 手工确认雇主后，一键转为带 JD 的案件进入主流程。
+2. **案件与首轮深度沟通 5 节点链路**（`/cases/`、`/cases/<pk>/`）
+   - 节点 ① 简历分析 → ② 网搜事实（网搜 / 内线材料，带可信度）→ ③ 动力/阻力分析（10 动力 + 10 阻力 + 4 项收尾必确认）→ ④ 沟通要点 → ⑤ 结构化话术 → 最终结果区；
+   - 每个节点有显式输入快照与结构化输出、按版本落库；上游重新生成会使下游标记过期；话术逐点可判定（命中 / 排除 / 待确认 + 强度 + 原话证据）；
+   - 社交平台公开主页线索检索（通过 Maigret 子进程，只作候选不写事实）。
+3. **多轮个性化触达**（`/outreach/`、`/outreach/new/`、`/outreach/<pk>/`）
+   - 目标人选（姓名 / 公司 / 职位 / 邮箱 / 领英 / GitHub）+ 至少一条已知事实素材；
+   - 服务端生成固定 4 轮节奏结构，模型只填内容并逐条对齐到事实来源（可追溯）；人工编辑、确认、发送（或标记已发）、记录回复/拒绝/拿到电话；
+   - 拿到电话即闭环：记录电话、停止剩余待发轮次。
+4. **自动查找联系方式**（触达目标详情页）
+   - **A 公开网页**：读取贴入的公网页面 + 搜索网关候选页，从页面明示内容抽取邮箱 / 电话 / 领英 / GitHub / 其他社交外链（不猜测、不拼接、不枚举；社交平台站内页不抓取，只归一为待确认候选；复用 SSRF 防护）；
+   - **B 第三方数据**：可插拔 `pdl`（People Data Labs）/ 通用 HTTP JSON 网关 / `fake`（仅显式启用）；未配置时给出可读提示，绝不回退假数据；
+   - **C 社交检索**：复用 Maigret 子进程按英文用户名检索；
+   - 结果只作为候选（带来源与原文链接），由顾问人工采纳 / 忽略；采纳电话即走「已拿电话」闭环。
+5. **通用底座**
+   - 账号 / 团队 / 行级数据范围（`data_scope` 1 本人 / 2 本组及以下 / 3 全部）、只追加审计日志（记录登录失败与权限拒绝，不落密码）、Unfold 管理后台（仅 staff）。
+
+### 模型与页面骨架已就绪（业务闭环待深化）
+
+- `rubric`（评分表版本列表 `/rubric/`）、`diagnosis`、`callprep`、`recording`、`verdict`、`feedback`：领域模型、迁移与后台管理已落库；
+- 案件下的 6 步面试骨架（建档 → 诊断 → 提纲 → 沟通 → 判定 → 反馈，`/htmx/cases/<pk>/step/<step>/`）为骨架态；
+- `recording` 录音与多轮辅导闭环、真实方法论（rubric）内容录入为后置项。
+
+## 架构图
+
+### 系统架构
+
+```mermaid
+flowchart TB
+    B["浏览器（顾问 / 管理员）"]
+
+    subgraph APP["Django 5.2 应用（django/）"]
+        WB["工作台 hrp.workbench<br/>Django 模板 + HTMX + Alpine"]
+        AD["Unfold 管理后台 /admin/<br/>django-allauth /accounts/"]
+        SVC["服务层 services<br/>数据范围校验 · 状态机 · 版本快照 · 对齐校验"]
+        DOM["领域模型（14 个本地 app）<br/>accounts · audit · rubric · cases · diagnosis<br/>callprep · recording · verdict · firstcall<br/>leads · outreach · feedback · integrations · workbench"]
+        INT["外部集成适配器<br/>LLM（integrations/llm.py）<br/>长任务并发闸（integrations/long_tasks.py）"]
+        SRCH["搜索适配器 leads/search_providers.py<br/>Fake 夹具 / 通用 HTTP JSON / Bocha"]
+        LK["联系方式查找 outreach/lookup_*.py<br/>A 公开网页 · B 第三方（PDL / HTTP JSON） · C Maigret"]
+        MAIL["邮件发送 outreach/sender.py<br/>默认关闭 · SMTP + TLS"]
+    end
+
+    subgraph DATA["数据与外部依赖"]
+        DB[("数据库<br/>本地/测试 SQLite · 生产 PostgreSQL")]
+        CACHE[("共享缓存<br/>本地/测试 LocMem · 生产 Redis")]
+        LLMGW["LLM 网关（OpenAI 兼容）"]
+        EXTS["外部搜索 API / 公开网页 / SMTP"]
+    end
+
+    B -->|HTTP| WB
+    B -->|HTTP| AD
+    WB --> SVC
+    AD --> DOM
+    SVC --> DOM
+    SVC --> INT
+    SVC --> SRCH
+    SVC --> LK
+    SVC --> MAIL
+    DOM --> DB
+    INT --> CACHE
+    INT --> LLMGW
+    SRCH --> EXTS
+    LK --> EXTS
+    MAIL --> EXTS
+```
+
+### 核心业务主链路
+
+```mermaid
+flowchart LR
+    L["职位线索挖掘 /leads/<br/>导入匿名职位 → AI 比对 → 确认雇主"] -->|一键转案件| C["案件 /cases/"]
+    C --> F["首轮深度沟通 5 节点链路<br/>① 简历分析 → ② 网搜事实<br/>→ ③ 动力/阻力分析 → ④ 沟通要点 → ⑤ 结构化话术"]
+    O["多轮个性化触达 /outreach/<br/>4 轮节奏：D1 邮件 → D3 社交 → D5 邮件 → D7 邮件"] -->|自动查找联系方式| P["A 公开网页 / B 第三方数据 / C 社交检索"]
+    P -->|人工采纳电话| D["已拿电话 → 停止剩余轮次"]
+```
+
+## 技术栈与实现方式
+
+| 层 | 选型 | 说明 |
 |---|---|---|
-| 底座 | [FastapiAdmin](https://github.com/fastapiadmin/FastapiAdmin) (MIT) | 实测 1240 pytest / 97% 行覆盖；自带 RBAC、部门、操作日志、代码生成器 |
-| 后端 | Python 3.12 + FastAPI 0.138 + SQLAlchemy 2.0 | 与 FunASR 语音栈同运行时 |
-| 前端 | Vue 3.5 + Vite 7 + Element Plus 2.14 + TS 6 | 中文团队最熟，底座原生 |
-| 数据库 | PostgreSQL 16（与底座默认 MySQL 的取舍见方案 §15.4） | pgvector 支持向量检索 |
-| LLM 网关 | [LiteLLM](https://github.com/BerriAI/litellm) (MIT) | 路由/成本统计/fallback，换模型不改业务代码 |
-| 语音 | **可插拔 ASR 适配器**：默认云端 OpenAI 兼容转写（零新增依赖）／本地 [FunASR](https://github.com/modelscope/FunASR) 可切 | 中文 ASR 事实标准（含 VAD+标点+说话人分离）；选本地时需 torch + 权重（~2GB+，**商用许可待核**），故默认走云端 |
-| 容器 | Docker Compose | **可迁移性**：本地与 Linux 云主机同一套拓扑 |
+| 语言 / 运行时 | Python 3.14 + [uv](https://docs.astral.sh/uv/) | 依赖锁定 `django/uv.lock` |
+| Web 框架 | **Django 5.2.20 LTS** | 项目结构源自 cookiecutter-django，14 个本地 app 位于 `django/hrp/` |
+| 页面 | Django 模板 + **HTMX** + Alpine | 顾问工作台；无前端构建链，静态资源 WhiteNoise |
+| 后台 | django-unfold 0.113 | `/admin/`，与工作台共用 `accounts.User` |
+| 认证 | django-allauth（含 MFA）+ argon2 | `/login/` 为工作台入口，`/accounts/` 保留 |
+| 数据 | SQLite（本地/测试，默认）· PostgreSQL（生产，`DATABASE_URL`） | `ATOMIC_REQUESTS=True` |
+| 缓存 | LocMem（本地/测试）· Redis（生产，django-redis + hiredis） | 长任务并发槽与缓存 |
+| LLM | 可插拔 OpenAI 兼容网关 | 默认 `FakeLLMClient`（本地无密钥可端到端验收）；配置 `HRP_LLM_BASE_URL` 切真实网关；仅用标准库 `urllib`，错误信息不携带密钥/响应正文 |
+| 搜索 | 可插拔搜索适配器 | 默认 `FakeSearchProvider`（夹具）；通用 HTTP JSON 网关；内置 Bocha（博查）网页搜索 |
+| 第三方联系方式 | 可插拔适配器 | `pdl` / 通用 HTTP JSON / `fake`（仅显式启用）；未配置时明确提示，不回退假数据 |
+| 社交检索 | Maigret 子进程（可选） | `HRP_MAIGRET_BIN` 指向可执行文件；项目不捆绑依赖 |
+| 邮件发送 | 默认关闭，显式开启后走 stdlib `smtplib` | `HRP_OUTREACH_SEND_ENABLED=1` 且 SMTP 配置齐全才启用；SMTP 密码只从环境变量读、不落库、不打印；开启 TLS 使用系统默认 CA 上下文 |
+| 长任务保护 | 共享缓存槽并发闸 | `django/hrp/integrations/long_tasks.py`：`cache.add` + TTL，默认最多 2 个并发，满则 HTTP 429 |
+| 质量工具 | pytest-django · ruff · djlint · mypy(django-stubs) | 见「验收与质量门」 |
+
+**关键实现约定**
+
+- **行级数据范围**：`accounts/scoping.py` 统一过滤（`ScopedQuerySet.for_user`），业务写操作只经 `services`（范围校验 + 审计）；越权详情 403、不可见列表为空。
+- **只追加审计**：`audit.AuditLog` 禁改禁删，记录 actor / action / object / 时间 / request_id；登录失败与权限拒绝写审计且不落密码。
+- **可追溯对齐**：AI 输出（首轮要点、话术、线索候选、触达文案）必须挂回输入来源（`S1..Sn` 或事实素材）；服务端做结构/对齐校验，模型输出不合规不落库（502）。
+- **安全默认值**：配置全部走环境变量（无硬编码密钥）；默认关闭公开注册；生产设置缺少 `DJANGO_SECRET_KEY` / `DATABASE_URL` 启动即报错。
+
+## 快速开始
+
+```bash
+cd django
+uv sync
+uv run python manage.py migrate
+uv run python manage.py seed_demo      # 幂等种子：2 团队 / 3 用户 / 2 案件 / 1 评分表版本
+uv run python manage.py runserver 8000
+```
+
+打开 <http://127.0.0.1:8000/>，未登录会跳转到 `/login/`。演示账号（仅本地种子，`demo-pass-12345`，可用 `HRP_DEMO_PASSWORD` 覆盖）：
+
+| 用户名 | 数据范围 |
+|---|---|
+| `demo_consultant` | 仅本人（scope=1） |
+| `demo_lead` | 本小组及以下（scope=2） |
+| `demo_admin` | 全部（scope=3，staff + superuser，可进 `/admin/`） |
+
+完整运行说明（页面路由、配置项、本地 `.env` 自动加载、隔离验收命令）见 [`django/README.md`](django/README.md)。
+
+## 验收与质量门（v0.2.0 时点）
+
+```bash
+cd django
+uv run pytest -q                                        # 419 passed
+uv run ruff check --no-fix . && uv run ruff format --check .
+DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
+DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigrations --check --dry-run
+```
+
+隔离金路径脚本（在仓库根目录执行，各自起临时 SQLite / 假网关，不碰 `django/db.sqlite3`）：
+
+| 脚本 | 覆盖 |
+|---|---|
+| `scripts/verify_django_skeleton_flow.sh` | 骨架主流程（20 checks） |
+| `scripts/verify_firstcall_chain_flow.sh` | 首轮深度沟通 5 节点链路（19 checks） |
+| `scripts/verify_lead_mining_flow.sh` | 职位线索挖掘（14 checks） |
+| `scripts/verify_outreach_flow.sh` | 多轮个性化触达（18 checks） |
+| `scripts/verify_outreach_lookup_flow.sh` | 自动查找联系方式（14 checks） |
+
+安全与健壮性审计结论见 [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md)。
+
+## 文档索引
+
+**现行工程文档**
+
+- [`django/README.md`](django/README.md) —— Django 新工程运行说明（冷启动、演示账号、路由、配置、测试）
+- [`django/DESIGN.md`](django/DESIGN.md) —— 设计契约（视觉方向、tokens、各业务页面 Signature 元素）
+- [`docs/README.md`](docs/README.md) —— 项目地图（研究 / 设计 / 计划 / 审查索引）
+- [`docs/decisions.md`](docs/decisions.md) —— 决策记录（append-only）
+- [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md) —— 代码与安全审计报告
+
+**各模块「使用与验收」（含主流程步骤、负例、已知边界）**
+
+- [`docs/firstcall/使用与验收.md`](docs/firstcall/使用与验收.md) —— 首轮深度沟通要点（旧栈初版口径）
+- [`docs/firstcall-chain/使用与验收.md`](docs/firstcall-chain/使用与验收.md) —— 首轮深度沟通 5 节点链路
+- [`docs/leads/使用与验收.md`](docs/leads/使用与验收.md) —— 职位线索挖掘
+- [`docs/outreach/使用与验收.md`](docs/outreach/使用与验收.md) —— 多轮个性化触达
+- [`docs/outreach/自动查找使用与验收.md`](docs/outreach/自动查找使用与验收.md) —— 自动查找联系方式
+
+**设计与计划文档**
+
+- [`docs/plans/2026-12-26-django-rebuild-design.md`](docs/plans/2026-12-26-django-rebuild-design.md) —— Django 新工程顶层设计（11 域模型、权限、审计、数据流）
+- [`docs/plans/2026-12-26-firstcall-chain-design.md`](docs/plans/2026-12-26-firstcall-chain-design.md) —— 首轮深度沟通 5 节点链路设计
+- [`docs/plans/2026-12-28-lead-mining-design.md`](docs/plans/2026-12-28-lead-mining-design.md) —— 职位线索挖掘设计
+- [`docs/plans/2026-12-28-outreach-design.md`](docs/plans/2026-12-28-outreach-design.md) —— 多轮触达设计
+- [`docs/plans/2026-12-28-outreach-lookup-design.md`](docs/plans/2026-12-28-outreach-lookup-design.md) —— 自动查找联系方式设计
+- [`docs/research/2026-12-26-refactor-from-scratch-recompare.md`](docs/research/2026-12-26-refactor-from-scratch-recompare.md) —— 技术栈再对比与重构蓝图
 
 ## 目录结构
 
 ```
 hr-p/
-├── docs/                 # 方案文档与实施计划
-│   ├── fastapiadmin/     # 底座设计规范（DESIGN-SPEC / COVERAGE-PLAN，前端必须遵循）
-│   └── 迁移到Linux云主机.md
-├── backend/              # FastapiAdmin 后端（业务模块在 app/plugin/ 下）
-├── frontend/web/         # FastapiAdmin 前端
-├── docker/               # compose 与环境模板（dev / prod 两套）
-│   └── fastapiadmin/     # 底座自带 compose（留作参考）
-├── rubric/               # ★ 方法论 YAML（业务资产，卷挂载，不烘进镜像）
-├── eval/                 # ★ 评测集（效果基线）
-├── scripts/              # 运维脚本（setup-local.sh 等）
-└── Makefile              # 命令别名：make dev / make test
+├── django/                  # ★ 现行工程（Django 5.2 LTS）
+│   ├── config/              # settings（base/local/production/test）、urls、wsgi
+│   ├── hrp/                 # 14 个业务 app + workbench + DESIGN.md
+│   ├── tests/               # pytest 测试（419 条）
+│   └── pyproject.toml       # 依赖、ruff / pytest / mypy 配置
+├── docs/                    # 决策、设计、计划、调研、审查、复盘与各模块使用与验收
+├── scripts/                 # 隔离验收脚本、假网关（LLM / 第三方查找）、UI 审计
+├── rubric/ · eval/ · skills/# 方法论 YAML、评测集（脱敏标注）、Skill 资产（历史沉淀）
+├── backend/ · frontend/ · docker/  # 旧 FastAPI 栈（冻结于 v0.1.0，仅作对照）
+└── README.md
 ```
-
-## 开发环境准备
-
-当前开发机为 macOS（Apple M4 / 16GB），**仅用于开发**，部署目标为 Linux 云主机。
-
-```bash
-# 0. 一键准备（检查 Docker/uv/pnpm，生成带真实密钥的本地环境文件）
-bash scripts/setup-local.sh
-
-# 1. Docker Desktop（含 compose v2）—— 可迁移性验证的前提，必装
-#    注意：Docker Desktop 的 CLI 在 ~/.docker/bin，不在默认 PATH。
-#    setup-local.sh 会自动补 PATH 并提示把下面这行写进 ~/.zshrc：
-#    export PATH="$HOME/.docker/bin:$PATH"
-
-# 2. Python 3.12（用 uv 管理，不动系统 Python）
-curl -LsSf https://astral.sh/uv/install.sh | sh
-uv python install 3.12
-
-# 3. pnpm（Node 自带 corepack，零额外安装）
-corepack enable && corepack prepare pnpm@9.15.3 --activate
-```
-
-### 环境文件（都不含可提交的真实密钥）
-
-| 文件 | 入库 | 用途 |
-|---|---|---|
-| `docker/.env.development.example` | ✅ | compose 栈变量模板 |
-| `docker/.env.development` | ❌ | compose 栈真实变量（含 `SECRET_KEY`），由 setup 脚本生成 |
-| `backend/env/.env.dev.example` | ✅ | 本机直跑后端的变量模板 |
-| `backend/env/.env.dev` | ❌ | 本机直跑后端的真实变量，由 setup 脚本生成 |
-| `django/.env.example` | ✅ | Django 本地真实环境变量模板（LLM / 博查等，不含 Key） |
-| `django/.env` | ❌ | Django 本地真实环境变量（含 Key），`config.settings.local` 自动加载，绝不提交 |
-| `frontend/web/.env*` | ✅ | Vite 前端配置（只有公开的 `VITE_*` 变量） |
-
-> Django 本地真实配置写进 `django/.env`（从 `django/.env.example` 复制，建议 `chmod 600`）：`config.settings.local` 会自动加载，无需每次 export；进程环境变量优先于 `.env`。`pytest` 使用 `config.settings.test` 不加载；隔离验收脚本会自动设置 `HRP_DISABLE_LOCAL_ENV=1` 跳过加载；手动强制 Fake/隔离时也可设 `HRP_DISABLE_LOCAL_ENV=1`。
-
-> **变量名必须与底座 `backend/app/config/setting.py` 一致**：
-> 数据库用 `DATABASE_TYPE` / `DATABASE_HOST` / `DATABASE_PORT` / `DATABASE_USER` /
-> `DATABASE_PASSWORD` / `DATABASE_NAME`，**不是** `DB_TYPE` / `DB_HOST`（写错不报错，只会静默回落默认值）。
-
-## 开发命令
-
-```bash
-# ---- 整套栈（推荐：与生产同构）----
-make dev                              # docker compose up -d + ps
-docker compose -f docker/docker-compose.dev.yaml logs -f backend
-docker compose -f docker/docker-compose.dev.yaml down
-
-# ---- 本机直跑（需要先起 PG + Redis）----
-cd backend && uv sync --extra postgres && uv run main.py run --env=dev
-cd frontend/web && pnpm install && pnpm dev     # http://localhost:9527
-
-# ---- 测试 ----
-make test                             # 后端 pytest + 前端 vitest
-make collect                          # 只收集后端用例（验证依赖装对）
-```
-
-后端首次启动会自动建表并灌种子数据（底座 `init_db` 行为），**不需要手工跑迁移**。
-
-## 启动与验收
-
-> ⚠️ 下面「起栈」命令起的是**骨架轮**的 compose 镜像。若要验收**深化轮**的端点，
-> 请用**本机后端**（跑最新代码）并把 `HRP_BACKEND_ROOT_URL` 指过去 —— 见「验收入口」。
-
-### 起栈
-
-```bash
-export PATH="$HOME/.docker/bin:$PATH"          # Docker Desktop 的 CLI 不在默认 PATH
-docker compose -f docker/docker-compose.dev.yaml up -d --build
-docker compose -f docker/docker-compose.dev.yaml ps   # 4 个服务都 healthy 才算起好
-```
-
-- 后端：`http://localhost:8001`（接口在 `/api/v1`，文档在 `/docs`）
-- 前端：`http://localhost:9527`
-- 方法论资产 `rubric/*.yaml` 以**只读卷**挂到容器内 `/app/rubric`（不烘进镜像，改完重启后端即可生效）
-
-### 假 LLM 网关（仅本地验收用，绝不进生产）
-
-骨架的诊断链路**必须真的调一次模型**才能验收。本机没有真实网关，所以仓库里带了一个
-**只用 Python 标准库**的假网关：
-
-```bash
-python3 scripts/mock_llm_gateway.py --port 9099      # OpenAI 兼容：POST /v1/chat/completions
-```
-
-它按提示词内容分流「简历结构化抽取」「简历诊断」「沟通提纲」「沟通草稿抽取」四种场景，返回**合法但编造**的 JSON
-（维度 key 取自 `rubric/resume/v1.yaml` 的真实 key）。**它返回的简历内容是编的，不能用于任何业务判断。**
-
-### 假 ASR 网关（仅本地验收用，绝不进生产）
-
-语音链路（录音 → 转写 → 抽草稿 → 顾问确认）同样**必须真的过一次 ASR 协议**才算跑通，
-所以仓库里还有第二个**只用 Python 标准库**的假网关：
-
-```bash
-python3 scripts/mock_asr_gateway.py --port 9098      # OpenAI 兼容：POST /v1/audio/transcriptions
-```
-
-它把音频转写成一段固定的编造文本（带 `[mock-asr]` 标记），按 `verbose_json` 返回 `text` / `duration` / `segments`。
-另有两个故障开关，用来覆盖后端适配器的分支：`--no-verbose`（对 `response_format=verbose_json` 回 400 → 验证降级重试）、
-`--fail`（回 500 → 验证「失败但材料仍在库」）。**它返回的转写内容是编的，不能用于任何业务判断。**
-
-让后端指过去（只改配置，不改代码）：
-
-```bash
-# 本机直跑：
-#   ASR_BASE_URL=http://127.0.0.1:9098/v1
-#   ASR_MODEL=mock-asr
-#   ASR_API_KEY=mock-asr-key
-# 容器访问：ASR_BASE_URL=http://host.docker.internal:9098/v1
-```
-
-让后端容器指向它（`docker/.env.development` 是本地文件，已被 gitignore）：
-
-```bash
-# docker/.env.development 里改三行，然后重启后端容器
-#   OPENAI_BASE_URL=http://host.docker.internal:9099/v1
-#   OPENAI_MODEL=mock-llm-gateway
-#   LLM_MODEL=mock-llm-gateway
-docker compose -f docker/docker-compose.dev.yaml up -d backend
-```
-
-> `host.docker.internal` 在 Docker Desktop 上原生可用；Linux 上 compose 已给 backend 服务配了
-> `extra_hosts: ["host.docker.internal:host-gateway"]`（见 `docker/docker-compose.dev.yaml`）。
-
-### 改方法论（rubric）并让它生效
-
-方法论 = **一个版本 = 一个 YAML = 一套维度 + 档位标准 + 出处**（`rubric/<scene>/v<n>.yaml`）。
-场景（scene）目前只有 `resume` 与 `call` 两个标签；**内容真正影响产品的地方只有 `resume` 场景**：
-诊断读它的当前生效版，沟通提纲读「诊断报告那一版」，采纳反馈按它的维度归属。
-（`call` 场景写了**不生效** —— 只有方法论查看页/技能包编译会碰它，详见 `docs/遗留债清单.md` A15。）
-
-改方法论的三步：
-
-```bash
-# ① 写/改 rubric/resume/v<n+1>.yaml（维度权重之和必须 = 1.0；source_ref 必填）
-# ② 重启假 LLM 网关 —— 它默认取「版本号最大」的那份方法论，不重启会对不上维度
-./scripts/dev_stack.sh restart
-# ③ 发布并验证（金路径第 ③ 步会自动发布最大版本，并断言「发布记录版本号 == 文件名版本号」）
-HRP_BACKEND_ROOT_URL=http://127.0.0.1:8001 ./scripts/verify_skeleton_flow.sh
-```
-
-也可以只发布不跑金路径：
-
-```bash
-curl -X POST http://127.0.0.1:8001/api/v1/coach/rubric/publish \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"scene":"resume","file_path":"resume/v2.yaml"}'
-```
-
-> ⚠️ **维度 key 换了，历史采纳率不会跟着换**：采纳率按 `dimension_key` 聚合，换版后
-> `by_dimension` 会**同时出现新旧 key**，`by_version` 能区分是哪一版产生的行 —— 这是有意的
-> （证据不许丢），看数时**按 by_version 切**，别把新旧 key 加在一起算。
-
-### 本地开发栈（一键起停）
-
-四个进程凑成一个能干活的环境：假 LLM 网关（9099）· 假 ASR 网关（9098）· 后端（8001）· 前端 dev（9528）。
-
-```bash
-./scripts/dev_stack.sh start     # 缺哪个起哪个（已在跑的跳过）
-./scripts/dev_stack.sh status    # 四个服务的 pid / 端口 / 健康
-./scripts/dev_stack.sh stop      # 只停本脚本起过的进程（pid 文件 + 命令行双重校验）
-./scripts/dev_stack.sh restart   # 四个一起重起
-```
-
-- **端口可用环境变量改**：`HRP_DEV_BACKEND_PORT` / `HRP_DEV_FRONTEND_PORT` /
-  `HRP_DEV_MOCK_LLM_PORT` / `HRP_DEV_MOCK_ASR_PORT`；日志与 pid 落在 `${TMPDIR}/hrp-dev-stack/`（不进仓库）。
-- 前端端口**默认 9528**：9527 常被 Docker Desktop 占着，vite 会自动跳端口 → URL 会变。
-- **`restart` 能顺手消掉「代理僵死连接」**：后端重启后 vite 代理会返回 500（页面报「服务器繁忙」），
-  重起 vite 即可（详见下方排障段）。
-
-### 验收入口
-
-```bash
-# ① 可迁移性检查（不需要起栈；13 个检查点逐条实现，退出码非 0 = 不过）
-./scripts/verify-portability.sh
-
-# ② 金路径（对着真实运行的后端跑 19 步，每步都有可判定的断言）
-export HRP_BACKEND_ROOT_URL=http://localhost:8002   # ⚠️ 见下方说明
-export HRP_USERNAME=admin HRP_PASSWORD='<你的口令>'    # 或 export HRP_TOKEN=<access_token>
-export HRP_EXPECT_MODEL=mock-llm-gateway
-./scripts/verify_skeleton_flow.sh
-
-# ③ 首轮深度沟通一键验收（自起假网关 + 隔离 SQLite 后端，跑 10 步金路径）
-bash scripts/verify_firstcall_flow.sh
-```
-
-> **第 ⑲ 步（录音路径）需要后端配好 ASR**：本地可用上面的假 ASR 网关（`ASR_BASE_URL=http://127.0.0.1:9098/v1`）；
-> 接真实服务商时把 `ASR_BASE_URL` / `ASR_MODEL` / `ASR_API_KEY` 指过去即可 —— **断言与服务商无关**。
-> 没配 ASR 时第 ⑲ 步会红并报出失败原因（材料仍在库，可重传），**不会让前 18 步的结论失真**。
-
-> ⚠️ **`HRP_BACKEND_ROOT_URL` 要指向本机后端（8002），不是 compose 栈（8001）**：
-> compose 的 `hrp-backend` 容器跑的是骨架轮构建的镜像，**不含深化轮新增的端点** →
-> 打在 8001 上会表现为「新端点 404」的假象。
-
-### 排障：页面报「服务器繁忙，请稍后重试」
-
-**先看后端日志有没有那条请求**：
-
-```bash
-curl -s -o /dev/null -w "直连后端 HTTP %{http_code}\n" http://127.0.0.1:8001/api/v1/monitor/health/check
-curl -s -o /dev/null -w "走前端代理 HTTP %{http_code}\n" http://localhost:9528/api/v1/monitor/health/check
-```
-
-- **直连 200、代理 500，且后端日志里查不到请求** → vite dev server 的代理持有后端**重启前**的
-  keep-alive 连接（僵死）→ **重启前端 dev server**（`node node_modules/vite/bin/vite.js --mode development --port 9528`）
-  或直接 `./scripts/dev_stack.sh restart` 即恢复。这不是产品缺陷，但会让「页面打不开」看起来像功能坏了。
-- **代理 500 且后端日志有请求** → 是后端自己的错，看后端日志里的异常。
-
-**怎么拿到 token**（脚本第 ② 步需要，二选一）：
-
-- **a) 让脚本自己登录**：dev 环境底座自带「docs 豁免」—— Referer 以 `docs`/`redoc` 结尾时跳过滑块验证码
-  （`backend/app/modules/system/auth/service.py` 的 `login_from_docs` 分支，**仅非生产环境生效**）：
-  `export HRP_USERNAME=admin HRP_PASSWORD='<口令>'`
-- **b) 自己贴 token**：浏览器登录后从 devtools 里复制 `access_token`，`export HRP_TOKEN=<token>`。
-  **生产环境没有豁免，只能走这条路。**
-
-逐条验收结论见 [`docs/骨架验收清单.md`](docs/骨架验收清单.md)（分「脚本自动验证」与「人工确认」两类）。
 
 ## 版本管理
 
 - 分支：`main`（始终可运行）/ `feat/*` / `spike/*` / `fix/*`
-- 提交：Conventional Commits，每个 Task 完成后立即提交
-- 里程碑 tag：`v0.1.0-skeleton` → `v0.2.0-rubric` → `v0.3.0-diagnosis` → `v0.4.0-voice`
+- 提交：[Conventional Commits](https://www.conventionalcommits.org/)
+- 已发布 tag：
+  - `v0.2.0-django-rebuild`（2026-12-30）—— Django 重建里程碑：Django 新栈、首轮深度沟通 5 节点链路、线索挖掘、触达与自动查找、Bocha 搜索、F1–F3 安全整改
+  - `v0.1.0-fastapiadmin-maintenance`（2026-12-26）—— 旧 FastAPI 栈维护基线（重构前冻结）
+  - `v0.0.1-scaffold` / `v0.0.1-scaffold.1`（2026-11-25）—— 早期骨架
 
 ## 不可提交的内容
 
-`.gitignore` 已排除：**密钥**（`.env*`）、**业务敏感数据**（简历/录音/转写，`.gitignore` 的 `data/`、`uploads/`、`recordings/`）、评测集原始简历文件。
+`.gitignore` 已排除：**密钥**（`.env`、`django/.env` 等）、**业务敏感数据**（简历 / 录音 / 转写，`data/`、`uploads/`、`recordings/`）、评测集原始简历文件。模板文件（`.env.example`）只放占位符。
 
 > 简历与通话录音含个人信息，一律不入 Git。评测集只保留**脱敏后的期望标注**。
 
 ## License
 
-底座 FastapiAdmin 为 MIT 许可，保留其版权声明。本项目为私有业务系统。
+`django/pyproject.toml` 声明 `Not open source`；旧栈底座 FastapiAdmin（MIT）的版权声明予以保留。本项目为私有业务系统，仓库公开可见不代表授予开源许可。
