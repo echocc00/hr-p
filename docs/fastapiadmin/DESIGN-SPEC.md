@@ -496,20 +496,20 @@ node scripts/design-tokens/generate.mjs
 
 ## 验收材料
 
-- 三端浅色/深色对比：[`docs/brand/three-platform.png`](../docs/brand/three-platform.png)
-- 三端暗色对比：[`docs/brand/dark-consistency.png`](../docs/brand/dark-consistency.png)
-- 三端浅/深验收：[`docs/brand/acceptance.png`](../docs/brand/acceptance.png)
+- 三端浅色/深色对比：[`docs/brand/three-platform.png`](brand/three-platform.png)
+- 三端暗色对比：[`docs/brand/dark-consistency.png`](brand/dark-consistency.png)
+- 三端浅/深验收：[`docs/brand/acceptance.png`](brand/acceptance.png)
 
 ## 与规范的关系
 
-- 界面规范：[`docs/DESIGN-SPEC.md`](../docs/DESIGN-SPEC.md)
-- 品牌规范：[`docs/DESIGN-SPEC.md`](../docs/DESIGN-SPEC.md)
+- 界面规范：[`docs/DESIGN-SPEC.md`](DESIGN-SPEC.md)
+- 品牌规范：[`docs/DESIGN-SPEC.md`](DESIGN-SPEC.md)
 
 ---
 
 ## UI 规范（强制）
 
-所有 Web UI 新增与修改必须遵守 [DESIGN-SPEC.md](../docs/DESIGN-SPEC.md)：布局、间距、断点、表格、移动卡片、弹窗、颜色语义、i18n、提交检查清单。
+所有 Web UI 新增与修改必须遵守 [DESIGN-SPEC.md](DESIGN-SPEC.md)：布局、间距、断点、表格、移动卡片、弹窗、颜色语义、i18n、提交检查清单。
 
 ---
 

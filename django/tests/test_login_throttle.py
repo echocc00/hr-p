@@ -8,6 +8,9 @@ from http import HTTPStatus
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.http import HttpResponse
+from django.test import RequestFactory
+from django.test import override_settings
 
 from hrp.accounts import login_throttle
 
@@ -131,3 +134,110 @@ def test_login_throttle_fails_open_when_cache_unavailable(client):
         assert response.status_code == HTTPStatus.OK
     finally:
         login_throttle.cache = original
+
+
+def test_login_paths_derives_admin_login_path_from_settings():
+    assert "/admin/login/" in login_throttle.login_paths()
+    with override_settings(ADMIN_URL="secret-admin/"):
+        paths = login_throttle.login_paths()
+    assert "/secret-admin/login/" in paths
+    assert "/admin/login/" not in paths
+    assert "/login/" in paths
+    assert "/accounts/login/" in paths
+
+
+@override_settings(ADMIN_URL="secret-admin/")
+def test_middleware_throttles_custom_admin_login_path(monkeypatch):
+    monkeypatch.setenv("HRP_LOGIN_MAX_ATTEMPTS", "1")
+    middleware = login_throttle.LoginRateLimitMiddleware(
+        lambda request: HttpResponse("ok")
+    )
+    request = RequestFactory().post(
+        "/secret-admin/login/",
+        {"username": "root", "password": "bad"},
+        REMOTE_ADDR="203.0.113.10",
+    )
+    login_throttle.record_failure(request, "root")
+    locked = middleware(request)
+    assert locked.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert "登录失败次数过多" in locked.content.decode()
+
+    default_admin = RequestFactory().post(
+        "/admin/login/",
+        {"username": "root", "password": "bad"},
+        REMOTE_ADDR="203.0.113.10",
+    )
+    assert middleware(default_admin).status_code == HTTPStatus.OK
+
+
+def _request_from(remote: str, forwarded: str | None = None):
+    extra = {"REMOTE_ADDR": remote}
+    if forwarded is not None:
+        extra["HTTP_X_FORWARDED_FOR"] = forwarded
+    return RequestFactory().get("/login/", **extra)
+
+
+def test_client_ip_ignores_forwarded_for_from_untrusted_peer():
+    request = _request_from("203.0.113.9", "198.51.100.7")
+    assert login_throttle.client_ip(request) == "203.0.113.9"
+
+
+def test_client_ip_uses_forwarded_for_behind_trusted_proxy():
+    client = login_throttle.client_ip(_request_from("127.0.0.1", "198.51.100.7"))
+    assert client == "198.51.100.7"
+    assert (
+        login_throttle.client_ip(_request_from("::1", "198.51.100.8")) == "198.51.100.8"
+    )
+
+
+def test_client_ip_skips_trusted_proxy_hops_from_right():
+    request = _request_from("127.0.0.1", "198.51.100.7, 203.0.113.5, 127.0.0.1")
+    assert login_throttle.client_ip(request) == "203.0.113.5"
+
+
+@override_settings(TRUSTED_PROXY_IPS="10.0.0.0/8, 192.168.0.0/16")
+def test_client_ip_accepts_cidr_trusted_proxy_config():
+    trusted = _request_from("10.1.2.3", "198.51.100.7")
+    assert login_throttle.client_ip(trusted) == "198.51.100.7"
+    untrusted = _request_from("172.16.0.5", "198.51.100.7")
+    assert login_throttle.client_ip(untrusted) == "172.16.0.5"
+
+
+def test_client_ip_falls_back_when_forwarded_for_is_malformed():
+    request = _request_from("127.0.0.1", "unknown, , not-an-ip")
+    assert login_throttle.client_ip(request) == "127.0.0.1"
+
+
+def test_login_ip_limit_buckets_by_forwarded_client_ip(client, monkeypatch):
+    monkeypatch.setenv("HRP_LOGIN_IP_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("HRP_LOGIN_MAX_ATTEMPTS", "99")
+
+    def _fail(forwarded: str):
+        return client.post(
+            "/login/",
+            {"username": "nobody", "password": "wrong-password"},
+            REMOTE_ADDR="127.0.0.1",
+            HTTP_X_FORWARDED_FOR=forwarded,
+        )
+
+    assert _fail("198.51.100.1").status_code == HTTPStatus.OK
+    assert _fail("198.51.100.2").status_code == HTTPStatus.OK
+    assert _fail("198.51.100.1").status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+
+def test_untrusted_peer_cannot_spoof_forwarded_for_to_bypass_ip_limit(
+    client, monkeypatch
+):
+    monkeypatch.setenv("HRP_LOGIN_IP_MAX_ATTEMPTS", "1")
+    monkeypatch.setenv("HRP_LOGIN_MAX_ATTEMPTS", "99")
+
+    def _fail(forwarded: str):
+        return client.post(
+            "/login/",
+            {"username": "nobody", "password": "wrong-password"},
+            REMOTE_ADDR="203.0.113.30",
+            HTTP_X_FORWARDED_FOR=forwarded,
+        )
+
+    assert _fail("1.1.1.1").status_code == HTTPStatus.OK
+    assert _fail("2.2.2.2").status_code == HTTPStatus.TOO_MANY_REQUESTS

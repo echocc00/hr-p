@@ -20,6 +20,7 @@ from hrp.firstcall.constants import MOTIVATION_POINTS
 from hrp.firstcall.constants import RESISTANCE_POINTS
 from hrp.integrations.http import ResponseTooLargeError
 from hrp.integrations.http import read_limited
+from hrp.integrations.runtime import fake_providers_allowed
 
 
 class LLMError(Exception):
@@ -467,9 +468,15 @@ class OpenAICompatibleClient:
 
 
 def get_llm_client() -> FakeLLMClient | OpenAICompatibleClient:
-    """有 ``HRP_LLM_BASE_URL`` 走真实网关，否则使用本地假模型。"""
+    """有 ``HRP_LLM_BASE_URL`` 走真实网关；未配置时本地/测试回退假模型，生产 fail-closed。"""
     base_url = os.environ.get("HRP_LLM_BASE_URL", "").strip()
     if not base_url:
+        if not fake_providers_allowed():
+            msg = (
+                "未配置真实 LLM 网关（HRP_LLM_BASE_URL）；"
+                "如仅本地演示请显式设置 HRP_ALLOW_FAKE=1"
+            )
+            raise LLMError(msg)
         return FakeLLMClient()
     raw_timeout = os.environ.get("HRP_LLM_TIMEOUT", "30").strip()
     try:

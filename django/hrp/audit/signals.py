@@ -17,7 +17,8 @@ def _meta_from_request(request: Any) -> tuple[str, str | None]:
         return "", None
     raw_request_id = getattr(request, "headers", {}).get("X-Request-ID", "") or ""
     request_id = str(raw_request_id)[:REQUEST_ID_MAX_LENGTH]
-    ip_address = getattr(request, "META", {}).get("REMOTE_ADDR")
+    raw_ip = login_throttle.client_ip(request)
+    ip_address: str | None = None if raw_ip == "unknown" else raw_ip
     return request_id, ip_address
 
 

@@ -159,6 +159,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#middleware
 MIDDLEWARE = [
+    "hrp.integrations.proxy_headers.TrustedProxyHeadersMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "hrp.integrations.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
@@ -258,6 +259,10 @@ EMAIL_TIMEOUT = 5
 # ------------------------------------------------------------------------------
 # Django Admin URL.
 ADMIN_URL = "admin/"
+# 外部服务适配器策略: 本地/测试默认允许 Fake, production.py 默认 fail-closed.
+ALLOW_FAKE_PROVIDERS = env.bool("HRP_ALLOW_FAKE", default=True)
+# 可信反向代理 (用于解析 X-Forwarded-For 客户端 IP; 支持单 IP 或 CIDR).
+TRUSTED_PROXY_IPS = env.list("HRP_TRUSTED_PROXY_IPS", default=["127.0.0.1", "::1"])
 # https://docs.djangoproject.com/en/dev/ref/settings/#admins
 ADMINS = [("HRP", "hrp@example.com")]
 # https://docs.djangoproject.com/en/dev/ref/settings/#managers

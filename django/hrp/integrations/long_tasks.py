@@ -27,7 +27,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_CONCURRENCY = 2
 DEFAULT_MAX_PER_USER = 1
-DEFAULT_SLOT_TTL_SECONDS = 300
+# 槽位 TTL 必须大于 gunicorn worker timeout (默认 330s),
+# 否则合法长请求仍在执行时槽位提前过期.
+DEFAULT_SLOT_TTL_SECONDS = 360
 SLOT_KEY_PREFIX = "hrp:long_task:slot:"
 USER_SLOT_KEY_PREFIX = "hrp:long_task:user:"
 _RELEASE_SCRIPT = (

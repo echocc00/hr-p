@@ -1,6 +1,7 @@
 # ruff: noqa: RUF001, RUF003, PLR2004
 from __future__ import annotations
 
+import json
 from http import HTTPStatus
 
 import pytest
@@ -9,6 +10,7 @@ from hrp.accounts.models import DataScope
 from hrp.accounts.models import Team
 from hrp.accounts.models import User
 from hrp.leads import services
+from hrp.leads.importers import MAX_IMPORT_ITEMS
 from hrp.leads.importers import LeadImportError
 from hrp.leads.importers import compute_dedup_key
 from hrp.leads.importers import parse_posts
@@ -347,3 +349,60 @@ def test_unsafe_source_url_scheme_is_rejected(bad_url):
     with pytest.raises(LeadImportError) as exc_info:
         parse_posts(raw, "paste")
     assert "来源链接" in exc_info.value.message
+
+
+def test_paste_import_rejects_more_than_max_items():
+    raw = "\n---\n".join(
+        f"标题：职位{i}\n来源：https://example.com/jobs/{i}\n"
+        f"职位描述：负责量化研究 {i}。"
+        for i in range(MAX_IMPORT_ITEMS + 1)
+    )
+    with pytest.raises(LeadImportError) as exc_info:
+        parse_posts(raw, "paste")
+    assert f"最多 {MAX_IMPORT_ITEMS} 条" in exc_info.value.message
+
+
+def test_csv_import_rejects_more_than_max_items():
+    rows = ["标题,职位描述"]
+    rows.extend(f"职位{i},负责量化研究 {i}。" for i in range(MAX_IMPORT_ITEMS + 1))
+    with pytest.raises(LeadImportError) as exc_info:
+        parse_posts("\n".join(rows), "csv")
+    assert f"最多 {MAX_IMPORT_ITEMS} 条" in exc_info.value.message
+
+
+def test_json_import_enforces_max_items_and_accepts_boundary():
+    def _payload(count: int) -> str:
+        return json.dumps(
+            {
+                "jobs": [
+                    {"title": f"职位{i}", "description": f"负责量化研究 {i}。"}
+                    for i in range(count)
+                ]
+            },
+            ensure_ascii=False,
+        )
+
+    assert len(parse_posts(_payload(MAX_IMPORT_ITEMS), "json")) == MAX_IMPORT_ITEMS
+    with pytest.raises(LeadImportError) as exc_info:
+        parse_posts(_payload(MAX_IMPORT_ITEMS + 1), "json")
+    assert f"最多 {MAX_IMPORT_ITEMS} 条" in exc_info.value.message
+
+
+def test_html_import_rejects_more_than_max_items():
+    graph = [
+        {
+            "@context": "https://schema.org",
+            "@type": "JobPosting",
+            "title": f"职位{i}",
+            "description": f"负责量化研究 {i}。",
+        }
+        for i in range(MAX_IMPORT_ITEMS + 1)
+    ]
+    html = (
+        '<html><head><script type="application/ld+json">'
+        + json.dumps({"@graph": graph}, ensure_ascii=False)
+        + "</script></head><body></body></html>"
+    )
+    with pytest.raises(LeadImportError) as exc_info:
+        parse_posts(html, "html")
+    assert f"最多 {MAX_IMPORT_ITEMS} 条" in exc_info.value.message

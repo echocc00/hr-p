@@ -1,6 +1,7 @@
 # ruff: noqa: RUF001, PLR2004
 from __future__ import annotations
 
+import json
 from http import HTTPStatus
 
 import pytest
@@ -14,6 +15,7 @@ from hrp.audit.models import AuditLog
 from hrp.cases.models import Case
 from hrp.integrations.long_tasks import long_task_slot
 from hrp.leads import services
+from hrp.leads.importers import MAX_IMPORT_ITEMS
 from hrp.leads.importers import LeadImportError
 from hrp.leads.models import EmployerCandidate
 from hrp.leads.models import LeadMatchRun
@@ -546,3 +548,22 @@ def test_match_rejects_when_long_task_slots_full(client, org, monkeypatch):
     assert r.status_code == HTTPStatus.TOO_MANY_REQUESTS
     assert "并发" in r.content.decode()
     assert LeadMatchRun.objects.count() == 0
+
+
+def test_import_rejects_over_max_items_without_persisting(client, org):
+    client.force_login(org["user"])
+    raw = json.dumps(
+        {
+            "jobs": [
+                {"title": f"职位{i}", "description": f"负责量化研究 {i}。"}
+                for i in range(MAX_IMPORT_ITEMS + 1)
+            ]
+        },
+        ensure_ascii=False,
+    )
+    r = client.post("/leads/import/", {"source_kind": "json", "raw_text": raw})
+    assert r.status_code == HTTPStatus.BAD_REQUEST
+    body = r.content.decode()
+    assert f"单次导入最多 {MAX_IMPORT_ITEMS} 条" in body
+    assert "data-import-form" in body
+    assert LeadPost.objects.count() == 0

@@ -9,10 +9,12 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 import os
 from typing import Any
 
+from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpResponse
 
@@ -21,13 +23,19 @@ logger = logging.getLogger(__name__)
 DEFAULT_MAX_ATTEMPTS = 5
 DEFAULT_IP_MAX_ATTEMPTS = 20
 DEFAULT_LOCKOUT_SECONDS = 300
+DEFAULT_TRUSTED_PROXY_IPS = ("127.0.0.1", "::1")
 PAIR_KEY_PREFIX = "hrp:login:fail:pair:"
 IP_KEY_PREFIX = "hrp:login:fail:ip:"
 LOCKED_MESSAGE = "登录失败次数过多，请稍后再试"
-LOGIN_PATHS: frozenset[str] = frozenset(
-    {"/login/", "/admin/login/", "/accounts/login/"}
-)
 THROTTLE_STATUS = 429
+
+
+def login_paths() -> frozenset[str]:
+    """当前生效的登录入口路径（后台登录路径从 settings.ADMIN_URL 派生）。"""
+    admin_prefix = str(getattr(settings, "ADMIN_URL", "admin/") or "admin/")
+    admin_prefix = admin_prefix.strip("/")
+    admin_login = f"/{admin_prefix}/login/" if admin_prefix else "/login/"
+    return frozenset({"/login/", "/accounts/login/", admin_login})
 
 
 def _env_positive_int(name: str, default: int) -> int:
@@ -51,9 +59,61 @@ def lockout_seconds() -> int:
     return _env_positive_int("HRP_LOGIN_LOCKOUT_SECONDS", DEFAULT_LOCKOUT_SECONDS)
 
 
+def _trusted_proxy_networks() -> tuple[
+    ipaddress.IPv4Network | ipaddress.IPv6Network, ...
+]:
+    raw = getattr(settings, "TRUSTED_PROXY_IPS", DEFAULT_TRUSTED_PROXY_IPS)
+    entries = raw.split(",") if isinstance(raw, str) else list(raw or ())
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for entry in entries:
+        text = str(entry).strip()
+        if not text:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(text, strict=False))
+        except ValueError:
+            logger.warning("忽略无法解析的可信代理地址配置：%s", text[:40])
+    return tuple(networks)
+
+
+def is_trusted_proxy(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return any(ip in network for network in _trusted_proxy_networks())
+
+
+def _canonical_ip(value: str) -> str:
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return ""
+
+
 def client_ip(request: Any) -> str:
+    """解析客户端 IP：仅在 REMOTE_ADDR 是可信代理时采信 X-Forwarded-For。
+
+    从 XFF 最右端向左跳过可信代理，第一个非可信地址即客户端；不可信来源伪造
+    X-Forwarded-For 时忽略该头，避免绕过按 IP 限速或污染审计 IP。
+    """
     meta = getattr(request, "META", {}) or {}
-    return str(meta.get("REMOTE_ADDR") or "unknown")
+    remote = str(meta.get("REMOTE_ADDR") or "unknown")
+    forwarded = str(meta.get("HTTP_X_FORWARDED_FOR") or "").strip()
+    if not forwarded or remote == "unknown" or not is_trusted_proxy(remote):
+        return remote
+    hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+    for hop in reversed(hops):
+        ip = _canonical_ip(hop)
+        if not ip:
+            continue
+        if not is_trusted_proxy(ip):
+            return ip
+    for hop in hops:
+        ip = _canonical_ip(hop)
+        if ip:
+            return ip
+    return remote
 
 
 def _normalize_username(username: Any) -> str:
@@ -145,7 +205,7 @@ class LoginRateLimitMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.method == "POST" and request.path_info in LOGIN_PATHS:
+        if request.method == "POST" and request.path_info in login_paths():
             username = (
                 request.POST.get("username")
                 or request.POST.get("login")

@@ -692,3 +692,14 @@ def test_search_provider_status_sanitizes_unexpected_exception(monkeypatch):
     assert configured is False
     assert hint == "搜索服务配置异常，请检查环境变量配置"
     assert "secret-config-detail" not in hint
+
+
+def test_bocha_search_provider_truncates_overlong_error_code(monkeypatch):
+    payload = json.dumps({"code": "x" * 300, "data": {}})
+    recorder = _BochaRecorder(response=payload)
+    monkeypatch.setattr("hrp.leads.search_providers.urllib.request.urlopen", recorder)
+    with pytest.raises(SearchError) as exc:
+        BochaSearchProvider("bocha-secret").search("查询")
+    message = exc.value.message
+    assert f"业务码 {'x' * 80}…" in message
+    assert "x" * 81 not in message

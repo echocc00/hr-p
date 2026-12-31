@@ -32,6 +32,7 @@
 | 2026-12-30 | `audit-remediation` | 安全整改 F1–F3：默认关闭注册、SMTP TLS 证书校验（`HRP_SMTP_USE_TLS` 默认开启）、长任务并发闸；搜索服务商状态展示 + 代码审计报告 | ✅ `toolchain` |
 | 2026-12-30 | 发布 `v0.2.0-django-rebuild` | 版本号 `0.1.0 → 0.2.0`（`django/pyproject.toml` / `django/hrp/__init__.py` / `django/uv.lock`），全量 **419** 条测试通过 | — |
 | 2026-12-31 | 审计全量整改 | 旧栈移出 `main`、LICENSE/CI、docs 截图瘦身、URL/CSP/电话/状态码安全修复、并发闸与登录限速/行锁、异常脱敏与响应上限、SSRF DNS pinning、配置与部署配套（`.env.example`/生产模板/gunicorn/Dockerfile）、文档隐私清理；全量 **494** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) |
+| 2026-12-31 | 第二轮审计整改 | 容器启动自动 `migrate` 与生产 Fake fail-closed（`HRP_ALLOW_FAKE` 显式放开）+ 强制 `DEBUG=False`；登录限速路径从 `ADMIN_URL` 派生；可信代理 `X-Forwarded-For` 解析与 `X-Forwarded-*` 头清洗（登录限速/审计共用客户端 IP）；gunicorn `FORWARDED_ALLOW_IPS` 默认白名单；导入 200 条上限、第三方候选上限/错误文本截断、槽位 TTL 360s 对齐；文档小项与历史断链修复；全量 **525** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) |
 
 > 当前阶段门：`toolchain`（工具链就绪：Django 新栈可运行、可测试、可验收）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
@@ -166,11 +167,11 @@ uv run python manage.py runserver 8000
 
 完整运行说明（页面路由、配置项、本地 `.env` 自动加载、隔离验收命令）见 [`django/README.md`](django/README.md)。
 
-## 验收与质量门（v0.2.0 时点）
+## 验收与质量门（当前基线）
 
 ```bash
 cd django
-uv run pytest -q                                        # 494 passed
+uv run pytest -q                                        # 525 passed
 uv run ruff check --no-fix . && uv run ruff format --check .
 uv run mypy hrp config
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
@@ -199,6 +200,7 @@ CI（`.github/workflows/ci.yml`）在 SQLite 与 PostgreSQL 17 上跑测试与�
 - [`docs/decisions.md`](docs/decisions.md) —— 决策记录（append-only）
 - [`docs/reviews/2026-12-29-vc-audit-hrp.md`](docs/reviews/2026-12-29-vc-audit-hrp.md) —— 代码与安全审计报告（历史快照，复核状态见整改记录）
 - [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) —— 2026-12-31 全量整改记录
+- [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) —— 2026-12-31 第二轮审计整改记录
 
 **各模块「使用与验收」（含主流程步骤、负例、已知边界）**
 
@@ -224,14 +226,14 @@ hr-p/
 ├── django/                  # ★ 现行工程（Django 5.2 LTS）
 │   ├── config/              # settings（base/local/production/test）、urls、wsgi
 │   ├── hrp/                 # 14 个业务 app + workbench + DESIGN.md
-│   ├── tests/               # pytest 测试（494 条）
+│   ├── tests/               # pytest 测试（525 条）
 │   └── pyproject.toml       # 依赖、ruff / pytest / mypy 配置
 ├── docs/                    # 决策、设计、计划、调研、审查、复盘与各模块使用与验收
 │   └── screenshots/         # README 展示用代表截图
 ├── scripts/                 # 隔离验收脚本、假网关（LLM / 第三方查找）、UI 审计
 ├── rubric/ · eval/ · skills/# 方法论 YAML、评测集（脱敏标注）、Skill 资产（历史沉淀）
 ├── .github/workflows/       # CI（ruff / mypy / check / pytest / PostgreSQL / .env.example 冒烟）
-├── Dockerfile · .dockerignore # 生产容器模板（启动先 collectstatic 再 gunicorn）
+├── Dockerfile · .dockerignore # 生产容器模板（启动先 migrate/collectstatic 再 gunicorn）
 ├── LICENSE                  # 专有许可（All rights reserved）
 └── README.md
 ```

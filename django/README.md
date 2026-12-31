@@ -64,7 +64,7 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                  # 当前基线 494 passed
+uv run pytest -q                                  # 当前基线 525 passed
 uv run ruff check --no-fix .
 uv run ruff format --check .
 uv run mypy hrp config                            # 类型检查（已纳入 CI）
@@ -100,15 +100,18 @@ CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check /
 
 ```bash
 # 1) 注入生产环境变量（参照 django/.env.production.example，切勿把真实值提交进仓库）
-# 2) 收集静态资源（WhiteNoise 压缩 manifest 需要；Dockerfile 启动时也会自动执行）
+# 2) 数据库迁移（每个版本在发布时执行一次；多副本部署只跑一次）
+cd django && uv run python manage.py migrate --noinput
+# 3) 收集静态资源（WhiteNoise 压缩 manifest 需要；Dockerfile 启动时也会自动执行）
 cd django && uv run python manage.py collectstatic --noinput
-# 3) 启动 WSGI 服务（gunicorn 默认 timeout 330s，与长任务槽位 TTL 300s 配套）
+# 4) 启动 WSGI 服务（gunicorn 默认 timeout 330s，长任务槽位 TTL 默认 360s 配套）
 uv run gunicorn -c gunicorn.conf.py config.wsgi:application
 ```
 
-- 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。
+- 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。**不要直接公网暴露 8000**：`gunicorn.conf.py` 的 `FORWARDED_ALLOW_IPS` 默认只信任 `127.0.0.1,::1`，请设为反代 IP/CIDR；同时用 `HRP_TRUSTED_PROXY_IPS` 配置应用侧可信代理，默认 `127.0.0.1,::1`。应用侧 `TrustedProxyHeadersMiddleware` 会对不在 `HRP_TRUSTED_PROXY_IPS` 内的直连对端删除 `X-Forwarded-*` 头（防止伪造 `X-Forwarded-Proto` 绕过 SSL 跳转、伪造客户端 IP），并对可信代理用 `X-Forwarded-For` 解析客户端 IP（登录限速与审计共用）。容器端口映射经 Docker 网桥时，对端地址是网桥网关/代理地址，请按实际地址配置这两处白名单。
+- 生产配置强制 `DEBUG=False`（忽略 `DJANGO_DEBUG`）；外部服务适配器默认 fail-closed：未配置 `HRP_LLM_BASE_URL` / 真实搜索时会返回可读配置错误，不会静默回退 Fake；仅演示环境显式设置 `HRP_ALLOW_FAKE=1` 才允许 Fake LLM / Fake 搜索 / `HRP_CONTACT_PROVIDER=fake`。
 - 生产缓存默认走 `REDIS_URL` 的 django-redis：长任务并发闸槽位、登录限速计数与登录失败/成功信号都依赖共享缓存（Redis 故障时并发闸与限速 fail-open 并记录日志）。
-- 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim` + uv 锁文件安装；CMD 先 `collectstatic` 再 gunicorn）。Docker/PostgreSQL/Redis 实机编排未在本仓库 CI 中演练，按你的平台补 secret 注入与健康检查即可。
+- 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim` + uv 锁文件安装；CMD 默认先 `migrate --noinput`、再 `collectstatic`、最后 gunicorn）。多副本部署请设 `HRP_SKIP_MIGRATE=1` 并单独执行一次 `migrate`（避免并发迁移），按你的平台补 secret 注入与健康检查即可。
 
 ## 设计 tokens 与 UI 契约
 

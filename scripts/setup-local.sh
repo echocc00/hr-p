@@ -13,8 +13,9 @@
 #
 # 说明：
 #   - 不依赖 Docker / PostgreSQL / Node / pnpm：本地默认 SQLite；
-#   - 不生成 django/.env：默认走 FakeLLMClient / FakeSearchProvider，
-#     接真实网关时按 django/README.md 手工配置（不要直接复制 .env.example）；
+#   - 不生成 django/.env：默认走 FakeLLMClient / FakeSearchProvider；
+#     需要 .env 覆盖本地配置时可按 django/README.md「配置说明」把 .env.example
+#     复制为 django/.env（模板只含空占位，切勿填真实密钥后提交），再接真实网关；
 #   - 不写死任何绝对路径与口令（G1 / G10）。
 #
 # 旧 FastAPI 栈（backend/、frontend/、docker/）的环境准备脚本已随旧栈冻结，
@@ -97,9 +98,9 @@ main() {
   echo "     或： cd django && uv run python manage.py runserver 8000"
   echo "  2) 浏览器打开 http://127.0.0.1:8000/ ，用 demo_consultant / demo_lead / demo_admin 登录（本地演示密码见 django/README.md，可用 HRP_DEMO_PASSWORD 覆盖）"
   echo "  3) 跑验收"
-  echo "       make test      # Django 全量测试（419 passed）"
+  echo "       make test      # Django 全量测试（525 passed）"
   echo "       make verify    # 5 个隔离金路径验收脚本"
-  echo "  4) 接真实 LLM / 搜索网关：按 django/README.md 的「配置说明」手工配置进程环境变量或 django/.env（不要直接复制 .env.example）"
+  echo "  4) 接真实 LLM / 搜索网关：按 django/README.md「配置说明」配置进程环境变量，或把 .env.example 复制为 django/.env 后按注释取消注释（模板只含空占位，切勿提交真实密钥）"
 }
 
 main "$@"

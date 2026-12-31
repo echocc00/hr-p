@@ -108,7 +108,7 @@ def test_long_task_slot_release_is_token_safe(monkeypatch):
 
 
 def test_long_task_slot_default_ttl_is_shortened(monkeypatch):
-    expected_default_ttl = 300
+    expected_default_ttl = 360
     custom_ttl = 45
     monkeypatch.delenv("HRP_LONG_TASK_SLOT_TTL", raising=False)
     assert long_tasks.slot_ttl_seconds() == expected_default_ttl

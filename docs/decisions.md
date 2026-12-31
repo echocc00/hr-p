@@ -111,3 +111,30 @@
 | 依据 | 用户 2026-12-31 确认公开仓库隐私边界与整改可追溯性；不复制外部报告原文 |
 | 可逆性 | 可逆（文档改动）；已公开的历史提交内容无法靠本次修改撤回（相关旧密钥按 D36 轮换） |
 | 状态 | 已定 |
+
+## D43 部署启动迁移、生产 Fake fail-closed 与强制关闭 DEBUG · 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① `Dockerfile` CMD 默认在启动时执行 `migrate --noinput`（可用 `HRP_SKIP_MIGRATE=1` 跳过，多副本部署单独跑一次 migrate），再 `collectstatic --noinput` 与 `exec gunicorn`。② `production.py` 强制 `DEBUG = False`（忽略 `DJANGO_DEBUG`）。③ 新增 `hrp/integrations/runtime.py::fake_providers_allowed()` 读取 `settings.ALLOW_FAKE_PROVIDERS`：base/local/test 默认 `True`；production 默认 `False`（`env.bool("HRP_ALLOW_FAKE", default=False)`）。未配置真实服务且不允许 Fake 时，`get_llm_client()` 抛 `LLMError`、`get_search_provider()` 抛 `SearchError`（`search_provider_status()` 返回可读状态）、`HRP_CONTACT_PROVIDER=fake` 抛 `LookupSourceError`，错误提示显式 `HRP_ALLOW_FAKE=1` |
+| 依据 | 第二轮外部审计 ①（部署缺 migrate、生产静默回退 Fake、production 可被 `DJANGO_DEBUG` 绕过）；`.env.production.example` 留空模板 |
+| 可逆性 | 可逆（`HRP_SKIP_MIGRATE` / `HRP_ALLOW_FAKE` 环境变量可调；移除 runtime 判断恢复旧行为） |
+| 状态 | 已定 |
+
+## D44 反向代理信任链、登录限速路径派生与客户端 IP · 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① `base.py` 新增 `TRUSTED_PROXY_IPS`（`HRP_TRUSTED_PROXY_IPS`，默认 `127.0.0.1,::1`，支持单 IP/CIDR）；`login_throttle.login_paths()` 从 `settings.ADMIN_URL` 派生后台登录路径（同时保留 `/login/`、`/accounts/login/`），中间件不再硬编码 `/admin/login/`。② `login_throttle.client_ip()` 仅当 `REMOTE_ADDR` 在 `TRUSTED_PROXY_IPS` 内才采信 `X-Forwarded-For`，从右向左跳过可信代理取首个非可信 IP，畸形 XFF 回退 `REMOTE_ADDR`；登录限速与 `audit/signals.py` 审计 IP 共用该函数。③ 新增 `hrp/integrations/proxy_headers.py::TrustedProxyHeadersMiddleware` 并置于 `MIDDLEWARE` 首位：直连对端不在 `TRUSTED_PROXY_IPS` 内时删除 `X-Forwarded-{For,Host,Port,Proto}` 头（Django 的 `SECURE_PROXY_SSL_HEADER` 无条件采信请求头，实测仅改 gunicorn 白名单不足以阻止直连伪造 XFP 绕过 SSL 跳转）。④ `gunicorn.conf.py` 的 `forwarded_allow_ips` 默认由 `*` 改为 `FORWARDED_ALLOW_IPS`（默认 `127.0.0.1,::1`）；文档说明禁直连 8000 与两处白名单配套配置 |
+| 依据 | 第二轮外部审计 ②③（自定义 `DJANGO_ADMIN_URL` 下后台登录限速失效、反代后共享代理 IP 致全站 429 与审计 IP 失真、`forwarded_allow_ips="*"` 可伪造 scheme）；Docker 冒烟实测发现 Django `SECURE_PROXY_SSL_HEADER` 无条件采信头，补充头清洗中间件后默认白名单下伪造 XFP 仍 301 |
+| 可逆性 | 可逆（环境变量 / `MIDDLEWARE` 顺序可调；默认回环白名单需按部署配置反代 IP/CIDR） |
+| 状态 | 已定 |
+
+## D45 导入/外部响应边界与文档同步（第二轮） · 2026-12-31
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 导入条数上限：`importers.MAX_IMPORT_ITEMS = 200`，`_validate_items` 与 paste/csv/json 解析前提前拒绝超限（整批 400、零落库）。② 第三方候选上限 100（`lookup_providers.MAX_PROVIDER_CANDIDATES`，在 `_dedupe` 统一截断）；Bocha 业务码与第三方 `kind` 错误文本截断至 80 字符。③ `validate_link_url` 增加最大长度 500 与控制字符/空白拒绝。④ 长任务槽位 TTL 默认 300→360s（大于 gunicorn timeout 330s），`.env.production.example` 暴露 `HRP_LONG_TASK_SLOT_TTL` 并注明 360s。⑤ 文档同步：触达电话规则改为「7–20 位数字，最长 32 字符」；`setup-local.sh` 与 README 对齐 `.env.example` 复制说明；`docs/firstcall/使用与验收.md` 标注历史（旧 FastAPI 栈）并指向 `docs/firstcall-chain/使用与验收.md`；`docs/fastapiadmin` 7 处相对链接修复；README 验收标题改「当前基线」并同步测试数 |
+| 依据 | 第二轮外部审计 ④⑤（导入无上限、候选/错误文本未截断、TTL/超时错配、`validate_link_url` 无长度/控制字符上限、文档小残留）；相对链接扫描确认 7 处断链均在 `docs/fastapiadmin/` |
+| 可逆性 | 可逆（常量/文案/文档调整可回退；`来源：猎聘` 非 URL 整批拒绝、clone 历史体积、LICENSE 专有、README 长图未改） |
+| 状态 | 已定 |

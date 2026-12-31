@@ -499,3 +499,29 @@ def test_contact_provider_status_sanitizes_unexpected_exception(monkeypatch):
     assert configured is False
     assert hint == "第三方数据服务配置异常，请检查环境变量配置"
     assert "secret-config-detail" not in hint
+
+
+def test_http_json_provider_truncates_unknown_kind_in_error(monkeypatch, target):
+    provider = HttpJsonContactProvider("http://127.0.0.1:9999/enrich")
+    payload = json.dumps({"results": [{"kind": "k" * 300, "value": "x"}]})
+    monkeypatch.setattr(
+        "hrp.outreach.lookup_providers.urllib.request.urlopen",
+        _Recorder(response=payload),
+    )
+    with pytest.raises(LookupSourceError) as excinfo:
+        provider.enrich(target)
+    message = excinfo.value.message
+    assert f"不支持的候选类型：{'k' * 80}…" in message
+    assert "k" * 81 not in message
+
+
+def test_http_json_provider_caps_candidate_count(monkeypatch, target):
+    provider = HttpJsonContactProvider("http://127.0.0.1:9999/enrich")
+    results = [{"kind": "email", "value": f"user{i}@example.com"} for i in range(150)]
+    monkeypatch.setattr(
+        "hrp.outreach.lookup_providers.urllib.request.urlopen",
+        _Recorder(response=json.dumps({"results": results})),
+    )
+    items = provider.enrich(target)
+    assert len(items) == lookup_providers.MAX_PROVIDER_CANDIDATES
+    assert len(items) == 100

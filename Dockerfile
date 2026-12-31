@@ -22,6 +22,7 @@ COPY django/ ./
 
 EXPOSE 8000
 
-# 启动前收集静态资源（WhiteNoise CompressedManifestStaticFilesStorage 需要 manifest）
-# 再以 gunicorn 启动；生产 env 由部署平台注入，切勿打进镜像。
-CMD ["sh", "-c", "uv run --no-sync python manage.py collectstatic --noinput && exec uv run --no-sync gunicorn -c gunicorn.conf.py config.wsgi:application"]
+# 启动前默认执行数据库迁移（多副本部署请设 HRP_SKIP_MIGRATE=1 并单独跑一次 migrate）、
+# 收集静态资源（WhiteNoise CompressedManifestStaticFilesStorage 需要 manifest），
+# 再以 gunicorn 作为最终进程；生产 env 由部署平台注入，切勿打进镜像。
+CMD ["sh", "-c", "if [ \"${HRP_SKIP_MIGRATE:-0}\" != \"1\" ]; then uv run --no-sync python manage.py migrate --noinput; fi && uv run --no-sync python manage.py collectstatic --noinput && exec uv run --no-sync gunicorn -c gunicorn.conf.py config.wsgi:application"]

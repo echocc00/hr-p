@@ -15,11 +15,21 @@ from typing import Any
 
 from hrp.integrations.http import ResponseTooLargeError
 from hrp.integrations.http import read_limited
+from hrp.integrations.runtime import fake_providers_allowed
 
 logger = logging.getLogger(__name__)
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "search_results.json"
 BOCHA_DEFAULT_BASE_URL = "https://api.bocha.cn/v1/web-search"
+MAX_ERROR_VALUE_CHARS = 80
+
+
+def _short_value(value: Any) -> str:
+    """截断第三方返回并写进错误消息的取值，避免超长/Control 字符放大错误文本。"""
+    text = str(value)
+    if len(text) <= MAX_ERROR_VALUE_CHARS:
+        return text
+    return f"{text[:MAX_ERROR_VALUE_CHARS]}…"
 
 
 class SearchError(Exception):
@@ -163,7 +173,7 @@ def _bocha_web_results(data: Any) -> list[Any]:
         raise SearchError(msg)
     code = data.get("code")
     if code not in (200, "200"):
-        msg = f"搜索网关返回错误（业务码 {code}），请稍后重试"
+        msg = f"搜索网关返回错误（业务码 {_short_value(code)}），请稍后重试"
         raise SearchError(msg)
     payload = data.get("data")
     if not isinstance(payload, dict):
@@ -271,6 +281,13 @@ def get_search_provider() -> (
         )
     base_url = os.environ.get("HRP_LEAD_SEARCH_BASE_URL", "").strip()
     if not base_url:
+        if not fake_providers_allowed():
+            msg = (
+                "未配置真实公开搜索服务（可设 HRP_LEAD_SEARCH_PROVIDER=bocha + "
+                "HRP_LEAD_SEARCH_API_KEY 或 HRP_LEAD_SEARCH_BASE_URL）；"
+                "如仅本地演示请显式设置 HRP_ALLOW_FAKE=1"
+            )
+            raise SearchError(msg)
         return FakeSearchProvider()
     return HttpSearchProvider(
         base_url,
@@ -279,10 +296,12 @@ def get_search_provider() -> (
     )
 
 
-def search_provider_status() -> tuple[bool, str]:
+def search_provider_status() -> tuple[bool, str]:  # noqa: PLR0911
     """返回当前公开搜索 provider 状态（不暴露任何密钥），供 UI 提示。"""
     try:
         provider = get_search_provider()
+    except SearchError as exc:
+        return False, exc.message
     except Exception as exc:
         logger.warning("读取搜索服务配置异常：%s", type(exc).__name__)
         logger.debug("搜索服务配置异常详情", exc_info=True)

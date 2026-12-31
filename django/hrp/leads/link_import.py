@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 
+from hrp.integrations.urls import CONTROL_CHAR_LIMIT
+from hrp.integrations.urls import MAX_URL_LENGTH
+
 from .importers import LeadImportError
 from .importers import detect_liepin_page_problem
 from .importers import parse_html_job_postings
@@ -48,10 +51,15 @@ class FetchedPage:
 
 
 def validate_link_url(url: str) -> str:
-    """校验链接语法（http/https + 域名），不发起网络请求。"""
+    """校验链接语法（http/https + 域名 + 长度/控制字符），不发起网络请求。"""
     text = (url or "").strip()
     if not text:
         msg = "链接不能为空"
+        raise LeadImportError(msg)
+    if len(text) > MAX_URL_LENGTH or any(
+        ord(ch) < CONTROL_CHAR_LIMIT or ch.isspace() for ch in text
+    ):
+        msg = "链接格式不合法（长度超限或包含空白/控制字符）"
         raise LeadImportError(msg)
     try:
         parsed = urllib.parse.urlsplit(text)

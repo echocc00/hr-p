@@ -106,3 +106,29 @@ def test_login_with_oversized_request_id_header_is_truncated(client):
     assert r.status_code == HTTPStatus.FOUND
     log = AuditLog.objects.get(action="login_success")
     assert log.request_id == "x" * 64
+
+
+def test_login_failed_audit_records_forwarded_client_ip_behind_trusted_proxy(client):
+    _make_user("u4", "correct-horse")
+    r = client.post(
+        "/login/",
+        {"username": "u4", "password": "wrong-password"},
+        REMOTE_ADDR="127.0.0.1",
+        HTTP_X_FORWARDED_FOR="198.51.100.7, 127.0.0.1",
+    )
+    assert r.status_code == HTTPStatus.OK
+    log = AuditLog.objects.get(action="login_failed")
+    assert log.ip_address == "198.51.100.7"
+
+
+def test_login_failed_audit_ignores_forwarded_for_from_untrusted_peer(client):
+    _make_user("u5", "correct-horse")
+    r = client.post(
+        "/login/",
+        {"username": "u5", "password": "wrong-password"},
+        REMOTE_ADDR="203.0.113.50",
+        HTTP_X_FORWARDED_FOR="198.51.100.7",
+    )
+    assert r.status_code == HTTPStatus.OK
+    log = AuditLog.objects.get(action="login_failed")
+    assert log.ip_address == "203.0.113.50"

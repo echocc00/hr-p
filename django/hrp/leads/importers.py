@@ -41,6 +41,7 @@ SALARY_DESC_RE = re.compile(r"薪资\s*([^,，\s<]+)")
 LIEPIN_JOB_ID_RE = re.compile(r"liepin\.com/(?:a|job)/(\d+)\.shtml", re.IGNORECASE)
 JSON_CONTROL_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 CHALLENGE_PAGE_MAX_LEN = 4096
+MAX_IMPORT_ITEMS = 200
 
 
 class LeadImportError(LeadError):
@@ -182,6 +183,9 @@ def _validate_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not items:
         msg = "未解析到任何职位线索，请检查导入内容"
         raise LeadImportError(msg)
+    if len(items) > MAX_IMPORT_ITEMS:
+        msg = f"单次导入最多 {MAX_IMPORT_ITEMS} 条职位线索，请分批导入"
+        raise LeadImportError(msg)
     for item in items:
         if not item.get("title"):
             msg = "导入内容缺少职位标题"
@@ -290,6 +294,9 @@ def _parse_paste(raw: str) -> list[dict[str, Any]]:
             blocks = candidates
         else:
             blocks = [text] if text else []
+    if len(blocks) > MAX_IMPORT_ITEMS:
+        msg = f"单次导入最多 {MAX_IMPORT_ITEMS} 条职位线索，请分批导入"
+        raise LeadImportError(msg)
     items = [_parse_paste_block(block) for block in blocks]
     return _validate_items([item for item in items if item])
 
@@ -305,6 +312,9 @@ def _parse_csv(raw: str) -> list[dict[str, Any]]:
         if not any((value or "").strip() for value in row.values()):
             continue
         items.append(_from_mapping(dict(row)))
+        if len(items) > MAX_IMPORT_ITEMS:
+            msg = f"单次导入最多 {MAX_IMPORT_ITEMS} 条职位线索，请分批导入"
+            raise LeadImportError(msg)
     return _validate_items(items)
 
 
@@ -327,6 +337,9 @@ def _parse_json(raw: str) -> list[dict[str, Any]]:
             data = [data]
     if not isinstance(data, list):
         msg = "JSON 顶层必须是对象或数组"
+        raise LeadImportError(msg)
+    if len(data) > MAX_IMPORT_ITEMS:
+        msg = f"单次导入最多 {MAX_IMPORT_ITEMS} 条职位线索，请分批导入"
         raise LeadImportError(msg)
     items: list[dict[str, Any]] = []
     for entry in data:

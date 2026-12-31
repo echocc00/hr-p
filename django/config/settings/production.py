@@ -11,6 +11,10 @@ from .base import env
 
 # GENERAL
 # ------------------------------------------------------------------------------
+# 生产强制关闭调试（不接受 DJANGO_DEBUG 覆盖，避免调试页/seed 守卫被绕过）。
+DEBUG = False
+# 生产默认禁止 Fake 适配器（fail-closed）；仅显式 HRP_ALLOW_FAKE=1 才允许演示数据。
+ALLOW_FAKE_PROVIDERS = env.bool("HRP_ALLOW_FAKE", default=False)
 # https://docs.djangoproject.com/en/dev/ref/settings/#secret-key
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 if not os.getenv("DATABASE_URL") and not os.getenv("POSTGRES_DB"):

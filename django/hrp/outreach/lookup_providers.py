@@ -15,6 +15,7 @@ from typing import Any
 
 from hrp.integrations.http import ResponseTooLargeError
 from hrp.integrations.http import read_limited
+from hrp.integrations.runtime import fake_providers_allowed
 
 from .constants import LOOKUP_EVIDENCE_MAX
 from .constants import LOOKUP_KINDS
@@ -35,6 +36,16 @@ UNCONFIGURED_MESSAGE = (
     "未配置第三方数据服务（可设置 HRP_PDL_API_KEY 或 HRP_CONTACT_PROVIDER_BASE_URL；"
     "本地演示可显式设 HRP_CONTACT_PROVIDER=fake）"
 )
+MAX_PROVIDER_CANDIDATES = 100
+MAX_ERROR_VALUE_CHARS = 80
+
+
+def _short_value(value: Any) -> str:
+    """截断第三方返回并回显到错误消息的取值（kind 等），避免错误文本被放大。"""
+    text = str(value)
+    if len(text) <= MAX_ERROR_VALUE_CHARS:
+        return text
+    return f"{text[:MAX_ERROR_VALUE_CHARS]}…"
 
 
 @dataclass(frozen=True)
@@ -67,9 +78,12 @@ def _http_url(value: str) -> bool:
 
 
 def _dedupe(items: list[LookupCandidateData]) -> list[LookupCandidateData]:
+    """去重并限制单次返回候选数，避免外部响应列出数千条候选拖垮同步写库。"""
     seen: set[tuple[str, str]] = set()
     result: list[LookupCandidateData] = []
     for item in items:
+        if len(result) >= MAX_PROVIDER_CANDIDATES:
+            break
         key = (item.kind, item.value)
         if key in seen:
             continue
@@ -202,7 +216,10 @@ class HttpJsonContactProvider:
                 continue
             kind = _text(entry.get("kind")).lower()
             if kind not in LOOKUP_KINDS:
-                msg = f"第三方数据服务返回了不支持的候选类型：{kind or '空'}"
+                msg = (
+                    "第三方数据服务返回了不支持的候选类型："
+                    f"{_short_value(kind or '空')}"
+                )
                 raise LookupSourceError(msg)
             value = _text(entry.get("value"))
             if not value:
@@ -415,6 +432,12 @@ def get_contact_provider() -> (
     """按环境变量构造第三方数据适配器；未配置抛可读错误，绝不回退 fake。"""
     mode = os.environ.get("HRP_CONTACT_PROVIDER", "").strip().lower() or "auto"
     if mode == "fake":
+        if not fake_providers_allowed():
+            msg = (
+                "生产环境已禁用演示数据服务（HRP_CONTACT_PROVIDER=fake）；"
+                "如仅本地演示请显式设置 HRP_ALLOW_FAKE=1"
+            )
+            raise LookupSourceError(msg)
         return FakeContactProvider()
     if mode == "http_json":
         base_url = os.environ.get("HRP_CONTACT_PROVIDER_BASE_URL", "").strip()

@@ -2,7 +2,7 @@
 
 > 版本 v1.0 · 2026-11 · 适用 `frontend/web`（Vue 3 + Element Plus + Tailwind v4）
 >
-> 配套文档：[`DESIGN-SPEC.md`](./DESIGN-SPEC.md)（品牌与视觉）、[`design/tokens.json`](../design/tokens.json)（token 源）。
+> 配套文档：[`DESIGN-SPEC.md`](./DESIGN-SPEC.md)（品牌与视觉）；`design/tokens.json` 属旧 FastAPI 栈（已随旧栈冻结在 `v0.1.0-fastapiadmin-maintenance` tag），现行设计 tokens 见 `django/hrp/static/workbench/css/tokens.css`。
 > 本文是**工程契约**：评审时以本文判断实现是否合格；视觉气质、Logo、品牌色以 `DESIGN-SPEC.md` 为准。两份文档冲突时，工程实现以本文为准，并回改 `DESIGN-SPEC.md`，不保留两套说法。
 
 ## 0. 适用范围与原则

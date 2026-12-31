@@ -551,3 +551,18 @@ def test_open_url_rejects_redirect_to_internal_address(monkeypatch):
         server.server_close()
         thread.join(timeout=5)
     assert hits == ["/start"]
+
+
+def test_validate_link_url_rejects_overlong_and_control_characters():
+    with pytest.raises(LeadImportError) as exc:
+        link_import.validate_link_url("https://example.com/" + "a" * 600)
+    assert "长度超限" in exc.value.message
+
+    for bad in (
+        "https://example.com/job 1",
+        "https://example.com/job\n1",
+        "https://example.com/\x00job",
+    ):
+        with pytest.raises(LeadImportError) as exc:
+            link_import.validate_link_url(bad)
+        assert "控制字符" in exc.value.message
