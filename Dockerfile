@@ -32,11 +32,12 @@ USER appuser
 EXPOSE 8000
 
 # 启动前默认执行数据库迁移（PostgreSQL 下 migrate_safe 用 advisory lock 防多副本并发迁移；
-# 设 HRP_SKIP_MIGRATE=1/true/yes/on 跳过并由独立迁移 job 执行）、收集静态资源
-# （WhiteNoise CompressedManifestStaticFilesStorage 需要 manifest），再以 gunicorn 作为最终进程；
-# 生产 env 由部署平台注入，切勿打进镜像。
-CMD ["sh", "-c", "skip=$(printf '%s' \"${HRP_SKIP_MIGRATE:-0}\" | tr '[:upper:]' '[:lower:]'); case \"$skip\" in 1|true|yes|on) ;; *) uv run --no-sync python manage.py migrate_safe --noinput ;; esac && uv run --no-sync python manage.py collectstatic --noinput && exec uv run --no-sync gunicorn -c gunicorn.conf.py config.wsgi:application"]
+# 设 HRP_SKIP_MIGRATE=1/true/yes/on 跳过并由独立迁移 job 执行，忽略首尾空白与大小写）、
+# 收集静态资源（WhiteNoise CompressedManifestStaticFilesStorage 需要 manifest），
+# 再以 gunicorn 作为最终进程；生产 env 由部署平台注入，切勿打进镜像。
+CMD ["sh", "-c", "skip=$(printf '%s' \"${HRP_SKIP_MIGRATE:-0}\" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'); case \"$skip\" in 1|true|yes|on) ;; *) uv run --no-sync python manage.py migrate_safe --noinput ;; esac && uv run --no-sync python manage.py collectstatic --noinput && exec uv run --no-sync gunicorn -c gunicorn.conf.py config.wsgi:application"]
 
-# 健康检查：HTTP 探测 /login/（生产默认 HTTPS 跳转时 301 也视为存活，5xx/连接失败为不健康）
+# 健康检查：按 GUNICORN_BIND 解析端口/unix socket，Host 取 DJANGO_ALLOWED_HOSTS 首项；
+# 仅 2xx/3xx 视为存活（400 DisallowedHost、403/404/5xx/连接失败均不健康）。
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import http.client, sys; c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=3); c.request('GET', '/login/'); r = c.getresponse(); sys.exit(0 if r.status < 500 else 1)"
+    CMD ["python", "-m", "hrp.healthcheck"]

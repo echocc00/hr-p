@@ -584,6 +584,28 @@ def test_import_posts_stores_raw_text_once_per_batch(org):
     assert all(row.source_kind == "paste" for row in rows)
 
 
+def test_import_posts_full_duplicate_batch_does_not_store_or_overwrite_raw_text(org):
+    first = services.import_posts(
+        raw_text=PASTE_TWO, source_kind="paste", user=org["user"]
+    )
+    assert first.imported == 2
+    stored_before = list(
+        LeadPost.objects.order_by("id").values_list("raw_text", flat=True)
+    )
+    assert sum(1 for value in stored_before if value) == 1
+
+    again = services.import_posts(
+        raw_text=PASTE_TWO, source_kind="paste", user=org["user"]
+    )
+    assert again.imported == 0
+    assert again.duplicates == 2
+    stored_after = list(
+        LeadPost.objects.order_by("id").values_list("raw_text", flat=True)
+    )
+    assert stored_after == stored_before
+    assert sum(1 for value in stored_after if value) == 1
+
+
 def test_import_posts_bounds_raw_storage_for_large_batch(org):
     padding = "岗位职责说明" * 1600
     jobs = [

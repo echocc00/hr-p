@@ -19,6 +19,7 @@ from hrp.integrations.llm import FakeLLMClient
 from hrp.integrations.llm import OpenAICompatibleClient
 from hrp.integrations.llm import get_llm_client
 from hrp.leads import prompts
+from hrp.leads import search_providers
 from hrp.leads import services
 from hrp.leads.alignment import align_llm_candidates
 from hrp.leads.models import EmployerCandidate
@@ -715,3 +716,27 @@ def test_bocha_error_code_sanitizes_control_chars(monkeypatch):
     assert "\r" not in message
     assert "\t" not in message
     assert "500 forged  line" in message
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        "\x85",
+        "\x9f",
+        "\u2028",
+        "\u2029",
+        "\u061c",
+        "\u200e",
+        "\u200f",
+        "\u202e",
+        "\u2066",
+        "\u2069",
+    ],
+)
+def test_search_short_value_sanitizes_extended_control_characters(control):
+    assert search_providers._short_value(f"ok{control}value") == "ok value"  # noqa: SLF001
+
+
+def test_search_short_value_sanitizes_only_bounded_prefix():
+    raw = "a" * 79 + "\u202e" + "b" * 100_000
+    assert search_providers._short_value(raw) == "a" * 79 + " " + "…"  # noqa: SLF001

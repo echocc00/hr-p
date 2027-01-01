@@ -64,7 +64,7 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                  # 当前基线 564 passed
+uv run pytest -q                                  # 当前基线 614 passed
 uv run ruff check --no-fix .
 uv run ruff format --check .
 uv run mypy hrp config                            # 类型检查（已纳入 CI）
@@ -83,7 +83,7 @@ bash scripts/verify_outreach_lookup_flow.sh      # 自动查找联系方式（14
 bash scripts/verify_django_ui_audit.sh all       # 可选：三把 UI 审计 + 快照（需外部 ui-design 技能脚本，设置 UI_DESIGN_DIR 后才可跑；默认 make verify 不包含它）
 ```
 
-CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check / makemigrations / pytest；PostgreSQL 17 service 上跑 pytest；`.env.example` 复制后的 `check → migrate → seed_demo` 冒烟；另有生产设置 `check --deploy` 与 Docker 镜像构建/启动冒烟。
+CI 见仓库根 `.github/workflows/ci.yml`：SQLite 上跑 ruff / mypy / check / makemigrations / pytest；PostgreSQL 17 service 上跑 pytest 与 `migrate_safe` 冒烟（真实 PG 分支）；`.env.example` 复制后的 `check → migrate → seed_demo` 冒烟；生产设置 `check --deploy`、gunicorn 代理白名单（含 CIDR）冒烟；Docker 镜像构建 + 实际启动容器（等待 `healthy`、校验 301/400 状态码、默认 CMD 迁移日志、`HRP_SKIP_MIGRATE` 与自定义 `GUNICORN_BIND`/健康检查）。
 
 ## 配置说明
 
@@ -112,7 +112,9 @@ uv run gunicorn -c gunicorn.conf.py config.wsgi:application
 - 反向代理（nginx/Caddy）终止 HTTPS，并把 `X-Forwarded-Proto: https` 传给上游；已启用 `SECURE_PROXY_SSL_HEADER` / SSL 跳转 / Secure Cookie / HSTS。**不要直接公网暴露 8000**：`gunicorn.conf.py` 的 `FORWARDED_ALLOW_IPS` 默认只信任 `127.0.0.1,::1`，请设为反代 IP/CIDR；同时用 `HRP_TRUSTED_PROXY_IPS` 配置应用侧可信代理，默认 `127.0.0.1,::1`。应用侧 `TrustedProxyHeadersMiddleware` 会对不在 `HRP_TRUSTED_PROXY_IPS` 内的直连对端删除 `X-Forwarded-*` 头（防止伪造 `X-Forwarded-Proto` 绕过 SSL 跳转、伪造客户端 IP），并对可信代理用 `X-Forwarded-For` 解析客户端 IP（登录限速与审计共用）。容器端口映射经 Docker 网桥时，对端地址是网桥网关/代理地址，请按实际地址配置这两处白名单。**白名单只列真实反代 IP/CIDR，不要填整个容器网段**（例如 `172.19.0.0/16`），否则网段内任意主机都能伪造 `X-Forwarded-*`；双栈连接时 IPv4-mapped 地址（`::ffff:`）会归一为 IPv4 再匹配。2027-01-01 已用临时 Nginx 容器（80/443 双监听 + 自签证书）演练反代链：Nginx 侧使用 `proxy_set_header Host $http_host;`、`proxy_set_header X-Forwarded-Proto $scheme;`、`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`（不要透传客户端传入的 `$http_x_forwarded_*`），两处白名单只填 Nginx 地址；伪造 `X-Forwarded-Proto`/`X-Forwarded-For` 经反代与直连上游均被拒（见 `docs/reviews/2027-01-01-remediation-round3.md` §4.3）。
 - 生产配置强制 `DEBUG=False`（忽略 `DJANGO_DEBUG`）；外部服务适配器默认 fail-closed：未配置 `HRP_LLM_BASE_URL` / 真实搜索时会返回可读配置错误，不会静默回退 Fake；仅演示环境显式设置 `HRP_ALLOW_FAKE=1` 才允许 Fake LLM / Fake 搜索 / `HRP_CONTACT_PROVIDER=fake`。
 - 生产缓存默认走 `REDIS_URL` 的 django-redis：长任务并发闸槽位、登录限速计数与登录失败/成功信号都依赖共享缓存（Redis 故障时并发闸与限速 fail-open 并记录日志）。
-- 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim@sha256:6d1ef73b…`（按 digest 固定）+ uv 锁文件安装，非 root 用户运行并带 HTTP 健康检查；CMD 默认先 `migrate_safe --noinput`（PostgreSQL advisory lock 防多副本并发迁移）、再 `collectstatic`、最后 gunicorn）。多副本部署建议设 `HRP_SKIP_MIGRATE=1`（支持 `1/true/yes/on`，大小写不敏感）并单独执行一次迁移（可用独立迁移 job），按你的平台补 secret 注入即可。
+- 容器构建：`docker build -t hrp .`（基于 `python:3.14-slim@sha256:6d1ef73b…`（按 digest 固定）+ uv 锁文件安装，非 root 用户运行并带 HTTP 健康检查；CMD 默认先 `migrate_safe --noinput`（PostgreSQL advisory lock 防多副本并发迁移）、再 `collectstatic`、最后 gunicorn）。多副本部署建议设 `HRP_SKIP_MIGRATE=1`（支持 `1/true/yes/on`，忽略首尾空白与大小写）并单独执行一次迁移（可用独立迁移 job），按你的平台补 secret 注入即可。
+- 健康检查（`HEALTHCHECK` → `python -m hrp.healthcheck`）：探活地址取自 `GUNICORN_BIND`（支持 `host:port`、`[::]:port` 与 `unix:/path` socket，缺省 `0.0.0.0:8000`），`Host` 头取 `DJANGO_ALLOWED_HOSTS` 的首项（去掉前导点；为 `*` 或未配置时回退 `example.com`）。仅 HTTP 2xx/3xx 判为健康；400（如 `DisallowedHost`）、403、404、5xx 与连接失败均判不健康。**修改 `GUNICORN_BIND` 端口或改为 unix socket 时健康检查会自动跟随**，只需保证 `DJANGO_ALLOWED_HOSTS` 首项是容器可接受的主机名（否则会因 400 不健康）。
+- `migrate_safe` 锁策略：PostgreSQL 下用 `pg_try_advisory_lock` 每 0.5s 轮询，默认最多等待 60s（`HRP_MIGRATE_LOCK_TIMEOUT` 秒可覆盖，`0` 表示只尝试一次）；等待期间输出提示，超时抛 `CommandError` 且不执行迁移。解锁为 best-effort（`pg_advisory_unlock` 异常或返回 `false` 仅记 warning），不会覆盖原始迁移异常。
 
 ## 设计 tokens 与 UI 契约
 
@@ -127,3 +129,4 @@ uv run gunicorn -c gunicorn.conf.py config.wsgi:application
 - 代码与安全审计（历史 F1–F14）：`docs/reviews/2026-12-29-vc-audit-hrp.md`
 - 2026-12-31 审计整改记录（逐项状态、验证与未验证边界）：`docs/reviews/2026-12-31-remediation.md`、`docs/reviews/2026-12-31-remediation-round2.md`
 - 2027-01-01 第三轮审计整改记录：`docs/reviews/2027-01-01-remediation-round3.md`
+- 2027-01-01 第四轮审计整改记录：`docs/reviews/2027-01-01-remediation-round4.md`

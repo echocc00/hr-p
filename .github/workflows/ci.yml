@@ -87,6 +87,19 @@ jobs:
           uv python install 3.14
           uv sync --frozen
 
+      - name: migrate_safe PostgreSQL smoke
+        env:
+          HRP_DISABLE_LOCAL_ENV: "1"
+          DJANGO_SETTINGS_MODULE: config.settings.production
+          DJANGO_SECRET_KEY: ci-only-secret-key-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKL
+          DJANGO_ADMIN_URL: admin/
+          DJANGO_ALLOWED_HOSTS: 127.0.0.1,localhost
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/hrp
+          REDIS_URL: redis://127.0.0.1:6399/0
+        run: |
+          uv run python manage.py migrate_safe --noinput
+          uv run python manage.py migrate_safe --no-input
+
       - name: Tests against PostgreSQL
         env:
           HRP_DISABLE_LOCAL_ENV: "1"
@@ -186,6 +199,7 @@ jobs:
           }
           run_case untrusted 8771 '10.255.255.0/24' 301
           run_case trusted 8772 '127.0.0.1,::1' 200
+          run_case trusted_cidr 8773 '127.0.0.0/8' 200
 
   docker-smoke:
     name: Docker build & run smoke
@@ -201,7 +215,64 @@ jobs:
         run: |
           test "$(docker inspect --format '{{.Config.User}}' hrp:ci)" = "appuser"
           test -n "$(docker inspect --format '{{.Config.Healthcheck}}' hrp:ci)"
-          docker run --rm --entrypoint sh hrp:ci -c 'test ! -d /app/tests && test "$(id -u)" = "10001"'
+          docker run --rm --entrypoint sh hrp:ci -c 'test ! -d /app/tests && test ! -d /app/hrp/accounts/tests && test -f /app/hrp/healthcheck.py && test "$(id -u)" = "10001"'
+
+      - name: Run container and verify healthcheck and runtime paths
+        run: |
+          set -euo pipefail
+          cleanup() {
+            docker rm -f hrp-smoke hrp-skip >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          common_env=(
+            -e DJANGO_SECRET_KEY=ci-only-secret-key-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKL
+            -e DJANGO_ADMIN_URL=admin/
+            -e DJANGO_ALLOWED_HOSTS=hrp.example.com
+            -e REDIS_URL=redis://127.0.0.1:6399/0
+            -e GUNICORN_WORKERS=1
+          )
+          docker run -d --name hrp-smoke "${common_env[@]}" \
+            -e DATABASE_URL=sqlite:////tmp/hrp-smoke.sqlite3 \
+            hrp:ci
+          status="starting"
+          for _ in $(seq 1 45); do
+            status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' hrp-smoke 2>/dev/null || echo missing)
+            if [ "${status}" = "healthy" ] || [ "${status}" = "unhealthy" ]; then
+              break
+            fi
+            sleep 2
+          done
+          echo "hrp-smoke health: ${status}"
+          if [ "${status}" != "healthy" ]; then
+            docker logs hrp-smoke
+            exit 1
+          fi
+          docker logs hrp-smoke 2>&1 | grep -q "Apply all migrations"
+          docker exec hrp-smoke python -c "import http.client; c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=3); c.request('GET', '/login/', headers={'Host': 'hrp.example.com'}); r = c.getresponse(); print('allowed_host_status', r.status); raise SystemExit(0 if r.status in (200, 301, 302) else 1)"
+          docker exec hrp-smoke python -c "import http.client; c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=3); c.request('GET', '/login/', headers={'Host': '127.0.0.1:8000'}); r = c.getresponse(); print('disallowed_host_status', r.status); raise SystemExit(0 if r.status == 400 else 1)"
+
+          docker run -d --name hrp-skip "${common_env[@]}" \
+            -e DATABASE_URL=sqlite:////tmp/hrp-skip.sqlite3 \
+            -e GUNICORN_BIND=0.0.0.0:18000 \
+            -e "HRP_SKIP_MIGRATE= TRUE " \
+            hrp:ci
+          skip_ready=0
+          for _ in $(seq 1 30); do
+            if docker logs hrp-skip 2>&1 | grep -q "Listening at: http://0.0.0.0:18000"; then
+              skip_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "${skip_ready}" != "1" ]; then
+            docker logs hrp-skip
+            exit 1
+          fi
+          if docker logs hrp-skip 2>&1 | grep -q "Apply all migrations"; then
+            echo "HRP_SKIP_MIGRATE with surrounding spaces did not skip migrations"
+            exit 1
+          fi
+          docker exec hrp-skip python -m hrp.healthcheck
 
       - name: Run Django check inside image
         run: |

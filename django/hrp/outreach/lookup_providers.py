@@ -22,6 +22,7 @@ from .constants import LOOKUP_EVIDENCE_MAX
 from .constants import LOOKUP_KINDS
 from .constants import LOOKUP_LABEL_MAX
 from .constants import LOOKUP_PROVIDER_MAX
+from .constants import LOOKUP_VALUE_MAX
 from .constants import URL_MAX
 from .errors import LookupSourceError
 
@@ -38,16 +39,20 @@ UNCONFIGURED_MESSAGE = (
     "本地演示可显式设 HRP_CONTACT_PROVIDER=fake）"
 )
 MAX_PROVIDER_CANDIDATES = 100
+MAX_PROVIDER_VALUE_CHARS = LOOKUP_VALUE_MAX + 1
 MAX_ERROR_VALUE_CHARS = 80
-CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+CONTROL_CHARS_RE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]"
+)
 
 
 def _short_value(value: Any) -> str:
     """截断第三方返回并回显到错误消息的取值（kind 等），清洗控制字符并限制长度。"""
-    text = CONTROL_CHARS_RE.sub(" ", str(value))
-    if len(text) <= MAX_ERROR_VALUE_CHARS:
+    raw = str(value)
+    text = CONTROL_CHARS_RE.sub(" ", raw[:MAX_ERROR_VALUE_CHARS])
+    if len(raw) <= MAX_ERROR_VALUE_CHARS:
         return text
-    return f"{text[:MAX_ERROR_VALUE_CHARS]}…"
+    return f"{text}…"
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,38 @@ def _dedupe(items: list[LookupCandidateData]) -> list[LookupCandidateData]:
         seen.add(key)
         result.append(item)
     return result
+
+
+def _add_bounded_candidate(  # noqa: PLR0913
+    collected: list[LookupCandidateData],
+    seen: set[tuple[str, str]],
+    *,
+    kind: str,
+    value: str,
+    label: str = "",
+    source_url: str = "",
+    evidence: str = "",
+    provider: str = "",
+) -> bool:
+    """去重并限制候选字段长度；返回是否仍可继续收集（达到上限返回 False）。"""
+    value = value[:MAX_PROVIDER_VALUE_CHARS]
+    if not value:
+        return True
+    key = (kind, value)
+    if key in seen:
+        return True
+    seen.add(key)
+    collected.append(
+        LookupCandidateData(
+            kind=kind,
+            value=value,
+            label=label[:LOOKUP_LABEL_MAX],
+            source_url=source_url[:URL_MAX],
+            evidence=evidence[:LOOKUP_EVIDENCE_MAX],
+            provider=provider[:LOOKUP_PROVIDER_MAX],
+        )
+    )
+    return len(collected) < MAX_PROVIDER_CANDIDATES
 
 
 class FakeContactProvider:
@@ -236,20 +273,17 @@ class HttpJsonContactProvider:
             if source_url and not _http_url(source_url):
                 msg = "第三方数据服务返回的来源链接不是 http/https 地址"
                 raise LookupSourceError(msg)
-            key = (kind, value)
-            if key in seen:
-                continue
-            seen.add(key)
-            collected.append(
-                LookupCandidateData(
-                    kind=kind,
-                    value=value,
-                    label=_text(entry.get("label"))[:LOOKUP_LABEL_MAX],
-                    source_url=source_url[:URL_MAX],
-                    evidence=_text(entry.get("evidence"))[:LOOKUP_EVIDENCE_MAX],
-                    provider=self.name,
-                )
-            )
+            if not _add_bounded_candidate(
+                collected,
+                seen,
+                kind=kind,
+                value=value,
+                label=_text(entry.get("label")),
+                source_url=source_url,
+                evidence=_text(entry.get("evidence")),
+                provider=self.name,
+            ):
+                break
         return collected
 
 
@@ -364,77 +398,65 @@ class PeopleDataLabsProvider:
 
         evidence = "PDL Person Enrichment（待人工核实）"
         collected: list[LookupCandidateData] = []
-        for entry in data.get("emails") or []:
-            address = entry.get("address") if isinstance(entry, dict) else entry
-            address = _text(address)
-            if address:
-                collected.append(
-                    LookupCandidateData(
-                        kind="email",
-                        value=address,
-                        label="People Data Labs",
-                        source_url=PDL_SOURCE_URL,
-                        evidence=evidence,
-                        provider=self.name,
-                    )
-                )
-        for entry in data.get("phone_numbers") or []:
-            if isinstance(entry, dict):
-                raw_phone = (
-                    entry.get("phone")
-                    or entry.get("number")
-                    or entry.get("sanitized_phone")
-                    or ""
-                )
-            else:
-                raw_phone = entry
-            phone = _text(raw_phone)
-            if phone:
-                collected.append(
-                    LookupCandidateData(
-                        kind="phone",
-                        value=phone,
-                        label="People Data Labs",
-                        source_url=PDL_SOURCE_URL,
-                        evidence=evidence,
-                        provider=self.name,
-                    )
-                )
-        for entry in data.get("profiles") or []:
-            if not isinstance(entry, dict):
-                continue
-            url = _text(entry.get("url"))
-            if not _http_url(url) or len(url) > URL_MAX:
-                continue
-            network = _text(entry.get("network"))
-            kind = self._profile_kind(url, network)
-            collected.append(
-                LookupCandidateData(
-                    kind=kind,
-                    value=url,
-                    label=self._profile_label(kind, network)[:LOOKUP_LABEL_MAX],
-                    source_url=url,
-                    evidence=evidence,
-                    provider=self.name,
-                )
+        seen: set[tuple[str, str]] = set()
+
+        def add(kind: str, raw_value: Any, label: str, source_url: str) -> bool:
+            value = _text(raw_value)
+            if not value:
+                return True
+            return _add_bounded_candidate(
+                collected,
+                seen,
+                kind=kind,
+                value=value,
+                label=label,
+                source_url=source_url,
+                evidence=evidence,
+                provider=self.name,
             )
-        for key, kind, label in (
-            ("linkedin_url", "linkedin", "领英"),
-            ("github_url", "github", "GitHub"),
-        ):
-            url = _text(data.get(key))
-            if _http_url(url) and len(url) <= URL_MAX:
-                collected.append(
-                    LookupCandidateData(
-                        kind=kind,
-                        value=url,
-                        label=label,
-                        source_url=url,
-                        evidence=evidence,
-                        provider=self.name,
+
+        if len(collected) < MAX_PROVIDER_CANDIDATES:
+            for entry in data.get("emails") or []:
+                address = entry.get("address") if isinstance(entry, dict) else entry
+                if not add("email", address, "People Data Labs", PDL_SOURCE_URL):
+                    break
+        if len(collected) < MAX_PROVIDER_CANDIDATES:
+            for entry in data.get("phone_numbers") or []:
+                if isinstance(entry, dict):
+                    raw_phone = (
+                        entry.get("phone")
+                        or entry.get("number")
+                        or entry.get("sanitized_phone")
+                        or ""
                     )
-                )
-        return _dedupe(collected)
+                else:
+                    raw_phone = entry
+                if not add("phone", raw_phone, "People Data Labs", PDL_SOURCE_URL):
+                    break
+        if len(collected) < MAX_PROVIDER_CANDIDATES:
+            for entry in data.get("profiles") or []:
+                if not isinstance(entry, dict):
+                    continue
+                url = _text(entry.get("url"))
+                if not _http_url(url) or len(url) > URL_MAX:
+                    continue
+                network = _text(entry.get("network"))
+                kind = self._profile_kind(url, network)
+                if not add(kind, url, self._profile_label(kind, network), url):
+                    break
+        if len(collected) < MAX_PROVIDER_CANDIDATES:
+            for key, kind, label in (
+                ("linkedin_url", "linkedin", "领英"),
+                ("github_url", "github", "GitHub"),
+            ):
+                url = _text(data.get(key))
+                if (
+                    _http_url(url)
+                    and len(url) <= URL_MAX
+                    and not add(kind, url, label, url)
+                ):
+                    break
+        return collected
 
 
 def get_contact_provider() -> (

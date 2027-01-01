@@ -156,3 +156,12 @@
 | 依据 | 第三轮外部审计 §4.1 High、§4.4 Medium 与 §4.2/§4.5/§4.6 Low；已确认范围「§4.1 + §4.4 + 低项全修」 |
 | 可逆性 | 可逆（异常映射、原文上限常量、工厂缺省值、Dockerfile/CI 配置与文档均可回退；不重写 git 历史、不改 LICENSE 与历史截图、不改 §4.3 上轮保留项） |
 | 状态 | 已定 |
+
+## D48 第四轮审计整改：HEALTHCHECK 语义、migrate_safe 锁等待与外部响应边界 · 2027-01-01
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① `HEALTHCHECK` 改为独立模块 `hrp/healthcheck.py`（`python -m hrp.healthcheck`）：按 `GUNICORN_BIND` 解析 `host:port` / `[::]:port` / `unix:/path`（缺省 `0.0.0.0:8000`），`Host` 取 `DJANGO_ALLOWED_HOSTS` 首项（去前导点；`*`/缺省回退 `example.com`）；仅 `200 <= status < 400` 判活，400/403/404/5xx 与连接失败均退出非零。② `migrate_safe` 改用 `pg_try_advisory_lock` 每 0.5s 轮询，默认最多等 60s（`HRP_MIGRATE_LOCK_TIMEOUT`，`0` 只尝试一次），等待期间输出提示、超时抛 `CommandError` 且不执行迁移；解锁 best-effort（异常或返回 `false` 仅记 warning），不覆盖原始迁移异常；`--no-input` 与 `--noinput` 等价。③ 外部响应边界：`lookup_providers.py` 新增 `MAX_PROVIDER_VALUE_CHARS = LOOKUP_VALUE_MAX + 1` 与统一 `_add_bounded_candidate`，HttpJson 与 PDL 均在收集时提前去重、达到 100 上限即停止，PDL 达上限后不再遍历后续字段；候选 `value` 最多保留 501 字符（保留后续「超长候选被拒绝」语义），`label`/`source_url`/`evidence`/`provider` 按各自常量截断；`_short_value`（`outreach/lookup_providers.py`、`leads/search_providers.py`，仅用于错误/类型等回显文本）先截断 80 字符再正则清洗 C0+DEL+C1+Unicode 行分隔符（U+2028/U+2029/U+0085）与 bidi 控制符。④ 可信代理：`_normalize_network` 将 IPv4-mapped IPv6 网段（`::ffff:a.b.c.d/n`）归一为 IPv4，`is_trusted_proxy` 同时匹配原始与归一化地址；`client_ip` 在无 `XFF`/不可信场景也返回规范化后的对端地址，保证限速与审计键一致。⑤ 容器与 CI：`.dockerignore` 补充排除 `django/hrp/accounts/tests`；Dockerfile CMD 先 `tr -d '[:space:]'` 再转小写判断 `HRP_SKIP_MIGRATE`；CI 的 `test-postgres` 增加真实 PostgreSQL `migrate_safe --noinput`/`--no-input` 冒烟，`production-check-and-proxy` 增加 `127.0.0.0/8` CIDR 用例，`docker-smoke` 增加静态检查与真实容器运行验证（等待 healthy、迁移日志、允许 Host 301、错误 Host 400、`HRP_SKIP_MIGRATE=" TRUE "` + 自定义端口 18000 无迁移日志且健康检查通过）。⑥ 测试：新增 `tests/test_healthcheck.py`，补充 `test_smoke.py`、`test_outreach_lookup_providers.py`、`test_login_throttle.py`、`test_leads_adapters.py`、`test_leads_import.py`（全重复批次不新增/不覆盖 `raw_text`：按既有语义保留、未改行为，用测试固化，是否符合预期待产品确认）。⑦ 文档：README/django README 基线 564→614 与第四轮说明、`.env.production.example` 标注首项 Host 与 `HRP_MIGRATE_LOCK_TIMEOUT`、`docs/README.md` 索引、本记录与 `docs/decisions.md` D48。 |
+| 依据 | 第四轮外部复核（含独立窄复核升级的 3 项 Medium：`HEALTHCHECK` 判据与端口写死、`migrate_safe` 锁等待无上限与解锁掩盖原始异常、PDL 全量解析后截断；以及 §4.5 Low）；已确认范围「3 项 Medium + 全部 Low」 |
+| 可逆性 | 可逆（健康检查模块/锁等待参数/候选边界常量/代理归一/CI 步骤与文档均可回退；不改变既有去重键与存储结构，不改 git 历史、LICENSE、历史截图与上轮保留项） |
+| 状态 | 已定 |

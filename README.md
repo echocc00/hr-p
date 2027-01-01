@@ -34,6 +34,7 @@
 | 2026-12-31 | 审计全量整改 | 旧栈移出 `main`、LICENSE/CI、docs 截图瘦身、URL/CSP/电话/状态码安全修复、并发闸与登录限速/行锁、异常脱敏与响应上限、SSRF DNS pinning、配置与部署配套（`.env.example`/生产模板/gunicorn/Dockerfile）、文档隐私清理；全量 **494** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation.md`](docs/reviews/2026-12-31-remediation.md) |
 | 2026-12-31 | 第二轮审计整改 | 容器启动自动 `migrate` 与生产 Fake fail-closed（`HRP_ALLOW_FAKE` 显式放开）+ 强制 `DEBUG=False`；登录限速路径从 `ADMIN_URL` 派生；可信代理 `X-Forwarded-For` 解析与 `X-Forwarded-*` 头清洗（登录限速/审计共用客户端 IP）；gunicorn `FORWARDED_ALLOW_IPS` 默认白名单；导入 200 条上限、第三方候选上限/错误文本截断、槽位 TTL 360s 对齐；非 URL 来源标签窄置空（`来源：猎聘` 等置空后按内容指纹去重，危险/疑似链接仍拒）；文档小项与历史断链修复；全量 **546** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) |
 | 2027-01-01 | 第三轮审计整改 | fail-closed 下 AI 比对/生成触达序列/公开搜索返回可读 502（不再 500）；批量导入原文写放大上限（`raw_text` 首行最多 20000 字符、`raw_payload` 单值最多 4000 字符）；可信代理 IPv4-mapped、错误文案控制字符清洗、候选上限提前截断、Fake 默认收紧、链接导入 JSON 严格来源校验；Docker 非 root/HEALTHCHECK/基础镜像与 uv 镜像 digest pin/`migrate_safe` advisory lock；CI 权限/超时/action pin/生产代理与 Docker 冒烟；临时 Nginx 前置（80/443）反代链演练：伪造 X-Forwarded-Proto/X-Forwarded-For 被拒并做反向对照；文档同步；全量 **564** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2027-01-01-remediation-round3.md`](docs/reviews/2027-01-01-remediation-round3.md) |
+| 2027-01-01 | 第四轮审计整改 | 容器健康检查按 `GUNICORN_BIND` 与 `DJANGO_ALLOWED_HOSTS` 首项探活且仅 2xx/3xx 判活（400/403/404/5xx 不健康）；`migrate_safe` 改用 `pg_try_advisory_lock` 轮询（默认等待 60s，`HRP_MIGRATE_LOCK_TIMEOUT` 可调）且解锁失败不覆盖原始异常；PDL/HTTP JSON 统一候选去重、上限提前停止与原始值长度上限；可信代理 IPv4-mapped 网段/入站规范化；`_short_value` 清洗 C1/Unicode 分隔符/bidi 并先截断再清洗；排除 `hrp/accounts/tests`；Docker CMD 去除 `HRP_SKIP_MIGRATE` 首尾空白；CI 增加 PostgreSQL `migrate_safe` 冒烟、gunicorn CIDR 白名单、容器健康等待/301/400 状态码与跳过迁移验证；全量 **614** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2027-01-01-remediation-round4.md`](docs/reviews/2027-01-01-remediation-round4.md) |
 
 > 当前阶段门：`toolchain`（工具链就绪：Django 新栈可运行、可测试、可验收）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
@@ -152,7 +153,7 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                        # 564 passed
+uv run pytest -q                                        # 614 passed
 uv run ruff check --no-fix . && uv run ruff format --check .
 uv run mypy hrp config
 DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
@@ -208,7 +209,7 @@ hr-p/
 ├── django/                  # ★ 现行工程（Django 5.2 LTS）
 │   ├── config/              # settings（base/local/production/test）、urls、wsgi
 │   ├── hrp/                 # 14 个业务 app + workbench + DESIGN.md
-│   ├── tests/               # pytest 测试（564 条）
+│   ├── tests/               # pytest 测试（614 条）
 │   └── pyproject.toml       # 依赖、ruff / pytest / mypy 配置
 ├── docs/                    # 决策、设计、计划、调研、审查、复盘与各模块使用与验收
 │   └── screenshots/         # README 展示用代表截图

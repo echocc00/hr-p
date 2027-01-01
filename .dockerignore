@@ -19,6 +19,7 @@ scripts
 django/.env
 django/.env.*
 django/tests
+django/hrp/accounts/tests
 django/db.sqlite3
 django/staticfiles
 django/hrp/media

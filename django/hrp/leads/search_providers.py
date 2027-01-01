@@ -23,15 +23,18 @@ logger = logging.getLogger(__name__)
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "search_results.json"
 BOCHA_DEFAULT_BASE_URL = "https://api.bocha.cn/v1/web-search"
 MAX_ERROR_VALUE_CHARS = 80
-CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+CONTROL_CHARS_RE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]"
+)
 
 
 def _short_value(value: Any) -> str:
     """截断第三方返回并写进错误消息的取值，清洗 Control 字符避免放大错误文本。"""
-    text = CONTROL_CHARS_RE.sub(" ", str(value))
-    if len(text) <= MAX_ERROR_VALUE_CHARS:
+    raw = str(value)
+    text = CONTROL_CHARS_RE.sub(" ", raw[:MAX_ERROR_VALUE_CHARS])
+    if len(raw) <= MAX_ERROR_VALUE_CHARS:
         return text
-    return f"{text[:MAX_ERROR_VALUE_CHARS]}…"
+    return f"{text}…"
 
 
 class SearchError(Exception):

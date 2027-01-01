@@ -15,6 +15,7 @@ from hrp.firstcall.social_search import SocialSearchError
 from hrp.firstcall.social_search import SocialSearchResult
 from hrp.outreach import lookup_providers
 from hrp.outreach import services
+from hrp.outreach.constants import LOOKUP_VALUE_MAX
 from hrp.outreach.errors import LookupSourceError
 from hrp.outreach.lookup_providers import FakeContactProvider
 from hrp.outreach.lookup_providers import HttpJsonContactProvider
@@ -556,3 +557,98 @@ def test_http_json_provider_sanitizes_control_chars_in_error(monkeypatch, target
     assert "\r" not in message
     assert "\t" not in message
     assert "bad kind" in message
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        "\x85",
+        "\x9f",
+        "\u2028",
+        "\u2029",
+        "\u061c",
+        "\u200e",
+        "\u200f",
+        "\u202e",
+        "\u2066",
+        "\u2069",
+    ],
+)
+def test_short_value_sanitizes_extended_control_characters(control):
+    assert lookup_providers._short_value(f"ok{control}value") == "ok value"  # noqa: SLF001
+
+
+def test_short_value_sanitizes_only_bounded_prefix():
+    raw = "a" * 79 + "\u202e" + "b" * 100_000
+    cleaned = lookup_providers._short_value(raw)  # noqa: SLF001
+    assert cleaned == "a" * 79 + " " + "…"
+
+
+class _GuardedSequence:
+    def __init__(self, items, limit):
+        self._items = list(items)
+        self._limit = limit
+        self.seen = 0
+
+    def __bool__(self):
+        return True
+
+    def __iter__(self):
+        for index, item in enumerate(self._items):
+            if index >= self._limit:
+                msg = "iterated past candidate cap"
+                raise AssertionError(msg)
+            self.seen += 1
+            yield item
+
+
+class _UnusedSequence:
+    def __bool__(self):
+        return True
+
+    def __iter__(self):
+        msg = "should not iterate after candidate cap"
+        raise AssertionError(msg)
+
+
+def test_pdl_provider_stops_collecting_at_candidate_cap(monkeypatch, target):
+    emails = _GuardedSequence(
+        (f"user{i}@example.com" for i in range(150)),
+        limit=lookup_providers.MAX_PROVIDER_CANDIDATES,
+    )
+    payload = {
+        "data": {
+            "emails": emails,
+            "phone_numbers": _UnusedSequence(),
+            "profiles": _UnusedSequence(),
+            "linkedin_url": "https://www.linkedin.com/in/late",
+        }
+    }
+    provider = PeopleDataLabsProvider("pdl-secret")
+    monkeypatch.setattr(provider, "_request", lambda target: payload)
+    items = provider.enrich(target)
+    assert len(items) == lookup_providers.MAX_PROVIDER_CANDIDATES
+    assert items[-1].value == "user99@example.com"
+    assert emails.seen == lookup_providers.MAX_PROVIDER_CANDIDATES
+
+
+@pytest.mark.parametrize("provider_kind", ["http_json", "pdl"])
+def test_contact_providers_bound_oversized_candidate_values(
+    monkeypatch, target, provider_kind
+):
+    long_value = "a" * 1_000
+    if provider_kind == "http_json":
+        provider = HttpJsonContactProvider("http://127.0.0.1:9999/enrich")
+        payload = json.dumps({"results": [{"kind": "email", "value": long_value}]})
+        monkeypatch.setattr(
+            "hrp.outreach.lookup_providers.urllib.request.urlopen",
+            _Recorder(response=payload),
+        )
+    else:
+        provider = PeopleDataLabsProvider("pdl-secret")
+        payload = {"data": {"emails": [{"address": long_value}]}}
+        monkeypatch.setattr(provider, "_request", lambda target: payload)
+    items = provider.enrich(target)
+    assert len(items) == 1
+    assert items[0].value == long_value[: LOOKUP_VALUE_MAX + 1]
+    assert len(items[0].value) == LOOKUP_VALUE_MAX + 1

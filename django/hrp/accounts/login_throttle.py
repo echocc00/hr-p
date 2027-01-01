@@ -24,6 +24,7 @@ DEFAULT_MAX_ATTEMPTS = 5
 DEFAULT_IP_MAX_ATTEMPTS = 20
 DEFAULT_LOCKOUT_SECONDS = 300
 DEFAULT_TRUSTED_PROXY_IPS = ("127.0.0.1", "::1")
+IPV4_MAPPED_PREFIX_BITS = 96
 PAIR_KEY_PREFIX = "hrp:login:fail:pair:"
 IP_KEY_PREFIX = "hrp:login:fail:ip:"
 LOCKED_MESSAGE = "登录失败次数过多，请稍后再试"
@@ -59,6 +60,21 @@ def lockout_seconds() -> int:
     return _env_positive_int("HRP_LOGIN_LOCKOUT_SECONDS", DEFAULT_LOCKOUT_SECONDS)
 
 
+def _normalize_network(
+    network: ipaddress.IPv4Network | ipaddress.IPv6Network,
+) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """把 IPv4-mapped IPv6 网段（::ffff:a.b.c.d/104）归一为 IPv4 网段。"""
+    if (
+        isinstance(network, ipaddress.IPv6Network)
+        and network.prefixlen >= IPV4_MAPPED_PREFIX_BITS
+    ):
+        mapped = network.network_address.ipv4_mapped
+        if mapped is not None:
+            prefixlen = network.prefixlen - IPV4_MAPPED_PREFIX_BITS
+            return ipaddress.IPv4Network(f"{mapped}/{prefixlen}", strict=False)
+    return network
+
+
 def _trusted_proxy_networks() -> tuple[
     ipaddress.IPv4Network | ipaddress.IPv6Network, ...
 ]:
@@ -70,9 +86,11 @@ def _trusted_proxy_networks() -> tuple[
         if not text:
             continue
         try:
-            networks.append(ipaddress.ip_network(text, strict=False))
+            network = ipaddress.ip_network(text, strict=False)
         except ValueError:
             logger.warning("忽略无法解析的可信代理地址配置：%s", text[:40])
+            continue
+        networks.append(_normalize_network(network))
     return tuple(networks)
 
 
@@ -86,10 +104,14 @@ def _normalize_ip(
 
 def is_trusted_proxy(address: str) -> bool:
     try:
-        ip = _normalize_ip(ipaddress.ip_address(address))
+        raw_ip = ipaddress.ip_address(address)
     except ValueError:
         return False
-    return any(ip in network for network in _trusted_proxy_networks())
+    normalized = _normalize_ip(raw_ip)
+    return any(
+        raw_ip in network or normalized in network
+        for network in _trusted_proxy_networks()
+    )
 
 
 def _canonical_ip(value: str) -> str:
@@ -106,9 +128,10 @@ def client_ip(request: Any) -> str:
     X-Forwarded-For 时忽略该头，避免绕过按 IP 限速或污染审计 IP。
     """
     meta = getattr(request, "META", {}) or {}
-    remote = str(meta.get("REMOTE_ADDR") or "unknown")
+    remote_raw = str(meta.get("REMOTE_ADDR") or "unknown")
+    remote = _canonical_ip(remote_raw) or remote_raw
     forwarded = str(meta.get("HTTP_X_FORWARDED_FOR") or "").strip()
-    if not forwarded or remote == "unknown" or not is_trusted_proxy(remote):
+    if not forwarded or remote_raw == "unknown" or not is_trusted_proxy(remote_raw):
         return remote
     hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
     for hop in reversed(hops):

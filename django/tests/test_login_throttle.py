@@ -253,3 +253,22 @@ def test_ipv4_mapped_ipv6_peer_is_recognized_as_trusted_proxy():
 def test_ipv4_mapped_forwarded_hop_is_canonicalized():
     request = _request_from("127.0.0.1", "::ffff:198.51.100.7")
     assert login_throttle.client_ip(request) == "198.51.100.7"
+
+
+@override_settings(TRUSTED_PROXY_IPS="::ffff:127.0.0.0/104")
+def test_ipv4_mapped_ipv6_trusted_network_matches_mapped_peer():
+    assert login_throttle.is_trusted_proxy("::ffff:127.0.0.1") is True
+    request = _request_from("::ffff:127.0.0.1", "198.51.100.7")
+    assert login_throttle.client_ip(request) == "198.51.100.7"
+
+
+@override_settings(TRUSTED_PROXY_IPS="::/0")
+def test_ipv6_all_network_matches_mapped_peer():
+    assert login_throttle.is_trusted_proxy("::ffff:127.0.0.1") is True
+
+
+def test_client_ip_canonicalizes_remote_without_trusted_forwarding():
+    untrusted = _request_from("::ffff:203.0.113.9", "198.51.100.7")
+    assert login_throttle.client_ip(untrusted) == "203.0.113.9"
+    trusted = _request_from("::ffff:127.0.0.1")
+    assert login_throttle.client_ip(trusted) == "127.0.0.1"
