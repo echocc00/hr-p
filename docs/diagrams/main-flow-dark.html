@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>核心业务主链路 · HRP</title>
+  <style>
+    @font-face { font-family: "Public Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("../../django/hrp/static/fonts/public-sans-latin.woff2") format("woff2"); }
+    @font-face { font-family: "Public Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("../../django/hrp/static/fonts/public-sans-latin.woff2") format("woff2"); }
+    @font-face { font-family: "Public Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("../../django/hrp/static/fonts/public-sans-latin.woff2") format("woff2"); }
+    @font-face { font-family: "Newsreader"; font-style: normal; font-weight: 400; font-display: swap; src: url("../../django/hrp/static/fonts/newsreader-latin.woff2") format("woff2"); }
+    @font-face { font-family: "Newsreader"; font-style: normal; font-weight: 600; font-display: swap; src: url("../../django/hrp/static/fonts/newsreader-latin.woff2") format("woff2"); }
+    @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("../../django/hrp/static/fonts/ibm-plex-mono-latin-400.woff2") format("woff2"); }
+    @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("../../django/hrp/static/fonts/ibm-plex-mono-latin-500.woff2") format("woff2"); }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+      background: #1A1918;
+      color: #FAF9F5;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 32px;
+    }
+    .frame { max-width: 1000px; width: 100%; }
+    .eyebrow {
+      font-family: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #B0AEA5;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-family: 'Newsreader', 'Songti SC', 'STSong', serif;
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+      line-height: 1.15;
+      color: #FAF9F5;
+      margin-bottom: 24px;
+    }
+    svg { width: 100%; height: auto; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">HRP · CORE FLOW · DARK</p>
+    <h1>核心业务主链路</h1>
+    <svg viewBox="0 0 960 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hrp-main-flow-dark-title hrp-main-flow-dark-desc">
+      <title id="hrp-main-flow-dark-title">HRP 核心业务主链路</title>
+      <desc id="hrp-main-flow-dark-desc">业务流程图：主线为线索挖掘、案件与首轮深度沟通五节点；支线为多轮触达、自动查找联系方式与人工采纳电话后停止剩余轮次。</desc>
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#B0AEA5"/></marker>
+        <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#E08A6B"/></marker>
+        <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#B0AEA5"/></marker>
+      </defs>
+      <rect width="100%" height="100%" fill="#1A1918"/>
+
+        <text x="40" y="64" fill="#B0AEA5" font-size="8" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.12em">01 / MAIN</text>
+        <text x="112" y="64" fill="#B0AEA5" font-size="12" font-weight="500" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif">主线 · 线索到首轮</text>
+        <line x1="256" y1="60" x2="920" y2="60" stroke="rgba(250,249,245,0.12)" stroke-width="0.8"/>
+        <text x="40" y="224" fill="#B0AEA5" font-size="8" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" letter-spacing="0.12em">02 / BRANCH</text>
+        <text x="112" y="224" fill="#B0AEA5" font-size="12" font-weight="500" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif">支线 · 多轮触达拿电话</text>
+        <line x1="256" y1="220" x2="920" y2="220" stroke="rgba(250,249,245,0.12)" stroke-width="0.8"/>
+        <line x1="240" y1="140" x2="352" y2="140" stroke="#B0AEA5" stroke-width="1" marker-end="url(#arrow)"/>
+        <line x1="504" y1="140" x2="616" y2="140" stroke="#E08A6B" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <line x1="240" y1="300" x2="368" y2="300" stroke="#B0AEA5" stroke-width="1" marker-end="url(#arrow)"/>
+        <line x1="624" y1="300" x2="752" y2="300" stroke="#B0AEA5" stroke-width="1" marker-end="url(#arrow)"/>
+        <rect x="260" y="116" width="72" height="16" rx="2" fill="#1A1918"/>
+        <text x="296" y="128" fill="#B0AEA5" font-size="12" font-weight="500" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">一键转案件</text>
+        <rect x="248" y="276" width="108" height="16" rx="2" fill="#1A1918"/>
+        <text x="302" y="288" fill="#B0AEA5" font-size="12" font-weight="500" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">自动查找联系方式</text>
+        <rect x="648" y="276" width="84" height="16" rx="2" fill="#1A1918"/>
+        <text x="690" y="288" fill="#B0AEA5" font-size="12" font-weight="500" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">人工采纳电话</text>
+        <rect x="40" y="88" width="200" height="104" rx="6" fill="#1A1918"/>
+        <rect x="40" y="88" width="200" height="104" rx="6" fill="#262624" stroke="#D9D6CE" stroke-width="1"/>
+        <rect x="48" y="96" width="32" height="12" rx="2" fill="transparent" stroke="rgba(250,249,245,0.36)" stroke-width="0.8"/>
+        <text x="64" y="105" fill="#B0AEA5" font-size="7" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">LEAD</text>
+        <text x="140" y="124" fill="#FAF9F5" font-size="12" font-weight="600" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">线索挖掘</text>
+        <text x="140" y="144" fill="#B0AEA5" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">/leads/</text>
+        <text x="140" y="164" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">导入 → 比对 → 确认雇主</text>
+        <rect x="352" y="88" width="152" height="104" rx="6" fill="#1A1918"/>
+        <rect x="352" y="88" width="152" height="104" rx="6" fill="#262624" stroke="#D9D6CE" stroke-width="1"/>
+        <rect x="360" y="96" width="32" height="12" rx="2" fill="transparent" stroke="rgba(250,249,245,0.36)" stroke-width="0.8"/>
+        <text x="376" y="105" fill="#B0AEA5" font-size="7" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">CASE</text>
+        <text x="428" y="124" fill="#FAF9F5" font-size="12" font-weight="600" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">案件</text>
+        <text x="428" y="144" fill="#B0AEA5" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">/cases/</text>
+        <text x="428" y="164" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">案卷 · 候选人</text>
+        <rect x="616" y="88" width="304" height="104" rx="6" fill="#1A1918"/>
+        <rect x="616" y="88" width="304" height="104" rx="6" fill="#3B2A24" stroke="#E08A6B" stroke-width="1.2"/>
+        <rect x="624" y="96" width="44" height="12" rx="2" fill="transparent" stroke="rgba(224,138,107,0.55)" stroke-width="0.8"/>
+        <text x="646" y="105" fill="#E08A6B" font-size="7" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">5-NODE</text>
+        <text x="768" y="122" fill="#FAF9F5" font-size="12" font-weight="600" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">首轮深度沟通</text>
+        <text x="768" y="142" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">① 简历分析 · ② 网搜事实</text>
+        <text x="768" y="160" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">③ 动力/阻力 · ④ 沟通要点</text>
+        <text x="768" y="178" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">⑤ 结构化话术</text>
+        <rect x="40" y="248" width="200" height="104" rx="6" fill="#1A1918"/>
+        <rect x="40" y="248" width="200" height="104" rx="6" fill="#262624" stroke="#D9D6CE" stroke-width="1"/>
+        <rect x="48" y="256" width="52" height="12" rx="2" fill="transparent" stroke="rgba(250,249,245,0.36)" stroke-width="0.8"/>
+        <text x="74" y="265" fill="#B0AEA5" font-size="7" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">OUTREACH</text>
+        <text x="140" y="282" fill="#FAF9F5" font-size="12" font-weight="600" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">多轮触达</text>
+        <text x="140" y="302" fill="#B0AEA5" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle">/outreach/</text>
+        <text x="140" y="320" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">D1 邮件 · D3 社交</text>
+        <text x="140" y="338" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">D5 邮件 · D7 邮件</text>
+        <rect x="368" y="248" width="256" height="104" rx="6" fill="#1A1918"/>
+        <rect x="368" y="248" width="256" height="104" rx="6" fill="#262624" stroke="#D9D6CE" stroke-width="1"/>
+        <rect x="376" y="256" width="44" height="12" rx="2" fill="transparent" stroke="rgba(250,249,245,0.36)" stroke-width="0.8"/>
+        <text x="398" y="265" fill="#B0AEA5" font-size="7" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">LOOKUP</text>
+        <text x="496" y="284" fill="#FAF9F5" font-size="12" font-weight="600" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">查找联系方式</text>
+        <text x="496" y="304" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">A 公开网页 · B 第三方数据</text>
+        <text x="496" y="324" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">C 社交检索 · 仅作候选</text>
+        <rect x="752" y="248" width="168" height="104" rx="6" fill="#1A1918"/>
+        <rect x="752" y="248" width="168" height="104" rx="6" fill="#262624" stroke="#D9D6CE" stroke-width="1"/>
+        <rect x="760" y="256" width="40" height="12" rx="2" fill="transparent" stroke="rgba(250,249,245,0.36)" stroke-width="0.8"/>
+        <text x="780" y="265" fill="#B0AEA5" font-size="7" font-family="'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">PHONE</text>
+        <text x="836" y="294" fill="#FAF9F5" font-size="12" font-weight="600" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">已拿电话</text>
+        <text x="836" y="318" fill="#B0AEA5" font-size="12" font-family="'Public Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">停止剩余轮次</text>
+    </svg>
+  </div>
+</body>
+</html>

@@ -73,41 +73,11 @@
 
 浏览器请求经入口层进入 Django 应用：界面层调用服务层，服务层读写领域模型、经外部适配器访问外部服务；数据库与共享缓存支撑全链路。
 
-```mermaid
-flowchart LR
-    ENTRY["👤 顾问 / 管理员<br/>🛡️ 入口层<br/>反代（可选）<br/>→ gunicorn<br/>+ 中间件<br/>限速 · CSP<br/>HSTS"]
-
-    subgraph CORE["Django 5.2 应用（django/）"]
-        direction TB
-        UI["🖥️ 界面层<br/>工作台 HTMX<br/>Unfold 后台<br/>allauth 登录"]
-        SVC["⚙️ 服务层<br/>services<br/>范围校验 · 审计<br/>状态机 · 对齐"]
-        DOM["📦 领域模型<br/>14 个本地 app<br/>已交付 4<br/>底座 4<br/>骨架 6（待深化）"]
-        ADP["🔌 外部适配器<br/>LLM · 搜索<br/>联系方式 A/B/C<br/>SMTP 邮件"]
-        UI --> SVC
-        SVC --> DOM
-        SVC --> ADP
-    end
-
-    DB[("💾 数据库<br/>本地 SQLite<br/>生产 PostgreSQL")]
-    CACHE[("⚡ 共享缓存<br/>本地 LocMem<br/>生产 Redis<br/>限速 · 并发槽")]
-    EXT["☁️ 外部服务<br/>LLM 网关 · 搜索<br/>公开网页<br/>第三方 · SMTP"]
-
-    ENTRY --> UI
-    DOM -->|ORM| DB
-    ADP -->|HTTPS / SMTP| EXT
-    SVC -->|并发槽| CACHE
-    ENTRY -->|登录限速| CACHE
-
-    classDef entry fill:#E0F2FE,stroke:#0369A1,stroke-width:1.5px,color:#0C4A6E
-    classDef core fill:#FEF3C7,stroke:#B45309,stroke-width:1.5px,color:#78350F
-    classDef adapter fill:#DCFCE7,stroke:#15803D,stroke-width:1.5px,color:#14532D
-    classDef data fill:#F1F5F9,stroke:#475569,stroke-width:1.5px,color:#0F172A
-
-    class ENTRY,UI entry
-    class SVC,DOM core
-    class ADP adapter
-    class DB,CACHE,EXT data
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/architecture-light.png">
+  <img alt="HRP 系统架构：入口层（反代可选、gunicorn 与中间件）→ Django 应用（界面层、服务层、领域模型、外部适配器）→ 数据库、共享缓存与外部服务" src="docs/diagrams/architecture-light.png" width="960">
+</picture>
 
 **分层速览**
 
@@ -124,21 +94,11 @@ flowchart LR
 
 ### 核心业务主链路
 
-```mermaid
-flowchart LR
-    L["🔎 线索挖掘<br/>/leads/ · 主线<br/>导入·比对·确认"] -->|一键转案件| C["🗂️ 案件<br/>/cases/"]
-    C --> N["🧭 首轮深度沟通<br/>① 简历分析<br/>② 网搜事实<br/>③ 动力/阻力<br/>④ 沟通要点<br/>⑤ 结构化话术"]
-    O["📨 多轮触达<br/>/outreach/<br/>支线 · 4 轮<br/>D1 邮件<br/>D3 社交<br/>D5 邮件<br/>D7 邮件"] -->|自动查找联系方式| P["📇 查找联系方式<br/>A 公开网页<br/>B 第三方数据<br/>C 社交检索<br/>仅作候选"]
-    P -->|人工采纳电话| PH["📞 已拿电话<br/>停止剩余轮次"]
-
-    classDef entry fill:#E0F2FE,stroke:#0369A1,stroke-width:1.5px,color:#0C4A6E
-    classDef core fill:#FEF3C7,stroke:#B45309,stroke-width:1.5px,color:#78350F
-    classDef adapter fill:#DCFCE7,stroke:#15803D,stroke-width:1.5px,color:#14532D
-
-    class L,C,O,PH entry
-    class N core
-    class P adapter
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/main-flow-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/main-flow-light.png">
+  <img alt="HRP 核心业务主链路：主线为线索挖掘、案件与首轮深度沟通五节点；支线为多轮触达、自动查找联系方式，人工采纳电话后停止剩余轮次" src="docs/diagrams/main-flow-light.png" width="960">
+</picture>
 
 ## 技术栈与实现方式
 
