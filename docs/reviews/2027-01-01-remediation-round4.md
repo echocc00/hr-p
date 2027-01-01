@@ -75,11 +75,12 @@ cd django && DJANGO_SETTINGS_MODULE=config.settings.test uv run --frozen python 
 ### 4.2 GitHub Actions
 
 - 首次推送 `f23d3e7` 触发 run `53159066977`：`Lint, checks & tests (SQLite)`、`Tests (PostgreSQL)`（含真实 PG `migrate_safe --noinput`/`--no-input` 冒烟）、`.env.example copy smoke test`、`Production check & trusted proxy smoke`（含 `trusted_cidr`）4 个 job 成功；`Docker build & run smoke` 在 `docker logs … | grep -q` 处因 `set -o pipefail` 下 `grep` 提前退出触发 SIGPIPE（exit 141）失败。
-- 已改为先将 `docker logs` 写入临时日志文件再 `grep`（`/tmp/hrp-smoke.log`、`/tmp/hrp-skip.log`），并在本地用相同 `set -euo pipefail` 脚本对 `hrp:round4-ci` 镜像复跑通过（`healthy`、301/400、跳过迁移与 `hrp.healthcheck` 均通过）。修复提交后由后续 CI run 全量复核 5 个 job。
+- 已改为先将 `docker logs` 写入临时日志文件再 `grep`（`/tmp/hrp-smoke.log`、`/tmp/hrp-skip.log`），并在本地用相同 `set -euo pipefail` 脚本对 `hrp:round4-ci` 镜像复跑通过（`healthy`、301/400、跳过迁移与 `hrp.healthcheck` 均通过）。
+- 修复提交 `b02ab42` 触发 run `53159324357`：全部 5 个 job 成功（`Lint, checks & tests (SQLite)`、`Tests (PostgreSQL)`（日志含 `migrate_safe` 首次迁移与 `No migrations to apply.`、`614 passed in 18.99s`）、`.env.example copy smoke test`、`Production check & trusted proxy smoke`、`Docker build & run smoke`（容器 `healthy`、301/400 与跳过迁移/健康检查通过））。
 
 ## 5. 未验证边界与未处理项
 
-- **GitHub Actions 实跑**：本地等价命令均已通过；首次推送 run `53159066977` 暴露并修复了 `docker-smoke` 的 `pipefail` + `grep -q` SIGPIPE 问题（见 §4.2），修复后以最新 main run 结果为准。
+- **GitHub Actions 实跑**：本地等价命令均已通过；首次推送 run `53159066977` 暴露并修复了 `docker-smoke` 的 `pipefail` + `grep -q` SIGPIPE 问题（见 §4.2），修复提交 `b02ab42` 的 run `53159324357` 全部 5 个 job 成功。
 - **真实云主机/公网 TLS 与真实外部服务**：未部署真实云主机、公网域名与 CA 证书；未调用真实 LLM/Bocha/PDL/Maigret/SMTP（与 fail-closed 设计一致，上线前需各自 smoke）。
 - **§4.6 已声明保留项**：git 历史体积、`LICENSE` 专有、README 长图、`docs/reviews/` 历史截图索引、历史决策旧值（append-only）、crawler fetcher/admin URL validator/行锁缺口/SMTP 事务内发送/F11/F12/F3、CI badge 等均未在本轮范围。
 
