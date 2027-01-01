@@ -71,53 +71,73 @@
 
 ### 系统架构
 
+浏览器请求经入口层进入 Django 应用：界面层调用服务层，服务层读写领域模型、经外部适配器访问外部服务；数据库与共享缓存支撑全链路。
+
 ```mermaid
-flowchart TB
-    B["浏览器（顾问 / 管理员）"]
+flowchart LR
+    ENTRY["👤 顾问 / 管理员<br/>🛡️ 入口层<br/>反代（可选）<br/>→ gunicorn<br/>+ 中间件<br/>限速 · CSP · HSTS"]
 
-    subgraph APP["Django 5.2 应用（django/）"]
-        WB["工作台 hrp.workbench<br/>Django 模板 + HTMX + Alpine"]
-        AD["Unfold 管理后台 /admin/<br/>django-allauth /accounts/"]
-        SVC["服务层 services<br/>数据范围校验 · 状态机 · 版本快照 · 对齐校验"]
-        DOM["领域模型（14 个本地 app）<br/>accounts · audit · rubric · cases · diagnosis<br/>callprep · recording · verdict · firstcall<br/>leads · outreach · feedback · integrations · workbench"]
-        INT["外部集成适配器<br/>LLM（integrations/llm.py）<br/>长任务并发闸（integrations/long_tasks.py）"]
-        SRCH["搜索适配器 leads/search_providers.py<br/>Fake 夹具 / 通用 HTTP JSON / Bocha"]
-        LK["联系方式查找 outreach/lookup_*.py<br/>A 公开网页 · B 第三方（PDL / HTTP JSON） · C Maigret"]
-        MAIL["邮件发送 outreach/sender.py<br/>默认关闭 · SMTP + TLS"]
+    subgraph CORE["Django 5.2 应用（django/）"]
+        direction TB
+        UI["🖥️ 界面层<br/>工作台 HTMX<br/>Unfold 后台<br/>allauth 登录"]
+        SVC["⚙️ 服务层<br/>services<br/>范围校验 · 审计<br/>状态机 · 对齐"]
+        DOM["📦 领域模型<br/>14 个本地 app<br/>已交付 4 · 底座 4<br/>骨架 6（待深化）"]
+        ADP["🔌 外部适配器<br/>LLM · 搜索<br/>联系方式 A/B/C<br/>SMTP 邮件"]
+        UI --> SVC
+        SVC --> DOM
+        SVC --> ADP
     end
 
-    subgraph DATA["数据与外部依赖"]
-        DB[("数据库<br/>本地/测试 SQLite · 生产 PostgreSQL")]
-        CACHE[("共享缓存<br/>本地/测试 LocMem · 生产 Redis")]
-        LLMGW["LLM 网关（OpenAI 兼容）"]
-        EXTS["外部搜索 API / 公开网页 / SMTP"]
-    end
+    DB[("💾 数据库<br/>本地 SQLite<br/>生产 PostgreSQL")]
+    CACHE[("⚡ 共享缓存<br/>本地 LocMem<br/>生产 Redis<br/>限速 · 并发槽")]
+    EXT["☁️ 外部服务<br/>LLM 网关 · 搜索<br/>公开网页 · 第三方<br/>SMTP"]
 
-    B -->|HTTP| WB
-    B -->|HTTP| AD
-    WB --> SVC
-    AD --> DOM
-    SVC --> DOM
-    SVC --> INT
-    SVC --> SRCH
-    SVC --> LK
-    SVC --> MAIL
-    DOM --> DB
-    INT --> CACHE
-    INT --> LLMGW
-    SRCH --> EXTS
-    LK --> EXTS
-    MAIL --> EXTS
+    ENTRY --> UI
+    DOM -->|ORM| DB
+    ADP -->|HTTPS / SMTP| EXT
+    SVC -->|并发槽| CACHE
+    ENTRY -->|登录限速| CACHE
+
+    classDef entry fill:#E0F2FE,stroke:#0369A1,stroke-width:1.5px,color:#0C4A6E
+    classDef core fill:#FEF3C7,stroke:#B45309,stroke-width:1.5px,color:#78350F
+    classDef adapter fill:#DCFCE7,stroke:#15803D,stroke-width:1.5px,color:#14532D
+    classDef data fill:#F1F5F9,stroke:#475569,stroke-width:1.5px,color:#0F172A
+
+    class ENTRY,UI entry
+    class SVC,DOM core
+    class ADP adapter
+    class DB,CACHE,EXT data
 ```
+
+**分层速览**
+
+| 层 | 组成 | 职责与边界 |
+|---|---|---|
+| 入口层 | 反向代理（可选，TLS 终止）→ `gunicorn`（默认 2 workers）→ Django 中间件链 | `FORWARDED_ALLOW_IPS`（gunicorn）与 `HRP_TRUSTED_PROXY_IPS`（应用中间件）限定可信代理，非可信对端清除 `X-Forwarded-*`；登录限速（同 IP+账号 5 次 / 同 IP 20 次，每 300s，超限 429）；安全头（CSP / HSTS）、会话 / CSRF；静态资源由 WhiteNoise 提供 |
+| 界面层 | 工作台（Django 模板 + HTMX + Alpine）、Unfold `/admin/`、allauth `/accounts/` | 工作台业务写操作统一经 `services`；Unfold 后台仅 staff，供运维与骨架数据维护（直接编辑模型）；`/login/` 为工作台登录入口 |
+| 服务层 | `leads` · `firstcall` · `outreach` · `accounts` · `audit` 的 `services.py`、`accounts/scoping.py`、`integrations/long_tasks.py` | 行级 `data_scope` 校验、状态机、版本快照、对齐校验、只追加审计；长任务并发槽（默认全局 2 / 单用户 1，TTL 360s，满则 429；缓存故障 fail-open） |
+| 领域模型（14 个本地 app） | 已交付：`leads` · `cases` · `firstcall` · `outreach`<br>通用底座：`accounts` · `audit` · `integrations` · `workbench`<br>骨架待深化：`rubric` · `diagnosis` · `callprep` · `recording` · `verdict` · `feedback` | 领域模型与迁移已落库；骨架 app 仅有模型与页面骨架，业务闭环待后续 phase |
+| 外部适配器 | `integrations/llm.py` · `leads/search_providers.py` · `outreach/lookup_*.py` · `outreach/sender.py` | 生产默认 fail-closed，未配置真实服务时返回可读错误、绝不回退假数据；SMTP 默认关闭，开启后默认 STARTTLS（`HRP_SMTP_USE_TLS` 可关）；密钥只从环境变量读取，不落库 |
+| 数据与外部服务 | 本地/测试 SQLite + LocMem；生产 PostgreSQL（`DATABASE_URL`）+ Redis（`REDIS_URL`） | `ATOMIC_REQUESTS=True`；外部服务为 LLM 网关、搜索 / 公开网页 / 第三方数据、SMTP |
+
+> Docker 是可选的部署配套（本地开发/测试与原生部署均不依赖容器），按当前决策暂缓优化，因此未画入架构图（见 `docs/decisions.md` D3 / D41）。
 
 ### 核心业务主链路
 
 ```mermaid
 flowchart LR
-    L["职位线索挖掘 /leads/<br/>导入匿名职位 → AI 比对 → 确认雇主"] -->|一键转案件| C["案件 /cases/"]
-    C --> F["首轮深度沟通 5 节点链路<br/>① 简历分析 → ② 网搜事实<br/>→ ③ 动力/阻力分析 → ④ 沟通要点 → ⑤ 结构化话术"]
-    O["多轮个性化触达 /outreach/<br/>4 轮节奏：D1 邮件 → D3 社交 → D5 邮件 → D7 邮件"] -->|自动查找联系方式| P["A 公开网页 / B 第三方数据 / C 社交检索"]
-    P -->|人工采纳电话| D["已拿电话 → 停止剩余轮次"]
+    L["🔎 线索挖掘<br/>/leads/ · 主线<br/>导入·比对·确认"] -->|一键转案件| C["🗂️ 案件<br/>/cases/"]
+    C --> N["🧭 首轮深度沟通<br/>① 简历分析<br/>② 网搜事实<br/>③ 动力/阻力<br/>④ 沟通要点<br/>⑤ 结构化话术"]
+    O["📨 多轮触达<br/>/outreach/ · 支线<br/>D1 邮件 · D3 社交<br/>D5 邮件 · D7 邮件"] -->|自动查找联系方式| P["📇 查找联系方式<br/>A 公开网页<br/>B 第三方数据<br/>C 社交检索<br/>仅作候选"]
+    P -->|人工采纳电话| PH["📞 已拿电话<br/>停止剩余轮次"]
+
+    classDef entry fill:#E0F2FE,stroke:#0369A1,stroke-width:1.5px,color:#0C4A6E
+    classDef core fill:#FEF3C7,stroke:#B45309,stroke-width:1.5px,color:#78350F
+    classDef adapter fill:#DCFCE7,stroke:#15803D,stroke-width:1.5px,color:#14532D
+
+    class L,C,O,PH entry
+    class N core
+    class P adapter
 ```
 
 ## 技术栈与实现方式
