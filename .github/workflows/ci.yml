@@ -247,7 +247,8 @@ jobs:
             docker logs hrp-smoke
             exit 1
           fi
-          docker logs hrp-smoke 2>&1 | grep -q "Apply all migrations"
+          docker logs hrp-smoke >/tmp/hrp-smoke.log 2>&1
+          grep -q "Apply all migrations" /tmp/hrp-smoke.log
           docker exec hrp-smoke python -c "import http.client; c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=3); c.request('GET', '/login/', headers={'Host': 'hrp.example.com'}); r = c.getresponse(); print('allowed_host_status', r.status); raise SystemExit(0 if r.status in (200, 301, 302) else 1)"
           docker exec hrp-smoke python -c "import http.client; c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=3); c.request('GET', '/login/', headers={'Host': '127.0.0.1:8000'}); r = c.getresponse(); print('disallowed_host_status', r.status); raise SystemExit(0 if r.status == 400 else 1)"
 
@@ -258,7 +259,8 @@ jobs:
             hrp:ci
           skip_ready=0
           for _ in $(seq 1 30); do
-            if docker logs hrp-skip 2>&1 | grep -q "Listening at: http://0.0.0.0:18000"; then
+            docker logs hrp-skip >/tmp/hrp-skip.log 2>&1 || true
+            if grep -q "Listening at: http://0.0.0.0:18000" /tmp/hrp-skip.log; then
               skip_ready=1
               break
             fi
@@ -268,7 +270,7 @@ jobs:
             docker logs hrp-skip
             exit 1
           fi
-          if docker logs hrp-skip 2>&1 | grep -q "Apply all migrations"; then
+          if grep -q "Apply all migrations" /tmp/hrp-skip.log; then
             echo "HRP_SKIP_MIGRATE with surrounding spaces did not skip migrations"
             exit 1
           fi
