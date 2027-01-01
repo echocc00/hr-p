@@ -64,7 +64,7 @@ uv run python manage.py runserver 8000
 
 ```bash
 cd django
-uv run pytest -q                                  # 当前基线 614 passed
+uv run pytest -q                                  # 当前基线 615 passed
 uv run ruff check --no-fix .
 uv run ruff format --check .
 uv run mypy hrp config                            # 类型检查（已纳入 CI）

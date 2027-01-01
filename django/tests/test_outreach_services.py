@@ -248,6 +248,21 @@ def test_generate_with_facts_derives_basis_from_server_whitelist(org):
             assert "F999" not in item["fact_id"]
 
 
+def test_fake_llm_outreach_body_has_no_double_period(org):
+    cases = [
+        ("默认事实", "在峰会分享电池寿命预测模型，强调工程落地。"),
+        ("截断边界事实", "甲" * 79 + "。后续内容"),
+        ("感叹号事实", "在峰会分享电池寿命预测模型！"),
+    ]
+    for name, content in cases:
+        target = _make_target(org, name=name)
+        _add_fact(target, org["user"], content=content)
+        _target, sequence = _generated(org, target)
+        for touch in sequence.touches.all():
+            assert "。。" not in touch.body
+            assert "！。" not in touch.body
+
+
 def test_generate_versioning_supersedes_previous(org):
     target, first = _generated(org)
     second = services.generate_sequence(

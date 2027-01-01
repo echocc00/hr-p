@@ -287,10 +287,11 @@ class FakeLLMClient:
             if fact:
                 fact_title = str(fact.get("title") or "")
                 fact_content = str(fact.get("content") or "")
+                fact_excerpt = fact_content[:80].rstrip().rstrip("。！？!?；;，,…")
                 angle = f"{goal}：围绕「{fact_title}」切入"
                 body = (
                     f"{name}您好，留意到您这边与「{fact_title}」相关——"
-                    f"{fact_content[:80]}。结合{company}的方向，想和您简单交流一下。"
+                    f"{fact_excerpt}。结合{company}的方向，想和您简单交流一下。"
                 )
                 subject = f"关于「{fact_title}」的一点请教"
                 subject_alt = f"想和您确认一件事：{fact_title}"

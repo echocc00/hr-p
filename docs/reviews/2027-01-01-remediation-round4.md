@@ -14,7 +14,7 @@
   - `Dockerfile` CMD 先用 `tr -d '[:space:]'` 去除空白再转小写判断 `HRP_SKIP_MIGRATE`。
   - CI 运行时路径：`test-postgres` 增加真实 PG `migrate_safe` 冒烟；`production-check-and-proxy` 增加 `run_case trusted_cidr 8773 '127.0.0.0/8' 200`；`docker-smoke` 实际启动容器等 `healthy`、校验 301/400 与迁移/跳过迁移路径。
   - 全重复批次不保存/不覆盖 `raw_text`：按既有「仅首条新导入保存」语义保留、未改存储行为，用测试固化（单条 `description` 仍完整）；是否符合预期待产品确认。
-- 验证基线：Django 全量 **614 passed**（原 564 + 本轮新增 50 条）；`ruff check` / `ruff format --check`（174 files）/ `mypy hrp config`（166 sources）/ `manage.py check`（0 issues）/ `makemigrations --check`（No changes）全绿。
+- 验证基线：Django 全量 **615 passed**（原 564 + 本轮新增 51 条）；`ruff check` / `ruff format --check`（174 files）/ `mypy hrp config`（166 sources）/ `manage.py check`（0 issues）/ `makemigrations --check`（No changes）全绿。
 - 真实 PostgreSQL 17 冒烟通过：`migrate_safe --noinput` 建表并应用 59 条迁移，`--no-input` 幂等输出 `No migrations to apply.`；持锁场景下 `HRP_MIGRATE_LOCK_TIMEOUT=1` 约 1 秒内失败退出（`CommandError: 等待数据库迁移锁超时（1 秒）…`）并输出等待提示。
 - 本地 Docker 镜像构建与容器冒烟通过（`hrp:round4-ci`）：镜像健康状态 `healthy`、默认 CMD 日志含 `Apply all migrations`、`Host: hrp.example.com` → 301、`Host: 127.0.0.1:8000` → 400；跳过迁移容器（`HRP_SKIP_MIGRATE=" TRUE "` + `GUNICORN_BIND=0.0.0.0:18000`）监听 18000、无迁移日志、`python -m hrp.healthcheck` 成功且返回 301；临时容器均已清理。
 - 本地 gunicorn CIDR 白名单冒烟通过：不可信网段伪造 `X-Forwarded-Proto` → 301；`127.0.0.1,::1` → 200；`127.0.0.0/8` → 200。
@@ -33,12 +33,12 @@
 | §4.5 [Low] Docker CMD 未 trim `HRP_SKIP_MIGRATE` | 已修 | `Dockerfile` CMD 先 `tr -d '[:space:]'` 再转小写匹配 `1|true|yes|on` | 本地容器 `HRP_SKIP_MIGRATE=" TRUE "` 实测无迁移日志；CI 第二容器同一断言 |
 | §4.5 [Low] CI 未覆盖运行时路径 | 已修 | `test-postgres` 增加真实 PG `migrate_safe --noinput`/`--no-input`；`production-check-and-proxy` 增加 `trusted_cidr`（`127.0.0.0/8` → 200）；`docker-smoke` 增加实际容器运行与健康/状态码/跳过迁移/健康检查验证 | 本地等价命令全部通过（真实 PG 冒烟、gunicorn CIDR、容器运行）；CI 实跑见 §4.2 |
 | §4.5 [Low] 全重复批次不保存 `raw_text` | 按既有语义保留（待产品确认） | 未改存储行为，按既有「仅首条新导入保存 `raw_text`」语义用测试固化；单条 `description` 仍完整；是否符合预期待产品确认 | `tests/test_leads_import.py` 新增全重复批次不新增/不覆盖 `raw_text` 语义测试 |
-| 文档基线与索引同步 | 已修 | README 阶段表新增第四轮行、基线 564→614、目录注释 614；`django/README.md` 基线、CI 描述、健康检查与 `migrate_safe` 策略说明、整改记录清单；`.env.production.example` 标注 `DJANGO_ALLOWED_HOSTS` 首项用于探活 Host 与 `HRP_MIGRATE_LOCK_TIMEOUT`；`scripts/setup-local.sh` 基线 614；`docs/README.md` 索引与版本说明；`docs/decisions.md` 新增 D48；round3 记录中 `HEALTHCHECK` 口径加注说明已在第四轮修正 | `grep` 核对基线（仅历史文档保留旧值）；文档审阅 |
+| 文档基线与索引同步 | 已修 | README 阶段表新增第四轮行、基线 564→615、目录注释 615；`django/README.md` 基线、CI 描述、健康检查与 `migrate_safe` 策略说明、整改记录清单；`.env.production.example` 标注 `DJANGO_ALLOWED_HOSTS` 首项用于探活 Host 与 `HRP_MIGRATE_LOCK_TIMEOUT`；`scripts/setup-local.sh` 基线 615；`docs/README.md` 索引与版本说明；`docs/decisions.md` 新增 D48；round3 记录中 `HEALTHCHECK` 口径加注说明已在第四轮修正 | `grep` 核对基线（仅历史文档保留旧值）；文档审阅 |
 
 ## 3. 变更文件
 
-- **代码与部署**：`django/hrp/healthcheck.py`（新）、`Dockerfile`、`.dockerignore`、`django/hrp/workbench/management/commands/migrate_safe.py`、`django/hrp/accounts/login_throttle.py`、`django/hrp/outreach/lookup_providers.py`、`django/hrp/leads/search_providers.py`。
-- **测试**：`django/tests/test_healthcheck.py`（新）、`django/tests/test_smoke.py`、`django/tests/test_outreach_lookup_providers.py`、`django/tests/test_login_throttle.py`、`django/tests/test_leads_adapters.py`、`django/tests/test_leads_import.py`。
+- **代码与部署**：`django/hrp/healthcheck.py`（新）、`Dockerfile`、`.dockerignore`、`django/hrp/workbench/management/commands/migrate_safe.py`、`django/hrp/accounts/login_throttle.py`、`django/hrp/outreach/lookup_providers.py`、`django/hrp/leads/search_providers.py`、`django/hrp/integrations/llm.py`（verifier 观察项补记：FakeLLM 触达正文句末标点去重）。
+- **测试**：`django/tests/test_healthcheck.py`（新）、`django/tests/test_smoke.py`、`django/tests/test_outreach_lookup_providers.py`、`django/tests/test_login_throttle.py`、`django/tests/test_leads_adapters.py`、`django/tests/test_leads_import.py`、`django/tests/test_outreach_services.py`。
 - **CI**：`.github/workflows/ci.yml`。
 - **文档**：`README.md`、`django/README.md`、`django/.env.production.example`、`docs/README.md`、`docs/decisions.md`、`docs/reviews/2027-01-01-remediation-round3.md`、`docs/reviews/2027-01-01-remediation-round4.md`（本文件）、`scripts/setup-local.sh`。
 
@@ -48,7 +48,7 @@
 
 ```bash
 cd django && HRP_DISABLE_LOCAL_ENV=1 uv run --frozen pytest -q
-# → 614 passed
+# → 615 passed
 
 cd django && uv run --frozen ruff check --no-fix . && uv run --frozen ruff format --check . && uv run --frozen mypy hrp config
 # → All checks passed! / 174 files already formatted / Success: no issues found in 166 source files
@@ -87,3 +87,14 @@ cd django && DJANGO_SETTINGS_MODULE=config.settings.test uv run --frozen python 
 ## 6. 对应决策
 
 见 [../decisions.md](../decisions.md) D48（第四轮审计整改：HEALTHCHECK 语义、migrate_safe 锁等待与外部响应边界）。
+
+## 7. verifier 低优先级观察项补记（2027-01-01）
+
+> 来源：后台 verifier 的安全/架构审计与 OC-1 独立走查（触达、自动查找）。以下 4 项为低优先级观察项；除第 1 项已修外，其余仅记录，不改历史记录与验收文档原文。
+
+| 项 | 处理/状态 | 说明与验证 |
+|---|---|---|
+| FakeLLM 触达正文可能出现「。。」双句号 | **已修** | `django/hrp/integrations/llm.py` 拼装正文时先对 `fact_content[:80].rstrip()` 去除末尾句末标点（`。！？!?；;，,…`）再拼接「。结合…」，不改 80 字符截断与无事实分支；新增 `django/tests/test_outreach_services.py::test_fake_llm_outreach_body_has_no_double_period` 覆盖默认句号结尾、80 字符截断恰好落在「。」、以「！」结尾 3 种情形 |
+| 重复错误类型与校验模块 | **保留（归入 F11 记录）** | `outreach/errors.py::OutreachError` 与 `leads/errors.py::LeadError` 仍为两份同形 `message/status` 类（`firstcall` 也有同类），部分校验/helper 跨 app 重复；后续随 F11 跨 app 边界重构统一 |
+| 触达验收文档 §5 步骤 10 表述精度 | **仅记录（不改原文）** | `docs/outreach/使用与验收.md` 仅写「第 1 轮含 `data-touch-email-send-form`」，实测邮件轮为第 1/3/4 轮（`data-touch-send-form` ×4、`data-touch-email-send-form` ×3）；不影响验收，后续可按需精确 |
+| F12 旧记录状态说明与 `make verify` 未入 CI | **仅记录（append-only 补充）** | `docs/reviews/2026-12-31-remediation.md` 的 F12 行仍写「`check --deploy` 未纳入 CI」，但第三轮已在 `production-check-and-proxy` 纳入；旧文件保持 append-only 不改旧行；另「`make verify` 5 个隔离脚本仍不在 CI」属 F12 剩余范围，在此补记 |
