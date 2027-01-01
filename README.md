@@ -75,13 +75,13 @@
 
 ```mermaid
 flowchart LR
-    ENTRY["👤 顾问 / 管理员<br/>🛡️ 入口层<br/>反代（可选）<br/>→ gunicorn<br/>+ 中间件<br/>限速 · CSP · HSTS"]
+    ENTRY["👤 顾问 / 管理员<br/>🛡️ 入口层<br/>反代（可选）<br/>→ gunicorn<br/>+ 中间件<br/>限速 · CSP<br/>HSTS"]
 
     subgraph CORE["Django 5.2 应用（django/）"]
         direction TB
         UI["🖥️ 界面层<br/>工作台 HTMX<br/>Unfold 后台<br/>allauth 登录"]
         SVC["⚙️ 服务层<br/>services<br/>范围校验 · 审计<br/>状态机 · 对齐"]
-        DOM["📦 领域模型<br/>14 个本地 app<br/>已交付 4 · 底座 4<br/>骨架 6（待深化）"]
+        DOM["📦 领域模型<br/>14 个本地 app<br/>已交付 4<br/>底座 4<br/>骨架 6（待深化）"]
         ADP["🔌 外部适配器<br/>LLM · 搜索<br/>联系方式 A/B/C<br/>SMTP 邮件"]
         UI --> SVC
         SVC --> DOM
@@ -90,7 +90,7 @@ flowchart LR
 
     DB[("💾 数据库<br/>本地 SQLite<br/>生产 PostgreSQL")]
     CACHE[("⚡ 共享缓存<br/>本地 LocMem<br/>生产 Redis<br/>限速 · 并发槽")]
-    EXT["☁️ 外部服务<br/>LLM 网关 · 搜索<br/>公开网页 · 第三方<br/>SMTP"]
+    EXT["☁️ 外部服务<br/>LLM 网关 · 搜索<br/>公开网页<br/>第三方 · SMTP"]
 
     ENTRY --> UI
     DOM -->|ORM| DB
@@ -128,7 +128,7 @@ flowchart LR
 flowchart LR
     L["🔎 线索挖掘<br/>/leads/ · 主线<br/>导入·比对·确认"] -->|一键转案件| C["🗂️ 案件<br/>/cases/"]
     C --> N["🧭 首轮深度沟通<br/>① 简历分析<br/>② 网搜事实<br/>③ 动力/阻力<br/>④ 沟通要点<br/>⑤ 结构化话术"]
-    O["📨 多轮触达<br/>/outreach/ · 支线<br/>D1 邮件 · D3 社交<br/>D5 邮件 · D7 邮件"] -->|自动查找联系方式| P["📇 查找联系方式<br/>A 公开网页<br/>B 第三方数据<br/>C 社交检索<br/>仅作候选"]
+    O["📨 多轮触达<br/>/outreach/<br/>支线 · 4 轮<br/>D1 邮件<br/>D3 社交<br/>D5 邮件<br/>D7 邮件"] -->|自动查找联系方式| P["📇 查找联系方式<br/>A 公开网页<br/>B 第三方数据<br/>C 社交检索<br/>仅作候选"]
     P -->|人工采纳电话| PH["📞 已拿电话<br/>停止剩余轮次"]
 
     classDef entry fill:#E0F2FE,stroke:#0369A1,stroke-width:1.5px,color:#0C4A6E
