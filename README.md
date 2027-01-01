@@ -2,6 +2,8 @@
 
 给猎头团队用的 AI 辅助工作台：把「职位线索挖掘 → 首轮深度沟通 → 多轮个性化触达拿电话 → 面试辅导与反馈」做成可追溯、可校验的闭环，AI 的输出贴着猎头本人的方法论与已录入事实跑。
 
+> **想先试用？** 见 [试用指南](docs/试用指南.md)（本地启动、演示账号、核心功能与试用反馈重点）。
+
 - **当前版本**：`v0.2.0`（tag `v0.2.0-django-rebuild`，2026-12-30）
 - **现行代码**：`django/`（Django 5.2 LTS + Python 3.14 + HTMX）
 - **重构前旧栈**：已从 `main` 移除，冻结在 tag `v0.1.0-fastapiadmin-maintenance` 与分支 `maintenance/fastapiadmin`（FastAPI + Vue，仅供对照）
