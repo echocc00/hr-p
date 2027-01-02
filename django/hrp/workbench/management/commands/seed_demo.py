@@ -22,6 +22,7 @@ from hrp.outreach.models import OutreachFact
 from hrp.outreach.models import OutreachTarget
 from hrp.rubric.models import RubricCriterion
 from hrp.rubric.models import RubricVersion
+from hrp.signals.models import MarketSignal
 
 DEMO_LEAD_PASTE = """标题：量化研究员（猎头发布）
 发布猎头：某头部期货资管（匿名猎头）
@@ -43,6 +44,11 @@ DEMO_LEAD_PASTE = """标题：量化研究员（猎头发布）
 来源：https://example.com/liepin/seed-research-002
 职位描述：负责期货品种研究、交易策略支持与研究报告撰写，熟悉商品期货与基本面分析。
 """
+
+DEMO_SIGNAL_MATERIAL = (
+    "合成脱敏演示信号：华东某期货公司总部拟新设 AI 应用团队，"
+    "公开招聘算法负责人，要求熟悉期货业务与机器学习落地。"
+)
 
 DEMO_PASSWORD_ENV = "HRP_DEMO_PASSWORD"  # noqa: S105
 DEMO_PASSWORD_DEFAULT = "demo-pass-12345"  # noqa: S105
@@ -194,10 +200,11 @@ class Command(BaseCommand):
 
         self._ensure_leads(consultant=consultant, team=team_hq)
         self._ensure_outreach(consultant=consultant, team=team_hq)
+        self._ensure_signals(consultant=consultant, team=team_hq)
 
         message = (
             "演示数据就绪: 2 团队 / 3 用户 / 2 案件 / 1 评分表 / "
-            "2 职位线索 / 1 触达目标 "
+            "2 职位线索 / 1 触达目标 / 1 市场信号 "
             f"(用户 demo_consultant, demo_lead, demo_admin; 密码取 {DEMO_PASSWORD_ENV} "
             f"或本地默认值, {DEMO_PASSWORD_NOTE})"
         )
@@ -283,3 +290,36 @@ class Command(BaseCommand):
         if changed:
             user.save()
         return user
+
+    def _ensure_signals(self, *, consultant: User, team: Team) -> None:
+        MarketSignal.objects.get_or_create(
+            team=team,
+            owner=consultant,
+            raw_material=DEMO_SIGNAL_MATERIAL,
+            defaults={
+                "created_by": consultant,
+                "judgment_at": "2026-10-10",
+                "client_context": "该客户属于本团队明确想进入的目标客户。",
+                "team_context": "团队擅长期货 AI 与风险管理方向交付。",
+                "source_items": [
+                    {
+                        "id": "S1",
+                        "text": DEMO_SIGNAL_MATERIAL,
+                        "origin": "用户输入",
+                        "known_at": "2026-10-10",
+                    },
+                    {
+                        "id": "S2",
+                        "text": "该客户属于本团队明确想进入的目标客户。",
+                        "origin": "用户背景",
+                        "known_at": "2026-10-10",
+                    },
+                    {
+                        "id": "S3",
+                        "text": "团队擅长期货 AI 与风险管理方向交付。",
+                        "origin": "用户背景",
+                        "known_at": "2026-10-10",
+                    },
+                ],
+            },
+        )

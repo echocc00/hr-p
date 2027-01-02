@@ -129,6 +129,7 @@ def create_target(  # noqa: PLR0913
     github_url: str = "",
     notes: str = "",
     team: Any = None,
+    lead_post: Any = None,
 ) -> OutreachTarget:
     """创建触达目标并做字段校验。"""
     name = _text(name)
@@ -156,13 +157,69 @@ def create_target(  # noqa: PLR0913
         github_url=github_url,
         notes=notes,
         status=OutreachTarget.Status.NEW,
+        lead_post=lead_post,
     )
     log_event(
         actor=owner,
         action="outreach_target_create",
         obj=target,
-        after={"name": name, "company": company, "status": target.status},
+        after={
+            "name": name,
+            "company": company,
+            "status": target.status,
+            "lead_id": getattr(lead_post, "pk", None),
+        },
     )
+    return target
+
+
+def create_target_from_lead(  # noqa: PLR0913
+    *,
+    lead: Any,
+    user: Any,
+    name: str,
+    position: str = "",
+    email: str = "",
+    linkedin_url: str = "",
+    github_url: str = "",
+    notes: str = "",
+) -> OutreachTarget:
+    """从线索创建触达目标：默认带入线索公司与标题，并把来源信号素材写为已知事实。"""
+    if lead.status == "excluded":
+        msg = "线索已排除，不能创建触达目标"
+        raise OutreachError(msg)
+    target = create_target(
+        user=user,
+        name=name,
+        company=lead.confirmed_company or "",
+        position=position or lead.title,
+        email=email,
+        linkedin_url=linkedin_url,
+        github_url=github_url,
+        notes=notes,
+        team=lead.team if lead.team_id else None,
+        lead_post=lead,
+    )
+    signals = list(lead.source_signals.order_by("id"))
+    imported = 0
+    for signal in signals:
+        for item in signal.source_items or []:
+            if not isinstance(item, dict):
+                continue
+            content = str(item.get("text") or "").strip()
+            if not content:
+                continue
+            item_id = str(item.get("id") or f"S{imported + 1}")
+            origin = str(item.get("origin") or "信号来源")
+            title = f"{item_id} · {origin}"[:FACT_TITLE_MAX]
+            add_fact(
+                target=target,
+                user=user,
+                title=title,
+                content=content[:FACT_CONTENT_MAX],
+                credibility="medium",
+            )
+            imported += 1
     return target
 
 

@@ -1,0 +1,133 @@
+{% extends "workbench/base.html" %}
+{% load static %}
+{% block title %}使用指南：组合提效 - HRP{% endblock title %}
+{% block heading %}使用指南{% endblock heading %}
+{% block content %}
+  {% include "workbench/_guide_nav.html" %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:guide_home' %}">使用指南</a>
+    <span aria-hidden="true">/</span>
+    <span>组合提效</span>
+  </nav>
+
+  <section class="panel" aria-labelledby="gcm-why-heading">
+    <h2 id="gcm-why-heading" class="panel__title">为什么「信号」和「线索」可以组合</h2>
+    <p class="panel__text">两者回答不同的问题：<strong>信号</strong>回答「值不值得跟、先核实什么、何时停/重启」，<strong>线索</strong>回答「这个匿名职位是谁家的」。同一段信息先跑信号、再跑线索，或者把一边的结果补喂给另一边，就能让判断更具体、让比对更有背景，同时不污染各自的规则计算。</p>
+    <div class="table-wrap">
+      <table class="data-table data-table--stack">
+        <caption class="visually-hidden">信号与线索回答的问题</caption>
+        <thead>
+          <tr><th scope="col">功能</th><th scope="col">回答的问题</th><th scope="col">是否搜网</th><th scope="col">产出</th></tr>
+        </thead>
+        <tbody>
+          <tr><td data-label="功能">信号</td><td data-label="回答的问题">这条信号值不值得跟？先核实什么？何时停/重启？</td><td data-label="是否搜网">否（只用你给的原文与背景）</td><td data-label="产出">决定路径 / 动作 / 带引用的理由 / 介入条件 / 下一步 / 停止与重启 / 限制</td></tr>
+          <tr><td data-label="功能">线索</td><td data-label="回答的问题">这个匿名猎头职位最可能是谁家发布的？</td><td data-label="是否搜网">是（全网搜索 + 证据白名单）</td><td data-label="产出">候选雇主 + 置信度 + 匹配分 + 证据链接</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/signal_detail.png' %}" width="1440" height="3137" alt="信号详情：来源编号 S1..Sn 与判断结果，是补喂与引用的基础" />
+      <figcaption>信号判断的「来源编号」（S1..Sn）是后续引用、补喂（线索候选写进客户背景成为 S2）和追溯的基础。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="gcm-a-heading">
+    <h2 id="gcm-a-heading" class="panel__title">方向 A：线索的候选雇主与证据 → 补喂给信号再判断</h2>
+    <p class="panel__text"><strong>什么时候用</strong>：先跑了信号（只有原文，匿名主体未知），又跑了线索拿到了候选雇主与证据，想把「可能是哪几家」反馈给判断，让主问题和停止条件更具体。</p>
+    <div class="guide-grid">
+      <div>
+        <h3 class="chain-col__title">怎么操作</h3>
+        <ol class="guide-steps">
+          <li>打开 <a class="link-action" href="{% url 'workbench:signal_new' %}">/signals/new/</a> 新建一条信号（原文保持不变）。</li>
+          <li>把线索的候选雇主、置信度、匹配分、证据标题与链接写进「<strong>客户背景</strong>」——它会成为新的来源（如 S2）。</li>
+          <li>点「开始判断」，对比新结果与第一次判断：反对理由、下一步主问题、停止条件有没有更具体。</li>
+          <li>满意后照常「采纳 → 转为线索」推进。</li>
+        </ol>
+      </div>
+      <div>
+        <h3 class="chain-col__title">能提升什么（实测）</h3>
+        <ul class="chain-list">
+          <li><strong>动作结论不变</strong>：仍是「先识别公司身份 + 只核实决定性未知」，不会因为候选列表就贸然认定公司。</li>
+          <li><strong>反对理由 3 → 4 条</strong>：新增「候选首位上海期货信息技术有限公司是交易所科技子公司，不能改写为期货公司总部」「华泰/浙商置信度低且证据只是 AI 报道不是该岗位招聘」「上海钢联为非期货公司」。</li>
+          <li><strong>主问题更具体</strong>：从「能否定位具体公司法人主体」变为「用人主体是否为具体期货公司总部，而不是上海期货信息技术有限公司等交易所科技子公司或其他非期货机构？」。</li>
+          <li><strong>停止条件更明确</strong>：交叉比对仍无法对应到具体期货公司总部、候选仍只是交易所科技子公司/低置信名单 → 停止跟进。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="guide-callout">
+      <p class="panel__text">现状：目前没有「一键把候选写回信号」的按钮，需要按上面步骤手工新建一条信号填写客户背景（两次判断各自保留为独立信号与版本，方便对照）。</p>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="gcm-b-heading">
+    <h2 id="gcm-b-heading" class="panel__title">方向 B：信号的判断结论 → 补喂给线索比对（已自动化）</h2>
+    <p class="panel__text"><strong>什么时候用</strong>：信号已采纳并转为线索，接下来在线索里做 AI 比对；希望比对时参考前置判断（范围、动作、投入路径、主问题、限制），但不希望它干扰关键词、搜索查询和匹配分。</p>
+    <div class="guide-grid">
+      <div>
+        <h3 class="chain-col__title">怎么操作（自动）</h3>
+        <ol class="guide-steps">
+          <li>在信号详情「采纳判断」→ 点「转为线索」。</li>
+          <li>系统自动做三件事：① 把判断输出整理成<strong>纯中文摘要</strong>（`judgment_context`，如「范围：范围内；建议动作：只核实决定性未知；投入路径：先识别公司身份……」）；② 把原文里的「来源：URL」行剥离并存到「来源链接」，正文仍是原文；③ 原文完整保留在原始文本。</li>
+          <li>在线索详情点「开始 AI 比对」：摘要只进入 LLM 提示词作参考，<strong>不进入关键词抽取、搜索查询和匹配分</strong>；线索详情会显示「前置信号判断摘要」面板。</li>
+        </ol>
+      </div>
+      <div>
+        <h3 class="chain-col__title">能提升什么（实测 A/B）</h3>
+        <ul class="chain-list">
+          <li>带摘要的 `/leads/8/` 与不带摘要的对照 `/leads/9/`：<strong>关键词、4 条查询、15 条搜索结果完全一致</strong>（摘要含「交易所」但关键词里没有「交易」→ 未进入关键词抽取）。</li>
+          <li>只有 LLM 提名环节变化：带摘要时置信度整体下调、证据选择不同（例如上海钢联多选了一条证据，分数 22→42）。</li>
+          <li>来源 URL 剥离后（`/leads/10/`，来自 `/signals/3/`）：关键词与手动导入基线 `/leads/5/` <strong>完全一致</strong>（不再出现 https、example.com 等），查询也一致。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="guide-callout">
+      <p class="panel__text"><strong>请勿手工把信号判断文本（尤其英文枚举）直接拼进 JD 正文</strong>：会把 `in_scope`、`light_verify` 等当成关键词，导致匹配分虚高、出现「分数更高但置信度更低」。由「转为线索」自动走 `judgment_context` 才是正确用法。</p>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="gcm-chain-heading">
+    <h2 id="gcm-chain-heading" class="panel__title">完整组合链路（端到端）</h2>
+    <ol class="guide-steps">
+      <li><strong>录入信号</strong>（原文 + 判断时点 + 客户/团队背景）→ 开始判断 → 采纳。</li>
+      <li><strong>转为线索</strong>（自动带中文摘要并把来源 URL 存到「来源链接」）→ 在线索详情「开始 AI 比对」→ 看候选雇主与证据。</li>
+      <li><strong>如需把候选反馈给判断</strong>：新建信号，把候选与证据写入「客户背景」→ 再判断对照（方向 A）。</li>
+      <li><strong>确认雇主</strong> → 转为案件 → 5 节点首轮沟通 → 电话前简报；<strong>或</strong>在线索详情「转为触达目标」→ 生成 4 轮序列 → 确认 → 发送 → 记录回复 / 拿到电话。</li>
+    </ol>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/lead_detail.png' %}" width="1440" height="3624" alt="线索详情：前置信号判断摘要、来源信号与触达、候选雇主" />
+      <figcaption>线索详情：由信号转来的线索会有「前置信号判断摘要」「来源信号与触达」；候选卡给出雇主候选与证据，确认后即可转案件或触达。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="gcm-data-heading">
+    <h2 id="gcm-data-heading" class="panel__title">实测数据一览（同一段匿名信息，真实网关 + 搜索）</h2>
+    <div class="table-wrap">
+      <table class="data-table data-table--stack">
+        <caption class="visually-hidden">信号与线索组合实测数据</caption>
+        <thead>
+          <tr><th scope="col">记录</th><th scope="col">输入</th><th scope="col">结果</th></tr>
+        </thead>
+        <tbody>
+          <tr><td data-label="记录">信号 #1</td><td data-label="输入">只有原文（匿名）</td><td data-label="结果">identify_first + light_verify；反对理由 3 条；主问题「能否定位具体法人主体并确认招聘主体？」</td></tr>
+          <tr><td data-label="记录">信号 #2</td><td data-label="输入">原文 + 线索 #5 的 4 个候选/证据（客户背景 → S2）</td><td data-label="结果">动作不变；反对理由 4 条（含「交易所科技子公司不能改写为期货公司总部」）；主问题与停止条件更具体；引用 S1+S2</td></tr>
+          <tr><td data-label="记录">线索 #5</td><td data-label="输入">手动粘贴 JD 基线</td><td data-label="结果">关键词 5 个（期货/衍生品/算法/机器学习/ai）；4 条查询；4 候选：上海期货信息技术有限公司 中 65 / 华泰期货 低 40 / 浙商期货 低 40 / 上海钢联 低 22</td></tr>
+          <tr><td data-label="记录">线索 #6、#7</td><td data-label="输入">旧方式：把信号判断文本直接拼进 JD（英文枚举 / 中文摘要）</td><td data-label="结果">关键词被污染（多 11 个英文枚举词或「交易」）；查询/候选变化；出现分数虚高与置信度口径不一致 → 已弃用</td></tr>
+          <tr><td data-label="记录">线索 #8、#9</td><td data-label="输入">#8 带摘要（未剥离 URL） / #9 对照无摘要</td><td data-label="结果">关键词、查询、15 条结果完全一致 → 摘要只进 LLM 上下文；仅 LLM 置信度/证据选择变化</td></tr>
+          <tr><td data-label="记录">线索 #10</td><td data-label="输入">信号 #3 采纳→转线索（自动摘要 + 来源 URL 剥离到 source_url）</td><td data-label="结果">关键词 = 基线 5 词（无 URL token）；查询与 #5 一致；3 候选（首选中→低 65、华泰 40、浙商 40）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="panel__text">以上为单条样本实测，只用于说明功能差异与互相补喂的效果，<strong>不构成准确率、采纳率或成交率结论</strong>；LLM 输出存在波动。完整记录见 <code>docs/research/2027-01-02-lead-vs-signal-same-input.md</code>。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="gcm-tips-heading">
+    <h2 id="gcm-tips-heading" class="panel__title">组合提效的注意事项</h2>
+    <ul class="chain-list">
+      <li>补喂方向 A：候选与证据请写进「客户背景」，原文保持不变；两次判断分别保留版本，便于对比。</li>
+      <li>方向 B 由系统自动处理（中文摘要只进 LLM 上下文；来源 URL 进「来源链接」；原文进原始文本），不要手工把判断文本拼进 JD。</li>
+      <li>任何一边的结果都只是建议：信号要「采纳」、线索候选要「确认」、之后才能转线索 / 转案件 / 转触达。</li>
+      <li>不要用「信号 + 线索」的实测差异当作准确率证明；真实模型效果需按业务样本另行评估。</li>
+    </ul>
+    <p class="panel__text"><a class="link-action" href="{% url 'workbench:guide_signal' %}">信号指南</a>　<a class="link-action" href="{% url 'workbench:guide_lead' %}">线索指南</a></p>
+  </section>
+{% endblock content %}

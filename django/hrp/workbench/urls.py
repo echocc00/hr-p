@@ -1,5 +1,11 @@
 from django.urls import path
 
+from .guide_views import GuideCaseView
+from .guide_views import GuideCombinedView
+from .guide_views import GuideHomeView
+from .guide_views import GuideLeadView
+from .guide_views import GuideOutreachView
+from .guide_views import GuideSignalView
 from .outreach_lookup_views import OutreachLookupAdoptView
 from .outreach_lookup_views import OutreachLookupDismissView
 from .outreach_lookup_views import OutreachLookupRunView
@@ -16,6 +22,13 @@ from .outreach_views import OutreachSequenceConfirmView
 from .outreach_views import OutreachTouchEditView
 from .outreach_views import OutreachTouchEmailSendView
 from .outreach_views import OutreachTouchSendView
+from .signal_views import SignalConvertLeadView
+from .signal_views import SignalDetailView
+from .signal_views import SignalFeedbackView
+from .signal_views import SignalListView
+from .signal_views import SignalNewView
+from .signal_views import SignalReviewView
+from .signal_views import SignalRunView
 from .views import CaseDetailView
 from .views import CaseListView
 from .views import FirstCallMaterialAddView
@@ -35,6 +48,7 @@ from .views import LeadExcludeView
 from .views import LeadImportView
 from .views import LeadListView
 from .views import LeadMatchView
+from .views import LeadOutreachCreateView
 from .views import LeadPriorityView
 from .views import LoginView
 from .views import LogoutView
@@ -100,6 +114,36 @@ urlpatterns = [
     path("leads/<int:pk>/priority/", LeadPriorityView.as_view(), name="lead_priority"),
     path("leads/<int:pk>/exclude/", LeadExcludeView.as_view(), name="lead_exclude"),
     path("leads/<int:pk>/convert/", LeadConvertView.as_view(), name="lead_convert"),
+    path(
+        "leads/<int:pk>/outreach/",
+        LeadOutreachCreateView.as_view(),
+        name="lead_outreach_create",
+    ),
+    path("guide/", GuideHomeView.as_view(), name="guide_home"),
+    path("guide/signal/", GuideSignalView.as_view(), name="guide_signal"),
+    path("guide/lead/", GuideLeadView.as_view(), name="guide_lead"),
+    path("guide/case/", GuideCaseView.as_view(), name="guide_case"),
+    path("guide/outreach/", GuideOutreachView.as_view(), name="guide_outreach"),
+    path("guide/combined/", GuideCombinedView.as_view(), name="guide_combined"),
+    path("signals/", SignalListView.as_view(), name="signal_list"),
+    path("signals/new/", SignalNewView.as_view(), name="signal_new"),
+    path("signals/<int:pk>/", SignalDetailView.as_view(), name="signal_detail"),
+    path("signals/<int:pk>/run/", SignalRunView.as_view(), name="signal_run"),
+    path(
+        "signals/<int:pk>/runs/<int:run_id>/review/",
+        SignalReviewView.as_view(),
+        name="signal_review",
+    ),
+    path(
+        "signals/<int:pk>/runs/<int:run_id>/feedback/",
+        SignalFeedbackView.as_view(),
+        name="signal_feedback",
+    ),
+    path(
+        "signals/<int:pk>/runs/<int:run_id>/convert-lead/",
+        SignalConvertLeadView.as_view(),
+        name="signal_convert_lead",
+    ),
     path("outreach/", OutreachListView.as_view(), name="outreach_list"),
     path("outreach/new/", OutreachNewView.as_view(), name="outreach_new"),
     path("outreach/<int:pk>/", OutreachDetailView.as_view(), name="outreach_detail"),

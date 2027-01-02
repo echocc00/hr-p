@@ -1,0 +1,8 @@
+<nav class="guide-nav" aria-label="使用指南导航">
+  <a class="guide-nav__item{% if guide_page == 'home' %} is-active{% endif %}" href="{% url 'workbench:guide_home' %}">总览与架构图</a>
+  <a class="guide-nav__item{% if guide_page == 'signal' %} is-active{% endif %}" href="{% url 'workbench:guide_signal' %}">信号：值不值得跟</a>
+  <a class="guide-nav__item{% if guide_page == 'lead' %} is-active{% endif %}" href="{% url 'workbench:guide_lead' %}">线索：这是谁家的职位</a>
+  <a class="guide-nav__item{% if guide_page == 'case' %} is-active{% endif %}" href="{% url 'workbench:guide_case' %}">案件与首轮沟通</a>
+  <a class="guide-nav__item{% if guide_page == 'outreach' %} is-active{% endif %}" href="{% url 'workbench:guide_outreach' %}">触达：4 轮拿电话</a>
+  <a class="guide-nav__item{% if guide_page == 'combined' %} is-active{% endif %}" href="{% url 'workbench:guide_combined' %}">组合提效</a>
+</nav>

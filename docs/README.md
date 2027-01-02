@@ -20,6 +20,14 @@
 | [leads/使用与验收.md](leads/使用与验收.md) | 职位线索挖掘：导入、AI 比对、确认/转案件 |
 | [outreach/使用与验收.md](outreach/使用与验收.md) | 多轮个性化触达：固定 4 轮生成、编辑确认、发送与回复/电话闭环 |
 | [outreach/自动查找使用与验收.md](outreach/自动查找使用与验收.md) | 自动查找联系方式：A 公开网页 / B 第三方 / C 社交检索与人工采纳 |
+| [signals/使用与验收.md](signals/使用与验收.md) | 市场信号判断 → 线索 → 触达全链路：signals 判断域、人工审核/反馈、转线索、线索建触达目标与来源事实带入 |
+
+## 使用指南
+
+| 文档 | 一句话 |
+|---|---|
+| [guides/使用指南.md](guides/使用指南.md) | 图文版使用指南：功能与场景架构图、每个功能做什么/能实现什么/怎么用、信号与线索组合提效（工作台内「使用指南」页同源） |
+| [guides/2027-01-02-lead-signal-scenarios.md](guides/2027-01-02-lead-signal-scenarios.md) | 「线索」与「信号」使用场景、能力边界与结合提效（文字版） |
 
 ## 设计与计划
 
@@ -35,6 +43,8 @@
 | [plans/2026-12-28-outreach.md](plans/2026-12-28-outreach.md) | 多轮触达实施计划 |
 | [plans/2026-12-28-outreach-lookup-design.md](plans/2026-12-28-outreach-lookup-design.md) | 自动查找联系方式设计（A/B/C 三路、候选与采纳） |
 | [plans/2026-12-28-outreach-lookup.md](plans/2026-12-28-outreach-lookup.md) | 自动查找联系方式实施计划 |
+| [plans/2027-01-02-market-lead-signal-chain-design.md](plans/2027-01-02-market-lead-signal-chain-design.md) | 市场信号判断 → 线索 → 触达 顶层设计（模块卡 / 场景 / UI-SPEC / 13 项自检） |
+| [plans/2027-01-02-market-lead-signal-chain.md](plans/2027-01-02-market-lead-signal-chain.md) | 市场信号判断 → 线索 → 触达 实施计划（Task 1–5） |
 
 ## 调研与选型
 
@@ -54,6 +64,9 @@
 | [research/2026-12-28-search-gateway-integration.md](research/2026-12-28-search-gateway-integration.md) | 搜索网关接入调研（通用 HTTP JSON 适配） |
 | [research/2026-12-28-maigret-verification.md](research/2026-12-28-maigret-verification.md) | Maigret 实跑验证记录 |
 | [research/2026-12-29-bocha-a-path-integration.md](research/2026-12-29-bocha-a-path-integration.md) | Bocha（博查）A 路公开网页检索接入记录 |
+| [research/2027-01-02-market-lead-agent-handoff.md](research/2027-01-02-market-lead-agent-handoff.md) | 市场线索agent项目可复用资产、实现链路与融入 hr-p 交接评估 |
+| [research/2027-01-02-market-lead-signal-chain-reuse.md](research/2027-01-02-market-lead-signal-chain-reuse.md) | 市场信号判断 → 线索 → 触达复用与零基比较（winner=新建 hrp/signals 纵切） |
+| [research/2027-01-02-lead-vs-signal-same-input.md](research/2027-01-02-lead-vs-signal-same-input.md) | 同一组信息对比测试：「线索」vs「信号」的输出与定位差异 |
 
 ## 审查与复盘
 

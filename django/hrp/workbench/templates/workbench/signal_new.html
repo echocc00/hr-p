@@ -1,0 +1,44 @@
+{% extends "workbench/base.html" %}
+{% block title %}新建市场信号 - HRP{% endblock title %}
+{% block heading %}新建市场信号{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:signal_list' %}">市场信号</a>
+    <span aria-hidden="true">/</span>
+    <span>新建信号</span>
+  </nav>
+  {% if error_message %}
+    <div class="form-errors" role="alert" data-signal-error>{{ error_message }}</div>
+  {% endif %}
+  <section class="panel" aria-labelledby="signal-new-heading">
+    <h2 id="signal-new-heading" class="panel__title">信号材料与背景</h2>
+    <p class="panel__text">
+      只录入你人工提供的公开材料或口述摘录（不要填敏感个人信息）。系统会把线索原文、客户背景、团队背景按顺序生成为来源编号 S1、S2…，判断建议中的每条理由都必须引用这些来源；AI 只给出待审核建议，不会自动联系任何人或改动线索/触达状态。
+    </p>
+    <form class="form" method="post" action="{% url 'workbench:signal_new' %}" data-signal-new-form>
+      {% csrf_token %}
+      <div class="field">
+        <label class="field__label" for="signal-material">线索原文（必填）</label>
+        <textarea class="field__textarea" id="signal-material" name="material" rows="6" maxlength="20000" required placeholder="粘贴信号原文、公告摘录或口述整理内容">{{ form_data.material }}</textarea>
+      </div>
+      <div class="signal-subgrid">
+        <div class="field">
+          <label class="field__label" for="signal-client-context">客户背景（可选）</label>
+          <textarea class="field__textarea" id="signal-client-context" name="client_context" rows="3" maxlength="4000" placeholder="该客户是否属于本团队想进入的目标客户、已有关系或准入情况">{{ form_data.client_context }}</textarea>
+        </div>
+        <div class="field">
+          <label class="field__label" for="signal-team-context">团队背景（可选）</label>
+          <textarea class="field__textarea" id="signal-team-context" name="team_context" rows="3" maxlength="4000" placeholder="团队擅长的方向、现有交付条件等">{{ form_data.team_context }}</textarea>
+        </div>
+      </div>
+      <div class="field signal-judgment-at">
+        <label class="field__label" for="signal-judgment-at">判断时点</label>
+        <input class="field__input" id="signal-judgment-at" name="judgment_at" type="text" value="{{ form_data.judgment_at }}" maxlength="50" placeholder="如 2026-10-10" />
+      </div>
+      <div class="signal-actions">
+        <button class="btn btn--primary" type="submit">创建信号</button>
+        <a class="btn btn--ghost" href="{% url 'workbench:signal_list' %}">返回信号列表</a>
+      </div>
+    </form>
+  </section>
+{% endblock content %}

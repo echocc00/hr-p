@@ -17,6 +17,8 @@
 
 ![触达目标与自动查找联系方式](docs/screenshots/outreach-detail.png)
 
+![使用指南：功能与场景架构图](docs/guides/images/guide_home_first_screen.png)
+
 > 截图为本地演示数据。历史 UI 验收记录与截图清单见 [`docs/reviews/`](docs/reviews/)（大批截图已移出仓库，仅保留 `docs/screenshots/` 3 张代表图）。
 
 ## 阶段进度
@@ -37,8 +39,9 @@
 | 2026-12-31 | 第二轮审计整改 | 容器启动自动 `migrate` 与生产 Fake fail-closed（`HRP_ALLOW_FAKE` 显式放开）+ 强制 `DEBUG=False`；登录限速路径从 `ADMIN_URL` 派生；可信代理 `X-Forwarded-For` 解析与 `X-Forwarded-*` 头清洗（登录限速/审计共用客户端 IP）；gunicorn `FORWARDED_ALLOW_IPS` 默认白名单；导入 200 条上限、第三方候选上限/错误文本截断、槽位 TTL 360s 对齐；非 URL 来源标签窄置空（`来源：猎聘` 等置空后按内容指纹去重，危险/疑似链接仍拒）；文档小项与历史断链修复；全量 **546** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2026-12-31-remediation-round2.md`](docs/reviews/2026-12-31-remediation-round2.md) |
 | 2027-01-01 | 第三轮审计整改 | fail-closed 下 AI 比对/生成触达序列/公开搜索返回可读 502（不再 500）；批量导入原文写放大上限（`raw_text` 首行最多 20000 字符、`raw_payload` 单值最多 4000 字符）；可信代理 IPv4-mapped、错误文案控制字符清洗、候选上限提前截断、Fake 默认收紧、链接导入 JSON 严格来源校验；Docker 非 root/HEALTHCHECK/基础镜像与 uv 镜像 digest pin/`migrate_safe` advisory lock；CI 权限/超时/action pin/生产代理与 Docker 冒烟；临时 Nginx 前置（80/443）反代链演练：伪造 X-Forwarded-Proto/X-Forwarded-For 被拒并做反向对照；文档同步；全量 **564** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2027-01-01-remediation-round3.md`](docs/reviews/2027-01-01-remediation-round3.md) |
 | 2027-01-01 | 第四轮审计整改 | 容器健康检查按 `GUNICORN_BIND` 与 `DJANGO_ALLOWED_HOSTS` 首项探活且仅 2xx/3xx 判活（400/403/404/5xx 不健康）；`migrate_safe` 改用 `pg_try_advisory_lock` 轮询（默认等待 60s，`HRP_MIGRATE_LOCK_TIMEOUT` 可调）且解锁失败不覆盖原始异常；PDL/HTTP JSON 统一候选去重、上限提前停止与原始值长度上限；可信代理 IPv4-mapped 网段/入站规范化；`_short_value` 清洗 C1/Unicode 分隔符/bidi 并先截断再清洗；排除 `hrp/accounts/tests`；Docker CMD 去除 `HRP_SKIP_MIGRATE` 首尾空白；CI 增加 PostgreSQL `migrate_safe` 冒烟、gunicorn CIDR 白名单、容器健康等待/301/400 状态码与跳过迁移验证；全量 **615** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2027-01-01-remediation-round4.md`](docs/reviews/2027-01-01-remediation-round4.md) |
+| 2027-01-02 | `market-lead-signal-chain` | 市场信号判断 → 线索 → 触达全链路：新增 `signals` 域（市场信号录入 + AI 判断「值不值得跟」待审核 / 采纳驳回 / 反馈 / 转线索）+ 工作台信号三页（`/signals/`、`/signals/new/`、`/signals/<pk>/`） → 线索详情转触达目标（自动带入信号来源事实）+ 线索「前置信号判断摘要」只进 LLM 上下文（不改关键词 / 查询 / 匹配分）+ 工作台「使用指南」6 页（总览架构图 / 信号 / 线索 / 案件 / 触达 / 组合提效）与图文版指南；全量 **746** 条测试通过，ui-design 三把审计与视觉评审通过 | ✅ `deliverable`（契约 #82） |
 
-> 当前阶段门：`toolchain`（工具链就绪：Django 新栈可运行、可测试、可验收）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
+> 当前阶段门：`deliverable`（可交付：市场信号判断 → 线索 → 触达全链路，契约 #82，2027-01-02）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
 ## 功能范围（能做什么）
 
@@ -61,7 +64,15 @@
    - **B 第三方数据**：可插拔 `pdl`（People Data Labs）/ 通用 HTTP JSON 网关 / `fake`（仅显式启用）；未配置时给出可读提示，绝不回退假数据；
    - **C 社交检索**：复用 Maigret 子进程按英文用户名检索；
    - 结果只作为候选（带来源与原文链接），由顾问人工采纳 / 忽略；采纳电话即走「已拿电话」闭环。
-5. **通用底座**
+5. **市场信号判断**（`/signals/`、`/signals/new/`、`/signals/<pk>/`）
+   - 录入一条市场信号（原文 + 判断时点 + 客户 / 团队背景），生成带来源编号 S1..Sn 的输入快照；
+   - 「开始判断」调用 LLM 输出结构化判断：决定路径（用途 / 范围 / 动作 / 投入档位）、支持与反对理由（必须引用来源编号）、介入条件、下一步、停止或重启条件、限制与缺口；服务端校验结构 / 引用 / 7 类显式矛盾，结果恒为「待审核」；
+   - 顾问采纳 / 驳回 / 反馈留痕；采纳后可「转为线索」（自动带纯中文判断摘要，来源 URL 存到「来源链接」）；
+   - 与线索互相补喂：信号转线索的摘要只进线索比对的 LLM 上下文（不改关键词 / 查询 / 匹配分）；线索的候选雇主与证据可写进新信号「客户背景」（成为 S2）再判断一次。
+6. **使用指南**（`/guide/`、`/guide/signal/`、`/guide/lead/`、`/guide/case/`、`/guide/outreach/`、`/guide/combined/`）
+   - 工作台内 6 页图文指南：首页是「功能与场景架构图」（信号 → 线索 → 案件与首轮沟通 → 触达 + 三个场景入口 + 相互补喂），其余 5 页按功能讲「做什么 / 能实现什么 / 怎么用」并附真实截图；
+   - 与 [`docs/guides/使用指南.md`](docs/guides/使用指南.md) 同源；侧栏「使用指南」入口直达。
+7. **通用底座**
    - 账号 / 团队 / 行级数据范围（`data_scope` 1 本人 / 2 本组及以下 / 3 全部）、只追加审计日志（记录登录失败与权限拒绝，不落密码）、Unfold 管理后台（仅 staff）。
 
 ### 模型与页面骨架已就绪（业务闭环待深化）
@@ -89,7 +100,7 @@
 | 入口层 | 反向代理（可选，TLS 终止）→ `gunicorn`（默认 2 workers）→ Django 中间件链 | `FORWARDED_ALLOW_IPS`（gunicorn）与 `HRP_TRUSTED_PROXY_IPS`（应用中间件）限定可信代理，非可信对端清除 `X-Forwarded-*`；登录限速（同 IP+账号 5 次 / 同 IP 20 次，每 300s，超限 429）；安全头（CSP / HSTS）、会话 / CSRF；静态资源由 WhiteNoise 提供 |
 | 界面层 | 工作台（Django 模板 + HTMX + Alpine）、Unfold `/admin/`、allauth `/accounts/` | 工作台业务写操作统一经 `services`；Unfold 后台仅 staff，供运维与骨架数据维护（直接编辑模型）；`/login/` 为工作台登录入口 |
 | 服务层 | `leads` · `firstcall` · `outreach` · `accounts` · `audit` 的 `services.py`、`accounts/scoping.py`、`integrations/long_tasks.py` | 行级 `data_scope` 校验、状态机、版本快照、对齐校验、只追加审计；长任务并发槽（默认全局 2 / 单用户 1，TTL 360s，满则 429；缓存故障 fail-open） |
-| 领域模型（14 个本地 app） | 已交付：`leads` · `cases` · `firstcall` · `outreach`<br>通用底座：`accounts` · `audit` · `integrations` · `workbench`<br>骨架待深化：`rubric` · `diagnosis` · `callprep` · `recording` · `verdict` · `feedback` | 领域模型与迁移已落库；骨架 app 仅有模型与页面骨架，业务闭环待后续 phase |
+| 领域模型（15 个本地 app） | 已交付：`leads` · `cases` · `firstcall` · `outreach` · `signals`<br>通用底座：`accounts` · `audit` · `integrations` · `workbench`<br>骨架待深化：`rubric` · `diagnosis` · `callprep` · `recording` · `verdict` · `feedback` | 领域模型与迁移已落库；骨架 app 仅有模型与页面骨架，业务闭环待后续 phase |
 | 外部适配器 | `integrations/llm.py` · `leads/search_providers.py` · `outreach/lookup_*.py` · `outreach/sender.py` | 生产默认 fail-closed，未配置真实服务时返回可读错误、绝不回退假数据；SMTP 默认关闭，开启后默认 STARTTLS（`HRP_SMTP_USE_TLS` 可关）；密钥只从环境变量读取，不落库 |
 | 数据与外部服务 | 本地/测试 SQLite + LocMem；生产 PostgreSQL（`DATABASE_URL`）+ Redis（`REDIS_URL`） | `ATOMIC_REQUESTS=True`；外部服务为 LLM 网关、搜索 / 公开网页 / 第三方数据、SMTP |
 
@@ -108,7 +119,7 @@
 | 层 | 选型 | 说明 |
 |---|---|---|
 | 语言 / 运行时 | Python 3.14 + [uv](https://docs.astral.sh/uv/) | 依赖锁定 `django/uv.lock` |
-| Web 框架 | **Django 5.2.20 LTS** | 项目结构源自 cookiecutter-django，14 个本地 app 位于 `django/hrp/` |
+| Web 框架 | **Django 5.2.20 LTS** | 项目结构源自 cookiecutter-django，15 个本地 app 位于 `django/hrp/` |
 | 页面 | Django 模板 + **HTMX** + Alpine | 顾问工作台；无前端构建链，静态资源 WhiteNoise |
 | 后台 | django-unfold 0.113 | `/admin/`，与工作台共用 `accounts.User` |
 | 认证 | django-allauth（含 MFA）+ argon2 | `/login/` 为工作台入口，`/accounts/` 保留 |
@@ -210,8 +221,8 @@ CI（`.github/workflows/ci.yml`）在 SQLite 与 PostgreSQL 17 上跑测试与�
 hr-p/
 ├── django/                  # ★ 现行工程（Django 5.2 LTS）
 │   ├── config/              # settings（base/local/production/test）、urls、wsgi
-│   ├── hrp/                 # 14 个业务 app + workbench + DESIGN.md
-│   ├── tests/               # pytest 测试（615 条）
+│   ├── hrp/                 # 15 个业务 app + workbench + DESIGN.md
+│   ├── tests/               # pytest 测试（746 条）
 │   └── pyproject.toml       # 依赖、ruff / pytest / mypy 配置
 ├── docs/                    # 决策、设计、计划、调研、审查、复盘与各模块使用与验收
 │   └── screenshots/         # README 展示用代表截图

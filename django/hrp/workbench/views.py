@@ -40,8 +40,12 @@ from hrp.leads.features import build_search_queries
 from hrp.leads.features import extract_features
 from hrp.leads.models import LeadPost
 from hrp.leads.services import LeadError
+from hrp.outreach import services as outreach_services
+from hrp.outreach.errors import OutreachError
 from hrp.outreach.models import OutreachTarget
 from hrp.rubric.models import RubricVersion
+from hrp.signals import services as signal_services
+from hrp.signals.models import MarketSignal
 
 from .steps import STEP_HINTS
 from .steps import STEP_KEYS
@@ -80,6 +84,10 @@ class HomeView(LoginRequiredMixin, TemplateView):
         context["phone_obtained_count"] = visible_targets.filter(
             status=OutreachTarget.Status.PHONE_OBTAINED
         ).count()
+        context["visible_signal_count"] = MarketSignal.objects.for_user(user).count()
+        context["pending_signal_count"] = signal_services.signal_stats(user)[
+            "pending_review"
+        ]
         return context
 
 
@@ -488,6 +496,9 @@ def _lead_detail_context(
         "notice_message": notice_message,
         "error_message": error_message,
         "priority_options": [(value, PRIORITY_LABELS[value]) for value in PRIORITIES],
+        "source_signals": list(lead.source_signals.order_by("id")),
+        "outreach_targets": list(lead.outreach_targets.order_by("-id")),
+        "judgment_context": lead.judgment_context,
     }
 
 
@@ -703,3 +714,27 @@ class LeadConvertView(_LeadAccessMixin, View):
                 request, lead, error_message=exc.message, status=exc.status
             )
         return redirect("workbench:case_detail", case.pk)
+
+
+class LeadOutreachCreateView(_LeadAccessMixin, View):
+    """Create an outreach target from a lead and import source-signal items as facts."""
+
+    def post(self, request: Any, pk: int):
+        lead = self.get_lead(pk, action="update")
+        try:
+            target = outreach_services.create_target_from_lead(
+                lead=lead,
+                user=request.user,
+                name=request.POST.get("name", ""),
+                position=request.POST.get("position", ""),
+                email=request.POST.get("email", ""),
+                linkedin_url=request.POST.get("linkedin_url", ""),
+                github_url=request.POST.get("github_url", ""),
+                notes=request.POST.get("notes", ""),
+            )
+        except OutreachError as exc:
+            return _render_lead_detail(
+                request, lead, error_message=exc.message, status=exc.status
+            )
+        url = reverse("workbench:outreach_detail", args=[target.pk])
+        return redirect(f"{url}?notice=from_lead")

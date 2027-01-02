@@ -230,6 +230,81 @@
     {% endif %}
   </section>
 
+  {% if judgment_context %}
+    <section class="panel" aria-labelledby="lead-judgment-context-heading" data-judgment-context>
+      <h2 id="lead-judgment-context-heading" class="panel__title">前置信号判断摘要</h2>
+      <p class="panel__text">由已采纳的信号判断自动生成（纯中文摘要），仅作为 AI 比对与 LLM 提名的参考上下文，不进入关键词抽取、搜索查询与匹配分计算。</p>
+      <div class="signal-material">{{ judgment_context }}</div>
+    </section>
+  {% endif %}
+
+  <section class="panel" aria-labelledby="lead-signal-heading">
+    <h2 id="lead-signal-heading" class="panel__title">来源信号与触达</h2>
+    <h3 class="chain-col__title">来源信号</h3>
+    {% if source_signals %}
+      <ul class="chain-list" data-source-signals>
+        {% for signal in source_signals %}
+          <li>
+            <a class="link-action" data-source-signal href="{% url 'workbench:signal_detail' signal.pk %}">信号 #{{ signal.pk }}</a>
+            <span class="chain-muted">{{ signal.raw_material|truncatechars:60 }} · {{ signal.state_label }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="panel__text">该线索不是由市场信号转入（无来源信号）。</p>
+    {% endif %}
+
+    <h3 class="chain-col__title">转为触达目标</h3>
+    {% if lead.status == "excluded" %}
+      <p class="panel__text">线索已排除，不能创建触达目标。</p>
+    {% else %}
+      <p class="panel__text">填写目标人选姓名即可创建触达目标：公司与职位默认带入线索信息，来源信号的来源素材会自动写为已知事实，随后在触达详情生成 4 轮序列。</p>
+      <form class="form" method="post" action="{% url 'workbench:lead_outreach_create' lead.pk %}" data-lead-outreach-form>
+        {% csrf_token %}
+        <div class="lead-subgrid">
+          <div class="field">
+            <label class="field__label" for="lead-outreach-name">目标姓名（必填）</label>
+            <input class="field__input" id="lead-outreach-name" name="name" type="text" maxlength="100" required />
+          </div>
+          <div class="field">
+            <label class="field__label" for="lead-outreach-position">职位（可选）</label>
+            <input class="field__input" id="lead-outreach-position" name="position" type="text" maxlength="200" placeholder="留空则使用线索标题" />
+          </div>
+          <div class="field">
+            <label class="field__label" for="lead-outreach-email">邮箱（可选）</label>
+            <input class="field__input" id="lead-outreach-email" name="email" type="email" maxlength="254" />
+          </div>
+          <div class="field">
+            <label class="field__label" for="lead-outreach-linkedin">领英链接（可选）</label>
+            <input class="field__input" id="lead-outreach-linkedin" name="linkedin_url" type="url" maxlength="500" placeholder="https://www.linkedin.com/in/..." />
+          </div>
+          <div class="field">
+            <label class="field__label" for="lead-outreach-github">GitHub 链接（可选）</label>
+            <input class="field__input" id="lead-outreach-github" name="github_url" type="url" maxlength="500" placeholder="https://github.com/..." />
+          </div>
+        </div>
+        <div class="field">
+          <label class="field__label" for="lead-outreach-notes">备注（可选）</label>
+          <textarea class="field__textarea" id="lead-outreach-notes" name="notes" rows="2" maxlength="2000"></textarea>
+        </div>
+        <div class="chain-actions">
+          <button class="btn btn--primary" type="submit">转为触达目标</button>
+        </div>
+      </form>
+    {% endif %}
+    {% if outreach_targets %}
+      <h3 class="chain-col__title">已创建触达目标</h3>
+      <ul class="chain-list">
+        {% for target in outreach_targets %}
+          <li>
+            <a class="link-action" href="{% url 'workbench:outreach_detail' target.pk %}">{{ target.name }}</a>
+            <span class="chain-muted">{{ target.company|default:"—" }}{% if target.position %} · {{ target.position }}{% endif %} · {{ target.get_status_display }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+
   {% if runs %}
     <section class="panel" aria-labelledby="lead-runs-heading">
       <h2 id="lead-runs-heading" class="panel__title">比对历史</h2>

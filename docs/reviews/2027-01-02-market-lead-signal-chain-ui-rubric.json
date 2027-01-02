@@ -1,0 +1,295 @@
+{
+  "tool": "judge-rubric.mjs",
+  "version": 1,
+  "createdAt": "2027-01-02T16:40:00.000Z",
+  "subject": "HRP 市场信号判断 → 线索 → 触达（signal_list / signal_new / signal_detail；warm-tactile 案卷台）",
+  "instructions": [
+    "Look at every screenshot listed below with an image-capable tool.",
+    "Score each axis from 1 to 5 using the anchors.",
+    "Write one line of evidence per axis — what in the screenshot the score comes from.",
+    "A score without evidence is a preference. The evidence is what makes it reviewable.",
+    "Then write the verdict: one line saying what has to change next."
+  ],
+  "shots": [
+    {
+      "file": "mobile-360.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_list/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_list/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_list/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "laptop-1024.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_list/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_list/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_list/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "mobile-360.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_new/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_new/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_new/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "laptop-1024.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_new/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_new/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_new/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "mobile-360.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_detail/mobile-360.png",
+      "viewport": 360
+    },
+    {
+      "file": "mobile-390.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_detail/mobile-390.png",
+      "viewport": 390
+    },
+    {
+      "file": "tablet-768.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_detail/tablet-768.png",
+      "viewport": 768
+    },
+    {
+      "file": "laptop-1024.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_detail/laptop-1024.png",
+      "viewport": 1024
+    },
+    {
+      "file": "desktop-1440.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_detail/desktop-1440.png",
+      "viewport": 1440
+    },
+    {
+      "file": "wide-1920.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-ui/signal_detail/wide-1920.png",
+      "viewport": 1920
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_list/mobile-390-safe-area.png",
+      "state": "mobile-390-safe-area"
+    },
+    {
+      "file": "mobile-390-keyboard.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_list/mobile-390-keyboard.png",
+      "state": "mobile-390-keyboard"
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_list/mobile-390-dynamic-type.png",
+      "state": "mobile-390-dynamic-type"
+    },
+    {
+      "file": "landscape-844-safe-area.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_list/landscape-844-safe-area.png",
+      "state": "landscape-844-safe-area"
+    },
+    {
+      "file": "landscape-844-dynamic-type.png",
+      "page": "signal_list",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_list/landscape-844-dynamic-type.png",
+      "state": "landscape-844-dynamic-type"
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_new/mobile-390-safe-area.png",
+      "state": "mobile-390-safe-area"
+    },
+    {
+      "file": "mobile-390-keyboard.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_new/mobile-390-keyboard.png",
+      "state": "mobile-390-keyboard"
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_new/mobile-390-dynamic-type.png",
+      "state": "mobile-390-dynamic-type"
+    },
+    {
+      "file": "landscape-844-safe-area.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_new/landscape-844-safe-area.png",
+      "state": "landscape-844-safe-area"
+    },
+    {
+      "file": "landscape-844-dynamic-type.png",
+      "page": "signal_new",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_new/landscape-844-dynamic-type.png",
+      "state": "landscape-844-dynamic-type"
+    },
+    {
+      "file": "mobile-390-safe-area.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_detail/mobile-390-safe-area.png",
+      "state": "mobile-390-safe-area"
+    },
+    {
+      "file": "mobile-390-keyboard.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_detail/mobile-390-keyboard.png",
+      "state": "mobile-390-keyboard"
+    },
+    {
+      "file": "mobile-390-dynamic-type.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_detail/mobile-390-dynamic-type.png",
+      "state": "mobile-390-dynamic-type"
+    },
+    {
+      "file": "landscape-844-safe-area.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_detail/landscape-844-safe-area.png",
+      "state": "landscape-844-safe-area"
+    },
+    {
+      "file": "landscape-844-dynamic-type.png",
+      "page": "signal_detail",
+      "path": "docs/reviews/2027-01-02-market-lead-signal-chain-mobile/signal_detail/landscape-844-dynamic-type.png",
+      "state": "landscape-844-dynamic-type"
+    }
+  ],
+  "axes": [
+    {
+      "id": "philosophy",
+      "name": "Philosophy",
+      "question": "Is there one idea behind this page that you could say out loud in one sentence?",
+      "anchors": {
+        "1": "There is no idea. The page is a list of components that a template could have assembled.",
+        "3": "There is an idea, but only some of the page serves it. The rest is habit.",
+        "5": "Every choice serves one sentence you can say out loud. Nothing on the page is there by default."
+      },
+      "score": 4,
+      "evidence": "三页同一句想法：先看原始材料与来源编号（S1..S3），再看 AI 待审判断，最后由顾问人工采纳/驳回；视觉评审确认暖燕麦底 + 白卡片 + 陶土红强调的案卷气质贯穿三页。"
+    },
+    {
+      "id": "hierarchy",
+      "name": "Hierarchy",
+      "question": "Where does the eye land first, and is that the most important thing on the page?",
+      "anchors": {
+        "1": "Everything shouts. Three things are the largest, so none of them is the point.",
+        "3": "The order is legible but two things are oversized, so the eye keeps changing its mind.",
+        "5": "One thing leads, the second thing is clearly second, and the order survives the phone."
+      },
+      "score": 4,
+      "evidence": "signal_list 首屏先落四张统计卡与「新建市场信号」主按钮→筛选→列表；signal_new 首屏焦点为「线索原文」大文本域；signal_detail 按 原文→来源编号→AI 判断→人工审核 递进；扣分：1440 首屏看不到底部「采纳判断/驳回」，需滚动。"
+    },
+    {
+      "id": "execution",
+      "name": "Execution",
+      "question": "Do the details hold up — rhythm, alignment, type scale, contrast, the states you can see?",
+      "anchors": {
+        "1": "Something is visibly broken: text clipped, a card overflowing, a baseline that drifts.",
+        "3": "Nothing is broken, but spacing and alignment are close enough that the page feels assembled rather than drawn.",
+        "5": "There is nothing to point at. Spacing, alignment, contrast and scale all agree."
+      },
+      "score": 4,
+      "evidence": "ui-source-audit 0 high/0 medium；design-audit 三页 6 视口 0 findings；mobile-audit 三页 5 状态 0 findings。已修：200% 根字号横屏下信号徽标 nowrap 溢出（875→844）、meta-list 窄屏堆叠、signal_list 列宽折行（日期/负责人/操作/最新判断 nowrap）、signal_new 字段高度失衡；余 nit：AI 判断徽标与纯文字权重略突兀、灰字占位对比偏弱。"
+    },
+    {
+      "id": "specificity",
+      "name": "Specificity",
+      "question": "Could this page belong to a different product with its words swapped?",
+      "anchors": {
+        "1": "Swap the words and it is the same page. It could be any landing page ever built.",
+        "3": "Some parts are specific — one section, one illustration — while the rest could be anywhere.",
+        "5": "The subject is visible in the layout, the vocabulary and the artefacts, not only in the copy."
+      },
+      "score": 5,
+      "evidence": "视觉评审：介入条件（需求/猎头合作/供应商准入/岗位授权）、来源编号 S1/S2/S3 引用、决策路径（公司身份/目标客户属性/投入路径）是猎头尽调专有语言，非通用 CRM 可替换；不像通用 SaaS 模板。"
+    },
+    {
+      "id": "restraint",
+      "name": "Restraint",
+      "question": "How many things are competing for attention that do not need to?",
+      "anchors": {
+        "1": "Five accent colours, four shadows, three typefaces, and every one of them is load-bearing to nobody.",
+        "3": "The palette is disciplined, but decoration has crept into the corners.",
+        "5": "Everything present is there for a reason, and you could not remove a single thing without losing something."
+      },
+      "score": 4,
+      "evidence": "暖燕麦/白/墨色 + 陶土红仅用于 logo、当前导航、链接、徽标；无多余装饰与动效；扣分：signal_detail 的 AI 判断区块纵向平铺多个小节，扫读成本略高。"
+    },
+    {
+      "id": "variety",
+      "name": "Variety",
+      "question": "Is the page composed, or is it one component repeated until the screen is full?",
+      "anchors": {
+        "1": "A wall of identical cards. The page is a loop of one component.",
+        "3": "There is a rhythm, but two sections use the same shape, so the page flattens.",
+        "5": "The sections have different shapes, and the contrast between them is deliberate."
+      },
+      "score": 3,
+      "evidence": "三页形态有区分（统计+筛选+软边表格 / 单卡片表单 / 多面板详情+介入条件表）；但 signal_detail 仍是同一 panel 纵向重复，建议把 停止/重启条件、限制与缺口 折叠或放侧栏。"
+    }
+  ],
+  "verdict": "Ship（可交付）：三页在 warm-tactile 案卷台上成立；ui-source-audit 0 high/0 medium、design-audit 三页 6 视口 0 findings、mobile-audit 三页 5 状态 0 findings；六轴 24/30。下一步可把 signal_detail 的人工审核按钮做 Sticky/双栏以减少首屏滚动，并把次要块（停止/重启、限制）折叠。",
+  "notes": "视觉评审方式：本会话模型不支持图片输入，截图由 mcode-tools 的图像理解连接器（connector__matrix__describe_images）逐张审阅并给出描述，主会话结合三把审计器报告与 DOM 实测打分；首轮视觉评审发现 signal_list 表格列宽折行（打开信号/日期/用户名/最新判断）、统计卡 3+1 布局、signal_new 字段高度失衡，均已修复并复跑三把审计 0 findings 后复评确认；另修复 200% 根字号横屏（844）信号徽标 nowrap 导致 31px 横向溢出与 meta-list 挤压溢出。",
+  "coverage": {
+    "shotsFound": 33,
+    "shotsDir": "docs/reviews/2027-01-02-market-lead-signal-chain-ui + docs/reviews/2027-01-02-market-lead-signal-chain-mobile",
+    "axes": 6,
+    "note": "All listed screenshots were reviewed via the image-understanding connector (describe_images) after each fix round; final round confirmed fixes."
+  }
+}

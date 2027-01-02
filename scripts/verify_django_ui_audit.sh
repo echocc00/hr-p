@@ -117,6 +117,9 @@ start_server_and_snapshots() {
   if [ "${UI_SNAPSHOT_WITH_OUTREACH:-0}" = "1" ]; then
     snapshot_extra+=(--with-outreach)
   fi
+  if [ "${UI_SNAPSHOT_WITH_SIGNALS:-0}" = "1" ]; then
+    snapshot_extra+=(--with-signals)
+  fi
   uv run python manage.py render_ui_snapshots \
     --out "$WORK_DIR/snapshots" \
     --static-base "$base" \

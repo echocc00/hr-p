@@ -54,6 +54,14 @@ class OutreachTarget(models.Model):
         "状态", max_length=20, choices=Status.choices, default=Status.NEW
     )
     phone_obtained_at = models.DateTimeField("拿到电话时间", null=True, blank=True)
+    lead_post = models.ForeignKey(
+        "leads.LeadPost",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="outreach_targets",
+        verbose_name="来源线索",
+    )
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
 

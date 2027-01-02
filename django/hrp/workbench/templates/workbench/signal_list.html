@@ -1,0 +1,100 @@
+{% extends "workbench/base.html" %}
+{% block title %}市场信号 - HRP{% endblock title %}
+{% block heading %}市场信号{% endblock heading %}
+{% block content %}
+  <section class="cards signal-stats" aria-label="信号统计" data-signal-stats data-total="{{ stats.total }}" data-pending-review="{{ stats.pending_review }}" data-adopted="{{ stats.adopted }}">
+    <article class="panel stat">
+      <h2 class="stat__label">信号总数</h2>
+      <p class="stat__value">{{ stats.total }}</p>
+      <a class="btn btn--primary" href="{% url 'workbench:signal_new' %}" data-new-signal>新建市场信号</a>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">待审核</h2>
+      <p class="stat__value">{{ stats.pending_review }}</p>
+      <p class="panel__text">未判断 {{ stats.new }} 条</p>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">需修订</h2>
+      <p class="stat__value">{{ stats.needs_revision }}</p>
+      <p class="panel__text">判断失败 {{ stats.failed }} 条</p>
+    </article>
+    <article class="panel stat">
+      <h2 class="stat__label">已采纳</h2>
+      <p class="stat__value">{{ stats.adopted }}</p>
+      <p class="panel__text">已驳回 {{ stats.rejected }} 条</p>
+    </article>
+  </section>
+  <section class="panel" aria-labelledby="signal-filter-heading">
+    <h2 id="signal-filter-heading" class="panel__title">筛选信号</h2>
+    <form class="form signal-filters" method="get" action="{% url 'workbench:signal_list' %}">
+      <div class="field">
+        <label class="field__label" for="signal-filter-status">状态</label>
+        <select class="field__select" id="signal-filter-status" name="status">
+          <option value="">全部状态</option>
+          {% for value, label in status_options %}
+            <option value="{{ value }}"{% if selected_status == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="signal-filter-q">关键词</label>
+        <input class="field__input" id="signal-filter-q" name="q" type="search" value="{{ selected_q }}" placeholder="原文 / 判断时点 / 客户背景 / 团队背景" />
+      </div>
+      <div class="signal-actions">
+        <button class="btn btn--primary" type="submit">筛选</button>
+      </div>
+    </form>
+  </section>
+  {% if signals %}
+    <section class="panel" aria-labelledby="signal-table-heading">
+      <h2 id="signal-table-heading" class="panel__title">信号列表</h2>
+      <div class="table-wrap">
+        <table class="data-table data-table--stack">
+          <caption class="visually-hidden">可见市场信号列表</caption>
+          <thead>
+            <tr>
+              <th scope="col">信号</th>
+              <th scope="col">判断时点</th>
+              <th scope="col">状态</th>
+              <th scope="col">最新判断</th>
+              <th scope="col">负责人</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for signal in signals %}
+              <tr data-signal-id="{{ signal.pk }}" data-signal-state="{{ signal.state_code }}">
+                <td data-label="信号">
+                  <strong>{{ signal.raw_material|truncatechars:60 }}</strong>
+                  <div class="chain-muted">来源 {{ signal.source_items|length }} 条</div>
+                </td>
+                <td data-label="判断时点" class="cell-nowrap">{{ signal.judgment_at|default:"—" }}</td>
+                <td data-label="状态"><span class="badge {{ signal.badge_class }}">{{ signal.state_label }}</span></td>
+                <td data-label="最新判断" class="signal-latest">
+                  {% with run=signal.latest_run %}
+                    {% if run %}
+                      <span class="badge">v{{ run.version }}</span>
+                      <span class="chain-muted">{{ run.status_label }}{% if run.review_status != "pending" %} · {{ run.review_status_label }}{% endif %}</span>
+                    {% else %}
+                      <span class="chain-muted">尚未判断</span>
+                    {% endif %}
+                  {% endwith %}
+                </td>
+                <td data-label="负责人" class="cell-nowrap">{% if signal.owner %}{{ signal.owner.username }}{% else %}未分配{% endif %}</td>
+                <td data-label="操作" class="cell-nowrap"><a class="link-action" href="{% url 'workbench:signal_detail' signal.pk %}">打开信号</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <section class="empty-state" aria-labelledby="empty-signal-heading">
+      <h2 id="empty-signal-heading" class="empty-state__title">还没有市场信号</h2>
+      <p class="empty-state__text">
+        录入一条人工提供的市场信号（原文、判断时点与客户/团队背景），让 AI 给出待审核的结构化判断建议；采纳后可转为线索并继续进入触达。也可运行 <code>uv run python manage.py seed_demo</code> 注入演示信号。
+      </p>
+      <a class="btn btn--primary" href="{% url 'workbench:signal_new' %}">新建市场信号</a>
+    </section>
+  {% endif %}
+{% endblock content %}

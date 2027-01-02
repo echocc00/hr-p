@@ -125,3 +125,5 @@ CITY_NAMES: tuple[str, ...] = (
 )
 
 EDUCATION_LEVELS: tuple[str, ...] = ("博士", "硕士", "本科", "大专")
+
+JUDGMENT_CONTEXT_PROMPT_MAX = 2_000

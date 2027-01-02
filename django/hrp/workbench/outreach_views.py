@@ -44,6 +44,7 @@ OUTREACH_NOTICES: dict[str, str] = {
     "lookup_run": "自动查找已完成：候选仅供参考，请逐条核实后采纳或忽略。",
     "lookup_adopt": "候选已采纳并写入目标。",
     "lookup_dismiss": "候选已忽略。",
+    "from_lead": "已从线索创建触达目标，并带入来源信号素材作为已知事实。",
 }
 
 LOOKUP_SOURCE_DESCRIPTIONS: dict[str, str] = {
@@ -85,6 +86,7 @@ def _outreach_detail_context(
     search_configured, search_hint = search_providers.search_provider_status()
     return {
         "target": target,
+        "source_lead": target.lead_post,
         "facts": facts,
         "latest_sequence": latest,
         "touches": touches,

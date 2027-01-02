@@ -317,6 +317,55 @@ class FakeLLMClient:
             )
         return {"touches": touches, "status": "confirmed"}
 
+    def _build_lead_judgment(self, payload: dict[str, Any]) -> dict[str, Any]:
+        sources = [s for s in (payload.get("sources") or []) if isinstance(s, dict)]
+        first_id = str(sources[0].get("id") or "") if sources else ""
+        refs = [first_id] if first_id else []
+        return {
+            "decision_path": {
+                "company": {"name": None, "refs": []},
+                "target_customer": {
+                    "status": "unknown",
+                    "basis": "输入未提供客户关系背景",
+                    "refs": [],
+                },
+                "investment": {
+                    "route": "identify_first",
+                    "basis": "公司身份未确认，先做材料识别",
+                    "refs": refs,
+                },
+            },
+            "assessment": {
+                "purposes": [],
+                "scope": "unknown",
+                "actions": ["light_verify"],
+                "summary": "本地假模型：待核实主体与需求，不构成业务判断。",
+            },
+            "reasons": {
+                "support": [
+                    {
+                        "text": "输入包含可核实的主体/岗位线索",
+                        "refs": refs,
+                        "kind": "source_report",
+                    }
+                ],
+                "opposition": [],
+            },
+            "intervention": {
+                key: {"status": "unknown", "basis": "输入未提供", "refs": []}
+                for key in ("demand", "headhunter", "supplier", "mandate")
+            },
+            "next_step": {
+                "kind": "material_review",
+                "target": "原始材料",
+                "entry": None,
+                "question": "这家公司是谁？",
+                "refs": refs,
+            },
+            "change_conditions": {"stop": [], "restart": []},
+            "limitations": ["本地假模型仅用于流程验证，不代表真实判断。"],
+        }
+
     def _build_script(self, payload: dict[str, Any]) -> dict[str, Any]:
         upstream = payload.get("upstream") or {}
         points_out = upstream.get("talking_points") or {}

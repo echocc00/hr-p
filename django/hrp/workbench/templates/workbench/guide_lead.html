@@ -1,0 +1,104 @@
+{% extends "workbench/base.html" %}
+{% load static %}
+{% block title %}使用指南：线索 - HRP{% endblock title %}
+{% block heading %}使用指南{% endblock heading %}
+{% block content %}
+  {% include "workbench/_guide_nav.html" %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:guide_home' %}">使用指南</a>
+    <span aria-hidden="true">/</span>
+    <span>线索</span>
+  </nav>
+
+  <section class="panel" aria-labelledby="gl-what-heading">
+    <h2 id="gl-what-heading" class="panel__title">线索是做什么的</h2>
+    <p class="panel__text">你把一条<strong>匿名猎头职位</strong>（标题 + JD 正文，来源可以是粘贴文本、链接、CSV / JSON / HTML 快照，或猎聘「猎头发布」低频抓取）导入工作台，AI 通过<strong>全网搜索 + 候选对齐 + 服务端规则分</strong>找出最可能的雇主公司，给出候选卡与证据链接；你确认雇主后一键转为案件，进入 5 节点首轮沟通。</p>
+    <ul class="chain-list">
+      <li><strong>什么时候用</strong>：手上是一条较完整的职位信息，想知道它可能是哪家公司在招；或者已经从「信号」采纳并转出了线索。</li>
+      <li><strong>它回答的问题</strong>：这条匿名猎头职位最可能是哪家公司发布的？依据是什么？</li>
+      <li><strong>它不做什么</strong>：不判断「值不值得跟进 / 有没有授权 / 何时停止」——这类判断请用「信号」；候选只作预判，必须由你确认。</li>
+    </ul>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/leads.png' %}" width="1440" height="984" alt="职位线索列表页：统计卡、筛选面板、线索表格" />
+      <figcaption>线索库（/leads/）：线索总数 / 待确认雇主 / 已确认雇主 / 已转案件 统计，按状态、优先级、关键词筛选。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="gl-effect-heading">
+    <h2 id="gl-effect-heading" class="panel__title">它能实现什么效果</h2>
+    <div class="guide-grid">
+      <div>
+        <h3 class="chain-col__title">能做到</h3>
+        <ul class="chain-list">
+          <li><strong>多格式导入 + 去重</strong>：粘贴、链接导入（自动抓取页面解析 JD）、CSV、JSON、HTML 快照、猎聘猎头发布抓取（默认关闭、低频、守规则）；同一职位重复导入计入重复不新增。</li>
+          <li><strong>AI 比对候选雇主</strong>：确定性 JD 特征 → 最多 4 条查询 → 全网搜索 → LLM 提名候选 → 服务端对齐（公司名必须出现在搜索结果文本、证据必须是结果里的 URL、分数由服务端按证据重算）。</li>
+          <li><strong>候选卡</strong>：置信度（高/中/低）、匹配分（0–100）、命中点 / 存疑点、可点开的证据链接；每次比对版本化留档。</li>
+          <li><strong>人工确认</strong>：确认候选 / 排除候选 / 手工确认雇主 → 设置优先级 → 已确认雇主后可「转为案件」。</li>
+          <li><strong>与信号衔接</strong>：由「信号 → 转为线索」来的线索自带「前置信号判断摘要」（只作 AI 比对的 LLM 上下文，不影响关键词/查询/匹配分）和「来源信号 / 来源链接」。</li>
+        </ul>
+      </div>
+      <div>
+        <h3 class="chain-col__title">做不到（请别期待）</h3>
+        <ul class="chain-list">
+          <li>不能自动确认雇主：候选永远先标「待确认」，置信度与分数是两套口径（LLM 提名 vs 服务端规则分）。</li>
+          <li>不保证一定搜到：找不到有证据的候选时只给提示，可手工确认雇主或重试。</li>
+          <li>不宣称匹配准确率；结果好坏取决于 JD 完整度与搜索召回。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="gl-how-heading">
+    <h2 id="gl-how-heading" class="panel__title">怎么用（6 步）</h2>
+    <ol class="guide-steps">
+      <li>侧栏点「线索」→ 点「导入职位线索」，或打开 <a class="link-action" href="{% url 'workbench:lead_import' %}">/leads/import/</a>。</li>
+      <li>选格式并粘贴内容（粘贴格式：<code>标题：… / 发布猎头：… / 城市：… / 薪资：… / 经验：… / 学历：… / 来源：… / 职位描述：…</code>），点「导入」。</li>
+      <li>在列表点「打开线索」→ 看 JD 特征与搜索查询 → 点「开始 AI 比对」。</li>
+      <li>看候选雇主卡：核对证据链接（点开可看原文），点「确认雇主」或「排除」；都不对可「手工确认雇主」；可同时设置优先级。</li>
+      <li>确认雇主后出现「转为案件」→ 点击进入案件详情，开始 5 节点首轮沟通准备。</li>
+      <li>如果这条线索有「来源信号」或「前置信号判断摘要」：先看摘要了解前置判断，再决定是否比对 / 确认；也可在线索详情直接「转为触达目标」。</li>
+    </ol>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/lead_import.png' %}" width="1440" height="972" alt="导入职位线索页：导入格式下拉与内容文本域" />
+      <figcaption>导入线索（/leads/import/）：支持粘贴文本 / 链接导入 / CSV / JSON / HTML 快照；整批校验，缺标题或 JD 正文会整批拒绝。</figcaption>
+    </figure>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/lead_detail.png' %}" width="1440" height="3624" alt="线索详情页：JD 正文、特征与查询、AI 候选雇主卡、确认雇主与转案件" />
+      <figcaption>线索详情（/leads/&lt;id&gt;/）：JD 正文 → JD 特征与搜索查询 → AI 比对 → 候选雇主卡（证据链接 + 命中/存疑点 + 置信度 + 匹配分）→ 顾问确认 → 转为案件；带信号的线索还会显示「前置信号判断摘要」与「来源信号与触达」区。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="gl-fields-heading">
+    <h2 id="gl-fields-heading" class="panel__title">结果怎么读（关键概念）</h2>
+    <div class="table-wrap">
+      <table class="data-table data-table--stack">
+        <caption class="visually-hidden">线索关键概念</caption>
+        <thead>
+          <tr><th scope="col">概念</th><th scope="col">说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td data-label="概念">置信度</td><td data-label="说明">LLM 提名时给出的高 / 中 / 低；只代表模型把握，会被服务端限制为合法取值</td></tr>
+          <tr><td data-label="概念">匹配分（0–100）</td><td data-label="说明">服务端按 JD 特征与候选证据文本重算（标题词、城市、关键词覆盖、学历、年限等），<strong>不采用模型给的分</strong></td></tr>
+          <tr><td data-label="概念">证据</td><td data-label="说明">只能来自本次搜索结果里的 URL；点开可核对原文，避免模型编造链接</td></tr>
+          <tr><td data-label="概念">候选状态</td><td data-label="说明">待确认 → 已确认 / 已排除；确认一个候选后其余自动排除</td></tr>
+          <tr><td data-label="概念">来源 / 来源链接</td><td data-label="说明">导入时「来源：https://…」这样的行会存为来源链接；从信号转来的线索会自动把来源 URL 从正文剥离到「来源链接」，原文保留在原始文本</td></tr>
+          <tr><td data-label="概念">前置信号判断摘要</td><td data-label="说明">由已采纳的信号判断自动生成的中文摘要，仅作为 AI 比对的参考上下文，不进入关键词、查询与匹配分</td></tr>
+          <tr><td data-label="概念">转为触达目标</td><td data-label="说明">在线索详情「来源信号与触达」区填目标姓名即可创建触达目标：公司/职位默认带入，来源信号的来源素材自动写成「已知事实素材」</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="gl-tips-heading">
+    <h2 id="gl-tips-heading" class="panel__title">小技巧与注意</h2>
+    <div class="guide-callout">
+      <ul class="chain-list">
+        <li>JD 尽量完整（标题、城市、学历、年限、职责要求）；标题与正文缺一不可，否则导入会被拒绝。</li>
+        <li>不要把模型判断文本（尤其是英文枚举）直接拼进 JD 正文：会污染关键词与匹配分。由信号转线索时摘要已自动走 LLM 上下文（见「组合提效」）。</li>
+        <li>若想把「候选雇主可能是谁」反馈给信号判断：新建一条信号，把候选与证据写进「客户背景」再判断（见「组合提效」）。</li>
+        <li>候选证据链接是判断依据：先点开看是否同一家公司、是否同一岗位，再决定确认还是排除。</li>
+      </ul>
+    </div>
+    <p class="panel__text"><a class="link-action" href="{% url 'workbench:lead_list' %}">进入线索库</a>　<a class="link-action" href="{% url 'workbench:guide_case' %}">看「案件与首轮沟通」</a></p>
+  </section>
+{% endblock content %}

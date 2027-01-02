@@ -1,0 +1,106 @@
+{% extends "workbench/base.html" %}
+{% load static %}
+{% block title %}使用指南：信号 - HRP{% endblock title %}
+{% block heading %}使用指南{% endblock heading %}
+{% block content %}
+  {% include "workbench/_guide_nav.html" %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:guide_home' %}">使用指南</a>
+    <span aria-hidden="true">/</span>
+    <span>信号</span>
+  </nav>
+
+  <section class="panel" aria-labelledby="gs-what-heading">
+    <h2 id="gs-what-heading" class="panel__title">信号是做什么的</h2>
+    <p class="panel__text">你把一条<strong>人工提供的市场信号</strong>（公告摘录、组织/招聘变化、准入信息、顾问口述等）贴进来，AI 帮你判断：<strong>这条信号值不值得本团队现在跟、先核实什么、什么时候停或重启</strong>。判断结果是一份待审核的结构化建议，带来源引用（S1、S2…），由你决定采纳还是驳回。</p>
+    <ul class="chain-list">
+      <li><strong>什么时候用</strong>：拿到一条线索但还没确定要不要投入；或想给一条已有线索补上「值不值得跟 / 授权 / 停止条件」的判断。</li>
+      <li><strong>它回答的问题</strong>：这是谁家的机会？是不是我们的目标客户？该不该现在联系？下一步只核实哪个问题？什么情况停止、什么情况重启？</li>
+      <li><strong>它不做什么</strong>：不搜网、不查工商、不猜公司身份（匿名就写「未确认」，让你先去核实）；不自动建线索、不改任何状态。</li>
+    </ul>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/signal_list.png' %}" width="1440" height="900" alt="信号库列表页：四张统计卡、筛选面板和信号列表" />
+      <figcaption>信号库（/signals/）：信号总数 / 待审核 / 需修订 / 已采纳 四张统计卡 + 状态与关键词筛选 + 列表；每行显示状态与最新判断版本。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="gs-effect-heading">
+    <h2 id="gs-effect-heading" class="panel__title">它能实现什么效果</h2>
+    <div class="guide-grid">
+      <div>
+        <h3 class="chain-col__title">能做到</h3>
+        <ul class="chain-list">
+          <li>把一段零散材料整理成<strong>结构化判断</strong>：决定路径（公司身份 / 目标客户属性 / 投入路径）、目的、范围、动作、支持与反对理由、四类介入条件、下一步主问题、停止/重启条件、限制与缺口。</li>
+          <li><strong>理由必须引用来源</strong>：每条理由带 S1..Sn 引用，服务端会拦「引用了不存在的来源」。</li>
+          <li><strong>显式矛盾会被拦下</strong>：例如还没识别身份却建议联系客户、零投入却安排下一步、供应商受限却继续推荐等，这类输出会变「需修订」而不能采纳。</li>
+          <li><strong>反馈留痕</strong>：你的纠正意见单独保存（不改原运行、不自动改规则、不触发模型）。</li>
+          <li><strong>采纳后一键转线索</strong>：自动生成纯中文判断摘要，作为线索 AI 比对的参考上下文。</li>
+        </ul>
+      </div>
+      <div>
+        <h3 class="chain-col__title">做不到（请别期待）</h3>
+        <ul class="chain-list">
+          <li>不替你确认需求、授权、成交可能；不猜匿名公司的真实名称。</li>
+          <li>不保证语义正确：服务端只校验结构、引用和显式矛盾；模型可能给合理但不对的建议，所以<strong>必须人工采纳</strong>。</li>
+          <li>不宣称准确率、不自动监测/联系任何人。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="gs-how-heading">
+    <h2 id="gs-how-heading" class="panel__title">怎么用（6 步）</h2>
+    <ol class="guide-steps">
+      <li>侧栏点「信号」→ 右上「新建市场信号」，或直接打开 <a class="link-action" href="{% url 'workbench:signal_new' %}">/signals/new/</a>。</li>
+      <li>填写「线索原文」（必填），可按需填「判断时点」「客户背景」「团队背景」→ 点「创建信号」。系统自动把原文 / 客户背景 / 团队背景编为来源 S1、S2、S3。</li>
+      <li>在信号详情点「开始判断」，等待几秒；结果出现后看：摘要、动作、决定路径、支持/反对理由（带引用）、介入条件表、下一步主问题、停止/重启条件、限制。</li>
+      <li>如果状态是「需修订」或「判断失败」：看黄色/红色提示里的校验错误或失败原因，重新点「开始判断」即可；这类结果没有采纳按钮，不会被误用。</li>
+      <li>「待审核」状态下：可填审核备注点「采纳判断」或「驳回」；有不同意见可点「记录反馈」留痕（不改变运行状态）。</li>
+      <li>采纳后出现「转为线索」：可填标题、确认雇主（可选）、优先级 → 点「转为线索」跳转线索详情，继续做 AI 比对找雇主；或直接取消，稍后再转。转线索时系统自动生成纯中文摘要 <code>judgment_context</code>（只进线索 LLM 上下文，不改关键词/查询/匹配分），并把原文里「来源：URL」行存入「来源链接」。</li>
+    </ol>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/signal_new.png' %}" width="1440" height="932" alt="新建市场信号表单：线索原文、客户背景、团队背景、判断时点" />
+      <figcaption>新建信号：线索原文必填；客户背景与团队背景可选（它们会成为来源 S2/S3，供判断引用）。</figcaption>
+    </figure>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/signal_detail.png' %}" width="1440" height="3137" alt="信号详情页：来源编号、AI 判断结果、人工审核与转为线索" />
+      <figcaption>信号详情（/signals/&lt;id&gt;/）：来源编号 → AI 判断结果 → 人工审核 → 反馈留痕 → 转为线索；右侧可看到版本、状态、模型与校验错误。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="gs-fields-heading">
+    <h2 id="gs-fields-heading" class="panel__title">结果怎么读（常见字段）</h2>
+    <div class="table-wrap">
+      <table class="data-table data-table--stack">
+        <caption class="visually-hidden">信号判断结果字段说明</caption>
+        <thead>
+          <tr><th scope="col">字段</th><th scope="col">看什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><td data-label="字段">决定路径：公司身份</td><td data-label="看什么">能确认就写公司名；匿名则显示「（匿名／未识别）」，表示先别假设它是谁</td></tr>
+          <tr><td data-label="字段">决定路径：投入路径</td><td data-label="看什么">先识别公司身份 / 评估目标客户进入 / 合并同类岗位寻访 / 独立交付 / 待判断</td></tr>
+          <tr><td data-label="字段">范围 / 目的 / 动作</td><td data-label="看什么">是否在监测范围内；目的（岗位机会 / 客户进入 / 人选供给）；动作如「只核实决定性未知」「建立客户入口」「重点交付」「停止推荐」等（可组合，但不会自相矛盾）</td></tr>
+          <tr><td data-label="字段">理由（支持 / 反对）</td><td data-label="看什么">每条带引用（如 S1）；「来源转述 / 推断 / 未知」标明这是来源说法还是推断</td></tr>
+          <tr><td data-label="字段">介入条件</td><td data-label="看什么">需求、猎头合作、供应商准入、岗位授权 各自是 已确认 / 口述确认 / 未知 / 受限 / 不适用</td></tr>
+          <tr><td data-label="字段">下一步</td><td data-label="看什么">材料核实（先查清一个问题）或联系客户；只给一个主问题，没有给定的入口不会编造联系人</td></tr>
+          <tr><td data-label="字段">停止 / 重启条件</td><td data-label="看什么">出现什么情况就停止投入；出现什么新证据再重启</td></tr>
+          <tr><td data-label="字段">限制与缺口</td><td data-label="看什么">还没解决的未知、反证与竞争解释——写反馈或补充材料时优先针对它们</td></tr>
+          <tr><td data-label="字段">状态标签</td><td data-label="看什么">未判断 / 待审核 / 需修订 / 判断失败 / 已采纳 / 已驳回</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="gs-tips-heading">
+    <h2 id="gs-tips-heading" class="panel__title">小技巧与注意</h2>
+    <div class="guide-callout">
+      <ul class="chain-list">
+        <li>材料越具体，判断越有用：写清<strong>判断时点</strong>、<strong>该客户是不是我们想进入的目标客户</strong>、<strong>团队能交付什么</strong>；这些会作为来源被引用。</li>
+        <li>要把「已有候选雇主」补喂给判断：新建一条信号，原文不变，把候选与证据写进「客户背景」，再判断一次（这是「线索 → 信号」提效，见「组合提效」页）。</li>
+        <li>判断结果有多个版本时看最新一条；历史版本保留在「判断历史」里，可对比提示词/材料变化前后的差别。</li>
+        <li>驳回后仍可看结果；需要再判断时重新点「开始判断」会产生新版本（旧版本不会被覆盖）。</li>
+      </ul>
+    </div>
+    <p class="panel__text"><a class="link-action" href="{% url 'workbench:signal_list' %}">进入信号库</a>　<a class="link-action" href="{% url 'workbench:guide_combined' %}">看「信号 ⇄ 线索」组合提效</a></p>
+  </section>
+{% endblock content %}

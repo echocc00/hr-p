@@ -27,6 +27,8 @@ from hrp.outreach import lookup_providers
 from hrp.outreach import lookup_services as outreach_lookup_services
 from hrp.outreach import services as outreach_services
 from hrp.outreach.models import OutreachTarget
+from hrp.signals import services as signal_services
+from hrp.signals.models import MarketSignal
 
 STATIC_RE = re.compile(r'(?P<quote>["\'])/static/')
 SNAPSHOT_RESUME_TEXT = "快照用合成简历\n负责核心服务设计与交付"
@@ -71,12 +73,20 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--with-signals",
+            action="store_true",
+            help=(
+                "用本地假模型为最前一条可见市场信号生成一条待审核判断"
+                "（幂等：已有运行则跳过），并渲染信号三页"
+            ),
+        )
+        parser.add_argument(
             "--admin-username",
             default="demo_admin",
             help="用于渲染管理后台快照的 staff 用户名(用户不存在或非 staff 时跳过)",
         )
 
-    def handle(self, *args, **options) -> None:  # noqa: C901
+    def handle(self, *args, **options) -> None:  # noqa: C901, PLR0915
         out_dir = Path(options["out"])
         out_dir.mkdir(parents=True, exist_ok=True)
         static_base = str(options["static_base"]).rstrip("/")
@@ -100,6 +110,9 @@ class Command(BaseCommand):
         if options["with_outreach"] and outreach_target is not None:
             self._ensure_outreach_sequence(outreach_target, user)
             self._ensure_outreach_lookup(outreach_target, user)
+        signal_item = MarketSignal.objects.for_user(user).order_by("id").first()
+        if options["with_signals"] and signal_item is not None:
+            self._ensure_signal_run(signal_item, user)
 
         manifest = []
         anonymous = Client(SERVER_NAME="127.0.0.1")
@@ -132,6 +145,21 @@ class Command(BaseCommand):
         if lead is not None:
             pages.append(
                 ("lead_detail", reverse("workbench:lead_detail", args=[lead.pk]))
+            )
+        pages.append(("guide_home", reverse("workbench:guide_home")))
+        pages.append(("guide_signal", reverse("workbench:guide_signal")))
+        pages.append(("guide_lead", reverse("workbench:guide_lead")))
+        pages.append(("guide_case", reverse("workbench:guide_case")))
+        pages.append(("guide_outreach", reverse("workbench:guide_outreach")))
+        pages.append(("guide_combined", reverse("workbench:guide_combined")))
+        pages.append(("signal_list", reverse("workbench:signal_list")))
+        pages.append(("signal_new", reverse("workbench:signal_new")))
+        if signal_item is not None:
+            pages.append(
+                (
+                    "signal_detail",
+                    reverse("workbench:signal_detail", args=[signal_item.pk]),
+                )
             )
         pages.append(("outreach_list", reverse("workbench:outreach_list")))
         pages.append(("outreach_new", reverse("workbench:outreach_new")))
@@ -185,6 +213,7 @@ class Command(BaseCommand):
             "outreach_target_id": (
                 outreach_target.pk if outreach_target is not None else None
             ),
+            "signal_id": signal_item.pk if signal_item is not None else None,
             "pages": manifest,
         }
         (out_dir / "manifest.json").write_text(
@@ -194,6 +223,15 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(f"已渲染 {len(manifest)} 个页面快照到 {out_dir}"),
         )
+
+    def _ensure_signal_run(self, signal_item: MarketSignal, user) -> None:
+        if signal_item.runs.exists():
+            return
+        with patch(
+            "hrp.signals.services.get_llm_client",
+            return_value=FakeLLMClient(),
+        ):
+            signal_services.run_assessment(signal=signal_item, user=user)
 
     def _ensure_lead_match(self, lead: LeadPost, user) -> None:
         latest = lead_services.latest_run(lead)

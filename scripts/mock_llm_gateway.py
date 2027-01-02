@@ -693,6 +693,63 @@ def build_outreach_sequence_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return {"touches": touches, "status": "confirmed"}
 
 
+def build_lead_judgment_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """构造「市场信号判断」lead_judgment 节点的合法输出。
+
+    material 含 ``MOCK_INVALID`` 时返回结构不合法的对象（供 needs_revision 负例）。
+    """
+    material = str(payload.get("material") or "")
+    if "MOCK_INVALID" in material:
+        return {"limitations": "not-a-list"}
+    sources = [s for s in (payload.get("sources") or []) if isinstance(s, dict)]
+    first_id = str(sources[0].get("id") or "") if sources else ""
+    refs = [first_id] if first_id else []
+    return {
+        "decision_path": {
+            "company": {"name": None, "refs": []},
+            "target_customer": {
+                "status": "unknown",
+                "basis": "输入未提供客户关系背景",
+                "refs": [],
+            },
+            "investment": {
+                "route": "identify_first",
+                "basis": "公司身份未确认，先做材料识别",
+                "refs": refs,
+            },
+        },
+        "assessment": {
+            "purposes": [],
+            "scope": "unknown",
+            "actions": ["light_verify"],
+            "summary": "mock 网关：待核实主体与需求，不构成业务判断。",
+        },
+        "reasons": {
+            "support": [
+                {
+                    "text": "输入包含可核实的主体/岗位线索",
+                    "refs": refs,
+                    "kind": "source_report",
+                }
+            ],
+            "opposition": [],
+        },
+        "intervention": {
+            key: {"status": "unknown", "basis": "输入未提供", "refs": []}
+            for key in ("demand", "headhunter", "supplier", "mandate")
+        },
+        "next_step": {
+            "kind": "material_review",
+            "target": "原始材料",
+            "entry": None,
+            "question": "这家公司是谁？",
+            "refs": refs,
+        },
+        "change_conditions": {"stop": [], "restart": []},
+        "limitations": ["mock 网关仅用于流程验证，不代表真实判断。"],
+    }
+
+
 def build_chain_payload(user_message: str) -> dict[str, Any]:
     """构造「首轮 5 节点链路」各节点的合法 JSON（含 1 条非法来源与未知 key 供对齐验证）。"""
     node, payload = _chain_parse(user_message)
@@ -700,6 +757,8 @@ def build_chain_payload(user_message: str) -> dict[str, Any]:
         return build_lead_match_payload(payload)
     if node == "outreach_sequence":
         return build_outreach_sequence_payload(payload)
+    if node == "lead_judgment":
+        return build_lead_judgment_payload(payload)
     key_pairs = _FIRSTCALL_KEY_RE.findall(user_message)
     # system 与 user 都带模板清单 -> 按 key 去重保序，避免同 key 重复导致对齐失败
     unique_pairs: list[tuple[str, str]] = []

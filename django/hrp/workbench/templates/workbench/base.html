@@ -28,8 +28,10 @@
             <a class="rail__link" href="{% url 'workbench:home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>工作台</a>
             <a class="rail__link" href="{% url 'workbench:case_list' %}"{% if request.resolver_match.url_name == 'case_list' or request.resolver_match.url_name == 'case_detail' or request.resolver_match.url_name == 'first_call' %} aria-current="page"{% endif %}>案件</a>
             <a class="rail__link" href="{% url 'workbench:lead_list' %}"{% if request.resolver_match.url_name == 'lead_list' or request.resolver_match.url_name == 'lead_import' or request.resolver_match.url_name == 'lead_detail' %} aria-current="page"{% endif %}>线索</a>
+            <a class="rail__link" href="{% url 'workbench:signal_list' %}"{% if request.resolver_match.url_name == 'signal_list' or request.resolver_match.url_name == 'signal_new' or request.resolver_match.url_name == 'signal_detail' %} aria-current="page"{% endif %}>信号</a>
             <a class="rail__link" href="{% url 'workbench:outreach_list' %}"{% if request.resolver_match.url_name == 'outreach_list' or request.resolver_match.url_name == 'outreach_new' or request.resolver_match.url_name == 'outreach_detail' %} aria-current="page"{% endif %}>触达</a>
             <a class="rail__link" href="{% url 'workbench:rubric_list' %}"{% if request.resolver_match.url_name == 'rubric_list' %} aria-current="page"{% endif %}>评分表</a>
+            <a class="rail__link" href="{% url 'workbench:guide_home' %}"{% if request.resolver_match.url_name|slice:":6" == "guide_" %} aria-current="page"{% endif %}>使用指南</a>
             {% if request.user.is_staff %}
               <a class="rail__link" href="{% url 'admin:index' %}">管理后台</a>
             {% endif %}

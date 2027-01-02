@@ -1,0 +1,214 @@
+{% extends "workbench/base.html" %}
+{% block title %}使用指南：总览与架构图 - HRP{% endblock title %}
+{% block heading %}使用指南{% endblock heading %}
+{% block content %}
+  {% include "workbench/_guide_nav.html" %}
+  <section class="panel" aria-labelledby="guide-diagram-heading">
+    <h2 id="guide-diagram-heading" class="panel__title">功能与场景架构图</h2>
+    <p class="panel__text">看主线四个方块：<strong>信号 → 线索 → 案件与首轮沟通 → 触达</strong>。顶部三块是三个场景入口（A / B / C），下方浅色框是两个功能相互补喂的做法。</p>
+    <div class="guide-diagram-wrap">
+      <svg class="guide-diagram" viewBox="0 0 960 434" role="img" aria-labelledby="guide-diagram-title guide-diagram-desc" data-guide-diagram>
+        <title id="guide-diagram-title">HRP 工作台功能与场景架构图</title>
+        <desc id="guide-diagram-desc">主线四个方块：信号（录入原文与背景，AI 判断值不值得跟、该核实什么、何时停，理由引用 S1..Sn，采纳后转线索）；线索（导入职位，AI 比对是哪家的职位，候选雇主与证据，确认后转案件）；案件与首轮沟通（转入 JD 与候选人材料，简历分析、网搜事实、动力阻力、沟通要点、生成结构化话术，产出一页电话前简报）；触达（线索转为触达目标，自动带入来源事实，D1 邮件、D3 社交、D5 邮件、D7 邮件，拿回复、拿到电话）。顶部三个场景入口：场景 A 从匿名信号开始，场景 B 从完整 JD 开始，场景 C 直接找人选触达。双向虚线箭头与浅色框表示相互补喂：信号到线索（采纳后转线索自动带中文摘要，只进大模型上下文，不改关键词、查询与匹配分）；线索到信号（新建信号时把候选雇主与证据写进客户背景，成为 S2）。底部辅助入口：工作台首页、使用指南、评分表。</desc>
+        <defs>
+          <marker id="g-arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" class="g-arrowhead"></path>
+          </marker>
+          <marker id="g-arrowhead-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" class="g-arrowhead--accent"></path>
+          </marker>
+        </defs>
+
+        <!-- 三个场景入口：直接对齐各自切入的方块 -->
+        <rect x="10" y="2" width="190" height="32" rx="8" class="g-box--soft"></rect>
+        <text x="105" y="23" class="g-text" text-anchor="middle">场景 A：从匿名信号开始</text>
+        <rect x="260" y="2" width="190" height="32" rx="8" class="g-box--soft"></rect>
+        <text x="355" y="23" class="g-text" text-anchor="middle">场景 B：从完整 JD 开始</text>
+        <rect x="760" y="2" width="190" height="32" rx="8" class="g-box--soft"></rect>
+        <text x="855" y="23" class="g-text" text-anchor="middle">场景 C：直接找人选触达</text>
+        <line x1="105" y1="35" x2="105" y2="50" class="g-entry"></line>
+        <line x1="355" y1="35" x2="355" y2="50" class="g-entry"></line>
+        <line x1="855" y1="35" x2="855" y2="50" class="g-entry"></line>
+
+        <!-- 主线 1：信号 -->
+        <rect x="10" y="54" width="190" height="184" rx="12" class="g-box"></rect>
+        <text x="105" y="82" class="g-title" text-anchor="middle">信号</text>
+        <text x="105" y="100" class="g-muted" text-anchor="middle">市场信号判断</text>
+        <text x="22" y="126" class="g-text">你录入原文与背景</text>
+        <text x="22" y="148" class="g-text">AI 判断值不值得跟</text>
+        <text x="22" y="170" class="g-text">该核实什么，何时停</text>
+        <text x="22" y="192" class="g-text">理由引用 S1..Sn</text>
+        <text x="22" y="222" class="g-strong">采纳后转线索</text>
+
+        <!-- 主线 2：线索 -->
+        <rect x="260" y="54" width="190" height="184" rx="12" class="g-box"></rect>
+        <text x="355" y="82" class="g-title" text-anchor="middle">线索</text>
+        <text x="355" y="100" class="g-muted" text-anchor="middle">职位线索比对</text>
+        <text x="272" y="126" class="g-text">导入职位：粘贴或链接</text>
+        <text x="272" y="148" class="g-text">AI 比对是哪家的职位</text>
+        <text x="272" y="170" class="g-text">候选雇主与证据链接</text>
+        <text x="272" y="192" class="g-text">候选恒为「待确认」</text>
+        <text x="272" y="222" class="g-strong">确认后转案件</text>
+
+        <!-- 主线 3：案件与首轮沟通 -->
+        <rect x="510" y="54" width="190" height="184" rx="12" class="g-box"></rect>
+        <text x="605" y="82" class="g-title" text-anchor="middle">案件与首轮沟通</text>
+        <text x="605" y="100" class="g-muted" text-anchor="middle">5 节点，一页简报</text>
+        <text x="522" y="126" class="g-text">转入 JD 与候选人材料</text>
+        <text x="522" y="148" class="g-text">简历分析、网搜事实</text>
+        <text x="522" y="170" class="g-text">动力阻力、沟通要点</text>
+        <text x="522" y="192" class="g-text">生成结构化话术</text>
+        <text x="522" y="222" class="g-strong">产出一页电话前简报</text>
+
+        <!-- 主线 4：触达 -->
+        <rect x="760" y="54" width="190" height="184" rx="12" class="g-box"></rect>
+        <text x="855" y="82" class="g-title" text-anchor="middle">触达</text>
+        <text x="855" y="100" class="g-muted" text-anchor="middle">4 轮个性化触达</text>
+        <text x="772" y="126" class="g-text">线索转为触达目标</text>
+        <text x="772" y="148" class="g-text">自动带入来源事实</text>
+        <text x="772" y="170" class="g-text">D1 邮件 / D3 社交</text>
+        <text x="772" y="192" class="g-text">D5 邮件 / D7 邮件</text>
+        <text x="772" y="222" class="g-strong">拿回复、拿到电话</text>
+
+        <!-- 主链路箭头与动作标签 -->
+        <line x1="204" y1="162" x2="256" y2="162" class="g-arrow"></line>
+        <text x="230" y="140" class="g-muted" text-anchor="middle">采纳</text>
+        <text x="230" y="154" class="g-muted" text-anchor="middle">转线索</text>
+
+        <line x1="454" y1="162" x2="506" y2="162" class="g-arrow"></line>
+        <text x="480" y="140" class="g-muted" text-anchor="middle">确认后</text>
+        <text x="480" y="154" class="g-muted" text-anchor="middle">转案件</text>
+
+        <line x1="704" y1="162" x2="756" y2="162" class="g-arrow"></line>
+        <text x="730" y="140" class="g-muted" text-anchor="middle">转为</text>
+        <text x="730" y="154" class="g-muted" text-anchor="middle">触达目标</text>
+
+        <!-- 相互补喂（虚线：信号与线索双向互喂） -->
+        <path d="M 105 242 V 252 Q 105 260 113 260 H 347 Q 355 260 355 252 V 242" class="g-arrow--both" marker-start="url(#g-arrowhead-accent)" marker-end="url(#g-arrowhead-accent)"></path>
+        <rect x="10" y="274" width="940" height="104" rx="12" class="g-box--accent"></rect>
+        <text x="26" y="298" class="g-title">相互补喂，提效：两个功能互相调用</text>
+        <text x="26" y="322" class="g-text">① 信号到线索：采纳后转线索自动带中文摘要，只进大模型上下文，不改关键词、查询与匹配分</text>
+        <text x="26" y="344" class="g-text">② 线索到信号：新建信号时把候选雇主与证据写进客户背景（成为 S2），再判断一次更聚焦</text>
+        <text x="26" y="364" class="g-muted">对比实测数据见「组合提效」页</text>
+
+        <!-- 辅助入口 -->
+        <rect x="10" y="392" width="300" height="36" rx="10" class="g-box--soft"></rect>
+        <text x="160" y="415" class="g-text" text-anchor="middle">工作台首页：统计与入口</text>
+        <rect x="330" y="392" width="300" height="36" rx="10" class="g-box--soft"></rect>
+        <text x="480" y="415" class="g-text" text-anchor="middle">使用指南：本页图文说明</text>
+        <rect x="650" y="392" width="300" height="36" rx="10" class="g-box--soft"></rect>
+        <text x="800" y="415" class="g-text" text-anchor="middle">评分表：评分标准（只读）</text>
+      </svg>
+    </div>
+    <p class="panel__text guide-diagram__note">实线箭头＝人工点按钮后的数据流转；虚线＝信号与线索相互补喂提效；AI 只出「待审核 / 待确认」建议，每一步都由你点按钮推进。文字步骤见下方「三个典型场景」。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="guide-intro-heading">
+    <h2 id="guide-intro-heading" class="panel__title">这个工作台是做什么的</h2>
+    <p class="panel__text">HRP 猎头 AI 辅导工作台把期货行业猎头顾问的工作串成一条链路：<strong>「信号」判断值不值得跟 → 「线索」还原这是谁家的职位 → 「案件与首轮沟通」准备电话前简报 → 「触达」4 轮个性化触达拿到电话</strong>。AI 只出「待审核 / 待确认」的建议，所有采纳、确认、转线索、转案件、发触达都由你点按钮推进；每一步都版本化留档、写审计。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="guide-scenarios-heading">
+    <h2 id="guide-scenarios-heading" class="panel__title">三个典型场景怎么起步</h2>
+    <div class="guide-grid">
+      <article class="panel">
+        <h3 class="panel__title">场景 A：只有一段匿名信号</h3>
+        <p class="panel__text">例如公告摘录、组织变化、顾问口述。</p>
+        <ol class="guide-steps">
+          <li>打开 <a class="link-action" href="{% url 'workbench:signal_new' %}">/signals/new/</a> 录入原文、判断时点、客户/团队背景 → 创建。</li>
+          <li>点「开始判断」看建议（动作、主问题、停止条件、引用来源）。</li>
+          <li>采纳 → 转为线索（自动带判断摘要与来源链接）→ 线索里做 AI 比对确认雇主。</li>
+          <li>确认雇主后转案件 / 或线索详情转触达目标。</li>
+        </ol>
+        <p class="panel__text"><a class="link-action" href="{% url 'workbench:guide_signal' %}">看「信号」指南</a>　<a class="link-action" href="{% url 'workbench:guide_combined' %}">看组合提效</a></p>
+      </article>
+      <article class="panel">
+        <h3 class="panel__title">场景 B：已有完整 JD / 链接</h3>
+        <p class="panel__text">例如猎聘「猎头发布」的匿名职位。</p>
+        <ol class="guide-steps">
+          <li>打开 <a class="link-action" href="{% url 'workbench:lead_import' %}">/leads/import/</a> 粘贴或选「链接导入」→ 导入。</li>
+          <li>打开线索 → 点「开始 AI 比对」→ 看候选雇主、证据链接与匹配分。</li>
+          <li>确认候选 / 手工确认雇主 → 设优先级 → 转为案件（5 节点）。</li>
+          <li>想补「值不值得跟 / 授权 / 何时停」：新建信号，把候选与证据写进客户背景再判断。</li>
+        </ol>
+        <p class="panel__text"><a class="link-action" href="{% url 'workbench:guide_lead' %}">看「线索」指南</a></p>
+      </article>
+      <article class="panel">
+        <h3 class="panel__title">场景 C：直接找目标人选触达</h3>
+        <p class="panel__text">已经有姓名/公司/职位与公开素材，目标是拿到电话。</p>
+        <ol class="guide-steps">
+          <li>打开 <a class="link-action" href="{% url 'workbench:outreach_list' %}">/outreach/</a> 新建目标，或从线索详情「转为触达目标」。</li>
+          <li>补已知事实素材 → 生成 4 轮序列 → 编辑并确认。</li>
+          <li>人工外发后标记发送；记录回复 / 拿到电话 / 拒绝，剩余轮次自动停止。</li>
+        </ol>
+        <p class="panel__text"><a class="link-action" href="{% url 'workbench:guide_outreach' %}">看「触达」指南</a></p>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="guide-features-heading">
+    <h2 id="guide-features-heading" class="panel__title">功能总览：每个功能做什么、能实现什么效果</h2>
+    <div class="table-wrap">
+      <table class="data-table data-table--stack">
+        <caption class="visually-hidden">工作台功能总览</caption>
+        <thead>
+          <tr>
+            <th scope="col">功能</th>
+            <th scope="col">做什么</th>
+            <th scope="col">能实现的效果</th>
+            <th scope="col">入口 / 指南</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td data-label="功能"><strong>首页</strong></td>
+            <td data-label="做什么">汇总你可见的案件、职位线索、市场信号、触达目标数量与待办（待确认雇主 / 待审核信号 / 已拿电话）</td>
+            <td data-label="能实现的效果">一眼看今天该处理什么，点卡片进入对应模块</td>
+            <td data-label="入口 / 指南"><a class="link-action" href="{% url 'workbench:home' %}" aria-label="打开工作台首页">工作台首页</a></td>
+          </tr>
+          <tr>
+            <td data-label="功能"><strong>信号</strong></td>
+            <td data-label="做什么">录入一条市场信号（原文 + 时点 + 背景），AI 判断值不值得跟、先核实什么、何时停/重启，带来源引用与服务端校验；人工采纳后可转线索</td>
+            <td data-label="能实现的效果">把「人工提供的材料」变成可追溯、可审核的跟进建议；不靠直觉决定要不要投入</td>
+            <td data-label="入口 / 指南"><a class="link-action" href="{% url 'workbench:signal_list' %}">/signals/</a>：<a class="link-action" href="{% url 'workbench:guide_signal' %}">指南</a></td>
+          </tr>
+          <tr>
+            <td data-label="功能"><strong>线索</strong></td>
+            <td data-label="做什么">导入职位（粘贴 / 链接 / 猎聘等），AI 比对找出最可能的雇主公司候选与证据，顾问确认雇主后转案件</td>
+            <td data-label="能实现的效果">回答「这个匿名职位是谁家的」，把匿名职位变成可执行案件</td>
+            <td data-label="入口 / 指南"><a class="link-action" href="{% url 'workbench:lead_list' %}">/leads/</a>：<a class="link-action" href="{% url 'workbench:guide_lead' %}">指南</a></td>
+          </tr>
+          <tr>
+            <td data-label="功能"><strong>案件与首轮沟通</strong></td>
+            <td data-label="做什么">案件按 5 个节点生成：简历分析 → 网搜事实 → 动力/阻力 → 沟通要点 → 结构化话术，汇总成一页电话前简报</td>
+            <td data-label="能实现的效果">把 JD 与候选人材料整理成打电话前能照着用的简报，提升首轮沟通准备效率</td>
+            <td data-label="入口 / 指南"><a class="link-action" href="{% url 'workbench:case_list' %}">/cases/</a>：<a class="link-action" href="{% url 'workbench:guide_case' %}">指南</a></td>
+          </tr>
+          <tr>
+            <td data-label="功能"><strong>触达</strong></td>
+            <td data-label="做什么">为目标人选录入事实素材，按固定 4 轮节奏（D1 邮件 / D3 领英或 GitHub / D5 邮件 / D7 邮件）生成个性化文案；人工编辑、确认、发送并记录回复/拿到电话/拒绝</td>
+            <td data-label="能实现的效果">把「拿到目标人选电话」变成有节奏、有依据、可统计的过程；回复/拿电话后自动停止剩余轮次</td>
+            <td data-label="入口 / 指南"><a class="link-action" href="{% url 'workbench:outreach_list' %}">/outreach/</a>：<a class="link-action" href="{% url 'workbench:guide_outreach' %}">指南</a></td>
+          </tr>
+          <tr>
+            <td data-label="功能"><strong>评分表</strong></td>
+            <td data-label="做什么">查看评分标准版本与维度（只读）</td>
+            <td data-label="能实现的效果">对齐团队对「什么是好沟通/好判断」的口径</td>
+            <td data-label="入口 / 指南"><a class="link-action" href="{% url 'workbench:rubric_list' %}">/rubric/</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="guide-rules-heading">
+    <h2 id="guide-rules-heading" class="panel__title">所有功能共同遵守的规则</h2>
+    <ul class="chain-list">
+      <li><strong>AI 只出建议</strong>：信号「待审核」、线索候选「待确认」；采纳、确认、转线索、转案件、建触达目标都要你亲自点按钮。</li>
+      <li><strong>数据范围</strong>：按账号的数据范围（仅本人 / 本小组及以下 / 全部）隔离，越权访问返回 403 并记审计。</li>
+      <li><strong>可追溯</strong>：每次判断/比对/触达都版本化留档；理由必须引用来源编号（S1..Sn）或证据链接。</li>
+      <li><strong>模型配置</strong>：默认本地演示用假模型；配置了真实网关（<code>HRP_LLM_BASE_URL</code> 等）才调用真实模型，未配置时生产环境会明确报错而不是悄悄用假数据。</li>
+      <li><strong>不做承诺</strong>：不自动监测、不自动联系、不宣称判断准确率或成交率。</li>
+    </ul>
+  </section>
+{% endblock content %}

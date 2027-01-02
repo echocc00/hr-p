@@ -165,3 +165,30 @@
 | 依据 | 第四轮外部复核（含独立窄复核升级的 3 项 Medium：`HEALTHCHECK` 判据与端口写死、`migrate_safe` 锁等待无上限与解锁掩盖原始异常、PDL 全量解析后截断；以及 §4.5 Low）；已确认范围「3 项 Medium + 全部 Low」 |
 | 可逆性 | 可逆（健康检查模块/锁等待参数/候选边界常量/代理归一/CI 步骤与文档均可回退；不改变既有去重键与存储结构，不改 git 历史、LICENSE、历史截图与上轮保留项） |
 | 状态 | 已定 |
+
+## D49 市场信号判断 → 线索 → 触达 全链路（signals 域）· 2027-01-02
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① 新建独立 `hrp/signals` 域（`MarketSignal` / `SignalAssessmentRun` / `SignalAssessmentFeedback`）：人工录入信号（原文 + 判断时点 + 客户/团队背景，自动生成来源 S1..Sn）→ 版本化判断运行（FakeLLM 新增 `lead_judgment` 节点；真实网关沿用 `HRP_LLM_BASE_URL` 与生产 fail-closed）→ 服务端 stdlib 校验（结构/枚举/额外字段 + refs 必须指向输入来源 + 7 类显式矛盾，不引入 `jsonschema`）→ 人工审核（采纳/驳回，不可重复审核）→ 反馈留痕（`rules_changed=false`）→ 采纳后幂等转 `LeadPost`。② 工作台新增 `/signals/`、`/signals/new/`、`/signals/<pk>/` 及 run/review/feedback/convert-lead 端点，沿用 leads 的 `ScopedQuerySet` + `assert_can_access` + `audit.log_event` + `long_task_slot` 模式；侧栏「信号」入口、首页「市场信号」卡片、`seed_demo` 幂等演示信号、`render_ui_snapshots --with-signals`。③ 线索→触达：`OutreachTarget.lead_post`（可空 FK，SET_NULL）+ `outreach.services.create_target_from_lead`（默认带入线索公司与标题；把来源信号 `source_items` 写为 `OutreachFact`，credibility=medium）；线索详情新增「来源信号与触达」区与 `POST /leads/<pk>/outreach/`；触达详情显示「来源线索」。④ 验收工具：`scripts/verify_signal_chain_flow.sh`（隔离金路径 16 checks）、`scripts/mock_llm_gateway.py` 新增 `lead_judgment` 节点（含 `MOCK_INVALID` 负例）、`scripts/ui_mobile_audit.mjs` + `scripts/verify_signal_mobile_audit.sh`（外部 `mobile-audit.mjs` 缺失时的等价 390/844/200% 检查）。 |
+| 依据 | 用户 2027-01-02 指令 + ask `ask_744c77213d65ca608c046d28`（范围=判断→线索→触达全链路；与线索/触达同为 deliverable）；`docs/research/2027-01-02-market-lead-agent-handoff.md`；`docs/research/2027-01-02-market-lead-signal-chain-reuse.md` + zero-based 校验通过；契约 `contracts #82`。 |
+| 可逆性 | 可逆（新增独立 app + 两处可空外键迁移；不改既有 leads/outreach 状态机语义；不新增第三方依赖）。 |
+| 状态 | 已定 |
+
+## D50 方向 B 修正：信号结论中文摘要仅作线索 AI 比对的 LLM 上下文 · 2027-01-02
+
+| 项 | 内容 |
+|---|---|
+| 决策 | ① `LeadPost` 新增 `judgment_context`（`TextField(blank=True)`，迁移 `leads/0003_leadpost_judgment_context`）；`signals.services.build_judgment_context(payload)` 把已采纳判断输出整理为**纯中文摘要**（中文标签映射，不含 `in_scope`/`light_verify` 等英文枚举，≤2000 字），`convert_to_lead` 自动写入且不拼进 `description`。② `leads.services.match_lead` 仅把 `judgment_context` 放入 `input_payload["judgment_context"]` 交给 LLM；`extract_features`/`build_search_queries`/`score_candidate` 输入不变 → 关键词、查询与规则分不受摘要影响。③ `leads/prompts.py` 规则 7 声明 `judgment_context` 只作提名参考、不得当搜索结果证据（公司名仍须见 `results`、证据 URL 仍须来自 `results`、评分仍服务端重算）。④ 线索详情页新增「前置信号判断摘要」面板。依据：`docs/research/2027-01-02-lead-vs-signal-same-input.md` §6.2 的补喂实验结论（把判断文本拼进 JD 会污染关键词与分数）。复验：新增 `tests/test_leads_judgment_context.py`（7 用例），全量 732 passed；真实环境 A/B（`/leads/8/` 带摘要 vs `/leads/9/` 无摘要）：关键词/查询/结果集完全一致，仅 LLM 提名的置信度与证据选择变化。 |
+| 依据 | 用户 2027-01-02 指令「按记录结论修正方向 B：把信号结论的中文摘要仅作为 LLM 上下文，不再进入确定性关键词抽取，并重新运行对比验证」；对比实验记录 `docs/research/2027-01-02-lead-vs-signal-same-input.md` §6。 |
+| 可逆性 | 可逆（新增可空字段 + 独立函数；不改既有线索导入/比对语义；摘要为空时行为与原状一致）。 |
+| 状态 | 已定 |
+
+## D51 信号→转线索：来源 URL 从 description 剥离到 source_url · 2027-01-02
+
+| 项 | 内容 |
+|---|---|
+| 决策 | `hrp/signals/services.py::split_source_url(raw_material)` 逐行识别「来源 / 来源链接 / 原文链接 + 冒号 + http(s) URL」并校验（http/https、无空白、≤500 字）；`convert_to_lead` 用它计算 `description` 缺省值（剥离来源行）并把 URL 写入 `LeadPost.source_url`，`raw_text` 仍保存完整原文；非法 URL 不剥离、不设置 `source_url`。依据：`docs/research/2027-01-02-lead-vs-signal-same-input.md` §7.3（URL 行被 `extract_features` 当成 `https / example.com / …` 关键词）。复验：新增 5 个测试（`tests/test_leads_judgment_context.py`），全量 737 passed；真实环境 `/signals/3/` → `/leads/10/`：`source_url` 正确、`description` 无 URL/「来源：」、`raw_text` 197 字完整、`features.keywords` = 基线 5 词（无 URL token）、`queries` 与基线 #5 完全一致；LLM 提名受 `judgment_context` 影响（置信度低、3 个候选）。 |
+| 依据 | 用户 2027-01-02 指令「把信号原文里的来源 URL 从 description 剥离并存到 source_url，再重跑对比验证」。 |
+| 可逆性 | 可逆（纯函数解析 + `convert_to_lead` 两行改动；已转出的历史线索不回溯修改）。 |
+| 状态 | 已定 |

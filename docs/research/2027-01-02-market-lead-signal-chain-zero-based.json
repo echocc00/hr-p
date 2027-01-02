@@ -1,0 +1,31 @@
+{
+  "problem": "期货行业猎头顾问需要把「人工提供的市场信号（组织/岗位/准入/口述材料）」做成可审核、可追溯的判断建议（是否值得跟进、为什么、先核实什么、何时停止/重启），并在人工采纳后打通到既有「线索（LeadPost）→ 触达（OutreachTarget 4 轮序列）」链路；需嵌入现有 Django 工作台（data_scope、audit、LLM 网关、UI 设计系统），不自动监测/不自动联系/不改既有状态机。",
+  "criteria": [
+    {"id": "license", "weight": 0.2},
+    {"id": "stack_fit", "weight": 0.25},
+    {"id": "capability_fit", "weight": 0.35},
+    {"id": "maintenance", "weight": 0.2}
+  ],
+  "candidates": [
+    {
+      "name": "本仓库新建 hrp/signals 纵切域 + 复用 hrp 底座（LeadPost/Outreach/audit/scoping/llm/long_tasks）",
+      "scores": {"license": 5, "stack_fit": 5, "capability_fit": 4.5, "maintenance": 4.5}
+    },
+    {
+      "name": "在现有 hrp/leads.LeadPost 上直接加判断字段/动作",
+      "scores": {"license": 5, "stack_fit": 4.5, "capability_fit": 2.5, "maintenance": 3},
+      "rejected_reason": "LeadPost 面向「职位帖 + 匿名雇主还原」，title/description/dedup_key 必填且状态机为 new→pending_confirm→confirmed→converted/excluded；源项目判断对象还包括人员变化、组织变化、准入/招标、公开事件等非职位信号，硬塞会把「是否值得跟进」和「雇主还原」两套语义混在一个实体上，污染既有线索流程与契约 #67 行为。"
+    },
+    {
+      "name": "直接调用源项目 scripts/judge.py（subprocess + 本机 Codex CLI）",
+      "scores": {"license": 3, "stack_fit": 1, "capability_fit": 3, "maintenance": 2},
+      "rejected_reason": "依赖本机 Codex CLI 登录与 Windows/绝对路径，无 Django 权限/审计/数据范围集成，不可插拔 LLM 网关，且无法在 CI/隔离环境复现；源项目交接文档明确列为「不应迁移」。"
+    },
+    {
+      "name": "用现有 hrp/rubric 评分表承载判断",
+      "scores": {"license": 5, "stack_fit": 4, "capability_fit": 1.5, "maintenance": 3},
+      "rejected_reason": "rubric 当前只有 RubricVersion/RubricCriterion 模型外壳与只读列表，是评分表结构；源项目明确「不是固定打分或满足若干条件就必须跟进」，Whitebox 七组因素/十条命题是无权重候选规则，硬转成评分会误导。"
+    }
+  ],
+  "winner": "本仓库新建 hrp/signals 纵切域 + 复用 hrp 底座（LeadPost/Outreach/audit/scoping/llm/long_tasks）"
+}

@@ -8,6 +8,12 @@
       <p class="stat__value">{{ visible_case_count }}</p>
       <a class="btn" href="{% url 'workbench:case_list' %}">打开案件列表</a>
     </article>
+    <article class="panel stat" data-home-signals data-signal-total="{{ visible_signal_count }}" data-signal-pending="{{ pending_signal_count }}">
+      <h2 class="stat__label">市场信号</h2>
+      <p class="stat__value">{{ visible_signal_count }}</p>
+      <p class="panel__text">待审核 {{ pending_signal_count }} 条</p>
+      <a class="btn" href="{% url 'workbench:signal_list' %}">打开市场信号</a>
+    </article>
     <article class="panel stat">
       <h2 class="stat__label">职位线索</h2>
       <p class="stat__value">{{ visible_lead_count }}</p>

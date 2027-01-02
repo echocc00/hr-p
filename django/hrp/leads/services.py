@@ -21,6 +21,7 @@ from . import alignment
 from . import prompts
 from .constants import COMPANY_MAX_CHARS
 from .constants import DESCRIPTION_PROMPT_MAX_CHARS
+from .constants import JUDGMENT_CONTEXT_PROMPT_MAX
 from .constants import PRIORITIES
 from .constants import SEARCH_RESULT_LIMIT
 from .constants import STATUS_LABELS
@@ -234,6 +235,9 @@ def match_lead(
                 "experience": lead.experience,
                 "description": lead.description[:DESCRIPTION_PROMPT_MAX_CHARS],
             },
+            "judgment_context": (lead.judgment_context or "").strip()[
+                :JUDGMENT_CONTEXT_PROMPT_MAX
+            ],
             "features": features,
             "queries": queries,
             "results": results,

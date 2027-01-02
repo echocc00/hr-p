@@ -69,6 +69,7 @@ class LeadPost(models.Model):
     published_at = models.CharField("发布时间", max_length=50, blank=True)
     raw_text = models.TextField("原始文本", blank=True)
     raw_payload = models.JSONField("原始载荷", default=dict, blank=True)
+    judgment_context = models.TextField("前置信号判断摘要", blank=True)
     dedup_key = models.CharField("去重键", max_length=64)
     status = models.CharField(
         "状态", max_length=20, choices=Status.choices, default=Status.NEW

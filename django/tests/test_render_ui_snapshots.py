@@ -17,6 +17,7 @@ from hrp.outreach.models import OutreachFact
 from hrp.outreach.models import OutreachLookupCandidate
 from hrp.outreach.models import OutreachSequence
 from hrp.outreach.models import OutreachTarget
+from hrp.signals.models import MarketSignal
 
 pytestmark = pytest.mark.django_db
 
@@ -62,6 +63,21 @@ def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
         credibility="high",
         created_by=user,
     )
+    MarketSignal.objects.create(
+        team=team,
+        owner=user,
+        created_by=user,
+        raw_material="合成脱敏快照信号：某期货公司总部拟新设 AI 应用团队。",
+        judgment_at="2026-10-10",
+        source_items=[
+            {
+                "id": "S1",
+                "text": "合成脱敏快照信号：某期货公司总部拟新设 AI 应用团队。",
+                "origin": "用户输入",
+                "known_at": "2026-10-10",
+            }
+        ],
+    )
     User.objects.create_superuser(
         username="snap_admin", team=team, data_scope=DataScope.ALL
     )
@@ -75,6 +91,7 @@ def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
         with_chain=True,
         with_leads=True,
         with_outreach=True,
+        with_signals=True,
         admin_username="snap_admin",
     )
 
@@ -91,6 +108,15 @@ def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
         "leads",
         "lead_import",
         "lead_detail",
+        "signal_list",
+        "signal_new",
+        "signal_detail",
+        "guide_home",
+        "guide_signal",
+        "guide_lead",
+        "guide_case",
+        "guide_outreach",
+        "guide_combined",
         "outreach_list",
         "outreach_new",
         "outreach_detail",
@@ -113,6 +139,11 @@ def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
     assert "量化研究员（快照线索）" in leads_html
     lead_detail = (out / "lead_detail.html").read_text(encoding="utf-8")
     assert "data-match-form" in lead_detail
+    signal_detail = (out / "signal_detail.html").read_text(encoding="utf-8")
+    assert "data-run-form" in signal_detail
+    assert 'data-run-status="generated_pending_review"' in signal_detail
+    assert "data-run-adopt" in signal_detail
+    assert MarketSignal.objects.get().runs.count() == 1
     assert "data-candidate" in lead_detail
     assert "data-candidate-confidence" in lead_detail
     assert "data-evidence-link" in lead_detail
@@ -146,6 +177,7 @@ def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
         with_chain=True,
         with_leads=True,
         with_outreach=True,
+        with_signals=True,
         admin_username="snap_admin",
     )
     assert FirstCallNode.objects.count() == EXPECTED_NODE_COUNT
@@ -155,6 +187,7 @@ def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
         OutreachLookupCandidate.objects.filter(target=outreach_target).count()
         == lookup_count
     )
+    assert MarketSignal.objects.get().runs.count() == 1
 
     login = (out / "login.html").read_text(encoding="utf-8")
     assert "http://127.0.0.1:9999/static/workbench/css/tokens.css" in login
@@ -176,6 +209,15 @@ def test_render_ui_snapshots(tmp_path):  # noqa: PLR0915
         "leads",
         "lead_import",
         "lead_detail",
+        "signal_list",
+        "signal_new",
+        "signal_detail",
+        "guide_home",
+        "guide_signal",
+        "guide_lead",
+        "guide_case",
+        "guide_outreach",
+        "guide_combined",
         "outreach_list",
         "outreach_new",
         "outreach_detail",

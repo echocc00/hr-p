@@ -14,6 +14,16 @@
   {% if notice_message %}
     <div class="placeholder-note" role="status" data-outreach-notice>{{ notice_message }}</div>
   {% endif %}
+  {% if source_lead %}
+    <div class="placeholder-note" data-source-lead>
+      来源线索：
+      <a class="link-action" href="{% url 'workbench:lead_detail' source_lead.pk %}">#{{ source_lead.pk }} {{ source_lead.title }}</a>
+      {% for signal in source_lead.source_signals.all %}
+        · <a class="link-action" href="{% url 'workbench:signal_detail' signal.pk %}">信号 #{{ signal.pk }}</a>
+      {% endfor %}
+      （来源信号的来源素材已自动写为已知事实，可在下方事实素材中核对）
+    </div>
+  {% endif %}
 
   <section class="panel" data-target-id="{{ target.pk }}" data-target-status="{{ target.status }}" aria-labelledby="outreach-target-heading">
     <div class="panel__head">

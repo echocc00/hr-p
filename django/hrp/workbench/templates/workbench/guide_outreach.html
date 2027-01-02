@@ -1,0 +1,74 @@
+{% extends "workbench/base.html" %}
+{% load static %}
+{% block title %}使用指南：触达 - HRP{% endblock title %}
+{% block heading %}使用指南{% endblock heading %}
+{% block content %}
+  {% include "workbench/_guide_nav.html" %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:guide_home' %}">使用指南</a>
+    <span aria-hidden="true">/</span>
+    <span>触达</span>
+  </nav>
+
+  <section class="panel" aria-labelledby="go-what-heading">
+    <h2 id="go-what-heading" class="panel__title">触达是做什么的</h2>
+    <p class="panel__text">当你要联系一位<strong>没有电话</strong>的目标人选（只有姓名 / 公司 / 职位 / 方向与公开素材），触达工作台帮你：录入目标与<strong>已知事实素材</strong> → AI 按固定 4 轮节奏生成个性化文案（依据来自事实素材）→ 你编辑、确认、人工外发并标记发送 → 记录回复 / 拿到电话 / 拒绝，直到<strong>拿到电话</strong>。</p>
+    <div class="table-wrap">
+      <table class="data-table data-table--stack">
+        <caption class="visually-hidden">固定 4 轮触达节奏</caption>
+        <thead>
+          <tr><th scope="col">轮次</th><th scope="col">时间</th><th scope="col">渠道</th><th scope="col">目标</th></tr>
+        </thead>
+        <tbody>
+          <tr><td data-label="轮次">第 1 轮</td><td data-label="时间">D1</td><td data-label="渠道">邮件</td><td data-label="目标">初次触达：用一条已确认事实切入，说明来意与价值</td></tr>
+          <tr><td data-label="轮次">第 2 轮</td><td data-label="时间">D3</td><td data-label="渠道">领英 / GitHub 短消息</td><td data-label="目标">换渠道跟进（无社交链接则回落邮件）</td></tr>
+          <tr><td data-label="轮次">第 3 轮</td><td data-label="时间">D5</td><td data-label="渠道">邮件</td><td data-label="目标">补充价值：换角度补一条新事实或行业观察，不催问</td></tr>
+          <tr><td data-label="轮次">第 4 轮</td><td data-label="时间">D7</td><td data-label="渠道">邮件</td><td data-label="目标">收尾轻推：礼貌收尾，给低门槛下一步</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="chain-list">
+      <li><strong>什么时候用</strong>：寻访到目标人选但还没有电话，准备做多轮个性化触达时；也可以从线索详情「转为触达目标」自动带入来源素材。</li>
+      <li><strong>你得到什么</strong>：4 轮可直接改用的草稿（标题 / 正文 / CTA / 个性化依据），确认后按节奏外发并记录结果，漏斗里能看到拿到电话的数量。</li>
+      <li><strong>它不做什么</strong>：不自动发私信、不登录社交平台、不抓取/猜测联系方式；邮件默认不实发；不宣称回复率/转化率。</li>
+    </ul>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/outreach_list.png' %}" width="1440" height="982" alt="触达目标库：目标总数、触达中、已回复、已拿电话统计与目标列表" />
+      <figcaption>触达目标库（/outreach/）：4 张统计卡（含观察性转化）+ 状态/关键词筛选 + 目标列表。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="go-how-heading">
+    <h2 id="go-how-heading" class="panel__title">怎么用（6 步）</h2>
+    <ol class="guide-steps">
+      <li>侧栏点「触达」→「新建目标」（<a class="link-action" href="{% url 'workbench:outreach_new' %}">/outreach/new/</a>）：姓名必填，公司 / 职位 / 邮箱 / 领英 / GitHub 可选。</li>
+      <li>在目标详情「已知事实素材」添加事实（标题、内容、可选来源链接、可信度）——这是个性化依据的来源，也可跳过用通用表达。</li>
+      <li>点「生成多轮触达序列」→ 得到 4 轮草稿，每轮带「个性化依据」（来自事实素材的标题 + 摘要 + 链接）。</li>
+      <li>逐轮编辑（切入角度 / 标题 / 备选标题 / 正文 / CTA）→ 保存 → 点「确认序列」，目标进入「触达中」。</li>
+      <li>人工外发后，在该轮点「标记已发送」（邮件轮若配置了 SMTP 且显式开启，也可系统发送）。</li>
+      <li>有回复 / 拿到电话 / 被拒绝时分别记录：<strong>拿到电话</strong>要填有效号码（7–20 位数字）；记录任意结果后，剩余待执行轮次自动停止。</li>
+    </ol>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/outreach_new.png' %}" width="1440" height="900" alt="新建触达目标表单：姓名、公司、职位、邮箱、领英、GitHub、备注" />
+      <figcaption>新建触达目标（/outreach/new/）：只填已知的公开信息，姓名必填；也可从线索详情「转为触达目标」自动带入公司与来源事实。</figcaption>
+    </figure>
+    <figure class="guide-figure">
+      <img src="{% static 'workbench/guide/outreach_detail.png' %}" width="1440" height="6327" alt="触达目标详情：事实素材、4 轮序列、编辑、确认、发送与结果记录" />
+      <figcaption>目标详情（/outreach/&lt;id&gt;/）：目标信息与结果记录 → 已知事实素材 → 多轮个性化触达序列（4 轮卡片含个性化依据）→ 序列历史版本；来源线索的页面顶部会显示「来源线索」。</figcaption>
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="go-tips-heading">
+    <h2 id="go-tips-heading" class="panel__title">小技巧与注意</h2>
+    <div class="guide-callout">
+      <ul class="chain-list">
+        <li><strong>个性化依据只来自事实素材</strong>：模型不能编造依据；没有事实时 4 轮标「通用（无事实依据）」。所以先补事实再生成效果更好。</li>
+        <li>事实写「公开可核实」的信息（演讲、开源项目、公开报道），可信度如实选高/中/低。</li>
+        <li>从线索详情「转为触达目标」时，来源信号（S1、S2…）会自动写成已知事实素材，可直接用来生成序列。</li>
+        <li>标记发送/确认序列/记录结果都可以反复查看；状态机：待触达 → 触达中 → 已回复 / 已拿电话 / 已拒绝（后三者停止剩余轮次）。</li>
+        <li>「观察性转化」只是当前可见记录里已拿电话数 ÷ 目标总数，不是行业基准。</li>
+      </ul>
+    </div>
+    <p class="panel__text"><a class="link-action" href="{% url 'workbench:outreach_list' %}">进入触达工作台</a>　<a class="link-action" href="{% url 'workbench:guide_lead' %}">看「线索」指南</a></p>
+  </section>
+{% endblock content %}

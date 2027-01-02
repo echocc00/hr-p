@@ -1977,3 +1977,297 @@ code {
 .lookup-processed .lookup-candidates {
   margin-block-start: var(--space-2);
 }
+
+/* ── 市场信号（signals）────────────────────────────────────────────── */
+.signal-filters,
+.signal-subgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-4);
+  align-items: end;
+}
+
+.signal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.signal-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.signal-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 60rem) {
+  .signal-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 30rem) {
+  .signal-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+.signal-judgment-at {
+  max-inline-size: 20rem;
+}
+
+@media (min-width: 48.0625rem) {
+  .signal-latest {
+    white-space: nowrap;
+  }
+}
+
+.signal-material {
+  max-inline-size: var(--measure-prose);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  line-height: var(--line-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-surface-subtle);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.signal-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.signal-source__text {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.signal-chips,
+.signal-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-block: var(--space-3);
+}
+
+.signal-reasons > li,
+.signal-limitations > li {
+  overflow-wrap: anywhere;
+}
+
+.signal-chips .badge,
+.signal-run-meta .badge,
+.signal-source .badge {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 60rem) {
+  .signal-meta {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .signal-meta dt {
+    margin-block-start: var(--space-2);
+  }
+
+  .signal-meta dt:first-child {
+    margin-block-start: 0;
+  }
+}
+
+/* ── 使用指南（guide）────────────────────────────────────────────── */
+.guide-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+.guide-nav__item {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-min-size);
+  padding-inline: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  text-decoration: none;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.guide-nav__item:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.guide-nav__item.is-active {
+  color: var(--color-on-action);
+  background: var(--color-action);
+  border-color: var(--color-action);
+}
+
+.guide-diagram-wrap {
+  overflow-x: auto;
+  padding-block-end: var(--space-2);
+}
+
+.guide-diagram {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 42rem;
+  block-size: auto;
+}
+
+.guide-diagram__note {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.guide-diagram .g-box {
+  fill: var(--color-surface);
+  stroke: var(--color-border-strong);
+  stroke-width: 1.5;
+}
+
+.guide-diagram .g-box--soft {
+  fill: var(--color-surface-subtle);
+  stroke: var(--color-border);
+  stroke-width: 1.5;
+}
+
+.guide-diagram .g-box--accent {
+  fill: var(--color-accent-soft);
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+}
+
+.guide-diagram .g-title {
+  fill: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.guide-diagram .g-text {
+  fill: var(--color-text);
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+}
+
+.guide-diagram .g-muted {
+  fill: var(--color-text-muted);
+  font-family: var(--font-text);
+  font-size: var(--text-xs);
+}
+
+.guide-diagram .g-strong {
+  fill: var(--color-accent);
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.guide-diagram .g-entry {
+  fill: none;
+  stroke: var(--color-border-strong);
+  stroke-width: 2;
+  stroke-dasharray: 3 4;
+}
+
+.guide-diagram .g-arrow {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+  marker-end: url(#g-arrowhead);
+}
+
+.guide-diagram .g-arrow--dash {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+  marker-end: url(#g-arrowhead-accent);
+}
+
+.guide-diagram .g-arrow--both {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+
+.guide-diagram .g-arrowhead {
+  fill: var(--color-text-muted);
+}
+
+.guide-diagram .g-arrowhead--accent {
+  fill: var(--color-accent);
+}
+
+.guide-figure {
+  margin: var(--space-4) 0;
+  padding: var(--space-3);
+  max-inline-size: var(--content-max);
+  background: var(--color-surface-subtle);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.guide-figure img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.guide-figure figcaption {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.guide-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+.guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.guide-steps li {
+  line-height: var(--line-normal);
+}
+
+.guide-callout {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-surface-subtle);
+  border: var(--border-width) solid var(--color-border);
+  border-inline-start: 3px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+}

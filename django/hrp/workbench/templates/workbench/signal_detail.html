@@ -1,0 +1,310 @@
+{% extends "workbench/base.html" %}
+{% block title %}市场信号 #{{ signal.pk }} - HRP{% endblock title %}
+{% block heading %}市场信号{% endblock heading %}
+{% block content %}
+  <nav class="crumbs" aria-label="面包屑">
+    <a href="{% url 'workbench:signal_list' %}">市场信号</a>
+    <span aria-hidden="true">/</span>
+    <span>信号 #{{ signal.pk }}</span>
+  </nav>
+  {% if notice_message %}
+    <div class="placeholder-note" role="status" data-signal-notice>{{ notice_message }}</div>
+  {% endif %}
+  {% if error_message %}
+    <div class="form-errors" role="alert" data-signal-error>{{ error_message }}</div>
+  {% endif %}
+  <section class="panel" data-signal-id="{{ signal.pk }}" data-signal-state="{{ signal.state_code }}" aria-labelledby="signal-heading">
+    <div class="signal-head">
+      <h2 id="signal-heading" class="panel__title">信号 #{{ signal.pk }}</h2>
+      <span class="badge {{ signal.badge_class }}" data-signal-state-badge>{{ signal.state_label }}</span>
+    </div>
+    <dl class="meta-list signal-meta">
+      <dt>判断时点</dt>
+      <dd>{{ signal.judgment_at|default:"未填写" }}</dd>
+      <dt>负责人</dt>
+      <dd>{% if signal.owner %}{{ signal.owner.username }}{% else %}未分配{% endif %}</dd>
+      <dt>所属团队</dt>
+      <dd>{% if signal.team %}{{ signal.team.name }}{% else %}未分配{% endif %}</dd>
+      <dt>已转线索</dt>
+      <dd>
+        {% if signal.lead_post %}
+          <a class="link-action" data-lead-link href="{% url 'workbench:lead_detail' signal.lead_post.pk %}">打开关联线索 #{{ signal.lead_post.pk }}</a>
+        {% else %}
+          尚未转线索
+        {% endif %}
+      </dd>
+    </dl>
+    <h3 class="chain-col__title">线索原文</h3>
+    <div class="signal-material" data-signal-material>{{ signal.raw_material }}</div>
+    {% if signal.client_context %}
+      <h3 class="chain-col__title">客户背景</h3>
+      <div class="signal-material">{{ signal.client_context }}</div>
+    {% endif %}
+    {% if signal.team_context %}
+      <h3 class="chain-col__title">团队背景</h3>
+      <div class="signal-material">{{ signal.team_context }}</div>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="signal-sources-heading">
+    <h2 id="signal-sources-heading" class="panel__title">来源编号</h2>
+    <p class="panel__text">判断建议中的 refs 只能引用下列来源编号；系统在服务端校验引用是否真实存在。</p>
+    <ul class="chain-list signal-sources">
+      {% for item in source_items %}
+        <li class="signal-source" data-source-item="{{ item.id }}">
+          <span class="badge">{{ item.id }}</span>
+          <span class="chain-muted">{{ item.origin }}{% if item.known_at %} · {{ item.known_at }}{% endif %}</span>
+          <p class="signal-source__text">{{ item.text }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="panel" aria-labelledby="signal-run-heading">
+    <h2 id="signal-run-heading" class="panel__title">AI 判断（待人工审核）</h2>
+    <p class="panel__text">AI 只产出建议，最终投入决策、采纳与转线索都由顾问确认；判断运行版本化保留，不自动修改线索、案件或触达状态。</p>
+    <form class="form" method="post" action="{% url 'workbench:signal_run' signal.pk %}" data-run-form>
+      {% csrf_token %}
+      <div class="signal-actions">
+        <button class="btn btn--primary" type="submit">开始判断</button>
+      </div>
+    </form>
+    {% if latest_run %}
+      <div class="signal-run-meta" data-run-version="{{ latest_run.version }}" data-run-status="{{ latest_run.status }}" data-run-review-status="{{ latest_run.review_status }}">
+        <span class="badge">v{{ latest_run.version }}</span>
+        <span class="badge {{ latest_run.badge_class }}">{{ latest_run.status_label }}</span>
+        <span class="badge">审核：{{ latest_run.review_status_label }}</span>
+        <span class="chain-muted">模型 {{ latest_run.llm_provider|default:"—" }}{% if latest_run.model_name %} · {{ latest_run.model_name }}{% endif %} · {{ latest_run.created_at }}</span>
+      </div>
+      {% if latest_run.status == "failed" %}
+        <div class="form-errors" role="alert" data-run-error>
+          判断失败，未产生可用结论：{{ latest_run.error|default:"AI 判断服务暂不可用" }}
+        </div>
+      {% endif %}
+      {% if latest_run.checks %}
+        <div class="form-errors" role="alert" data-run-checks>
+          <strong>服务端校验未通过（需修订），不能采纳：</strong>
+          <ul>
+            {% for check in latest_run.checks %}<li>{{ check }}</li>{% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      {% if run_view %}
+        <h3 class="chain-col__title">判断摘要</h3>
+        <p class="panel__text" data-run-summary>{{ run_view.summary }}</p>
+        <div class="signal-chips">
+          <span class="badge">范围：{{ run_view.scope_label }}</span>
+          {% for purpose in run_view.purposes %}<span class="badge">目的：{{ purpose }}</span>{% endfor %}
+          {% for action in run_view.actions %}<span class="badge badge--ready">动作：{{ action }}</span>{% endfor %}
+        </div>
+
+        <h3 class="chain-col__title">决定路径</h3>
+        <dl class="meta-list signal-meta">
+          <dt>公司身份</dt>
+          <dd>{{ run_view.company_name }}{% if run_view.company_refs %} · 引用 {{ run_view.company_refs|join:"、" }}{% endif %}</dd>
+          <dt>目标客户属性</dt>
+          <dd>{{ run_view.target_customer_label }}{% if run_view.target_customer_basis %} · {{ run_view.target_customer_basis }}{% endif %}{% if run_view.target_customer_refs %} · 引用 {{ run_view.target_customer_refs|join:"、" }}{% endif %}</dd>
+          <dt>投入路径</dt>
+          <dd>{{ run_view.route_label }}{% if run_view.route_basis %} · {{ run_view.route_basis }}{% endif %}{% if run_view.route_refs %} · 引用 {{ run_view.route_refs|join:"、" }}{% endif %}</dd>
+        </dl>
+
+        <h3 class="chain-col__title">支持理由</h3>
+        {% if run_view.support %}
+          <ul class="chain-list signal-reasons">
+            {% for row in run_view.support %}
+              <li>
+                {{ row.text }}
+                <span class="chain-muted">（{{ row.kind_label }} · 引用 {{ row.refs|join:"、" }}）</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="panel__text">—</p>
+        {% endif %}
+        <h3 class="chain-col__title">反对理由</h3>
+        {% if run_view.opposition %}
+          <ul class="chain-list signal-reasons">
+            {% for row in run_view.opposition %}
+              <li>
+                {{ row.text }}
+                <span class="chain-muted">（{{ row.kind_label }} · 引用 {{ row.refs|join:"、" }}）</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="panel__text">—</p>
+        {% endif %}
+
+        <h3 class="chain-col__title">介入条件</h3>
+        <div class="table-wrap">
+          <table class="data-table data-table--stack">
+            <caption class="visually-hidden">四类介入条件</caption>
+            <thead>
+              <tr>
+                <th scope="col">维度</th>
+                <th scope="col">状态</th>
+                <th scope="col">依据</th>
+                <th scope="col">引用</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in run_view.interventions %}
+                <tr>
+                  <td data-label="维度">{{ item.label }}</td>
+                  <td data-label="状态"><span class="badge">{{ item.status_label }}</span></td>
+                  <td data-label="依据">{{ item.basis|default:"—" }}</td>
+                  <td data-label="引用">{{ item.refs|join:"、"|default:"—" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="chain-col__title">下一步</h3>
+        {% if run_view.next_step %}
+          <dl class="meta-list signal-meta">
+            <dt>类型</dt>
+            <dd>{{ run_view.next_step.kind_label }}</dd>
+            <dt>对象</dt>
+            <dd>{{ run_view.next_step.target }}</dd>
+            {% if run_view.next_step.entry %}
+              <dt>入口</dt>
+              <dd>{{ run_view.next_step.entry }}</dd>
+            {% endif %}
+            <dt>主问题</dt>
+            <dd>{{ run_view.next_step.question }}</dd>
+            <dt>引用</dt>
+            <dd>{{ run_view.next_step.refs|join:"、" }}</dd>
+          </dl>
+        {% else %}
+          <p class="panel__text">当前没有下一步动作（next_step = null）。</p>
+        {% endif %}
+
+        <h3 class="chain-col__title">停止 / 重启条件</h3>
+        <dl class="meta-list signal-meta">
+          <dt>停止条件</dt>
+          <dd>
+            {% if run_view.stop %}
+              <ul class="chain-list">{% for item in run_view.stop %}<li>{{ item }}</li>{% endfor %}</ul>
+            {% else %}—{% endif %}
+          </dd>
+          <dt>重启条件</dt>
+          <dd>
+            {% if run_view.restart %}
+              <ul class="chain-list">{% for item in run_view.restart %}<li>{{ item }}</li>{% endfor %}</ul>
+            {% else %}—{% endif %}
+          </dd>
+        </dl>
+
+        <h3 class="chain-col__title">限制与缺口</h3>
+        {% if run_view.limitations %}
+          <ul class="chain-list signal-limitations">
+            {% for item in run_view.limitations %}<li>{{ item }}</li>{% endfor %}
+          </ul>
+        {% else %}
+          <p class="panel__text">—</p>
+        {% endif %}
+      {% endif %}
+    {% endif %}
+  </section>
+
+  {% if latest_run and can_review %}
+    <section class="panel" aria-labelledby="signal-review-heading">
+      <h2 id="signal-review-heading" class="panel__title">人工审核</h2>
+      <p class="panel__text">只有「待审核且校验无错误」的运行可以采纳或驳回；审核结论写入后不可重复审核，并记审计。</p>
+      <form class="form" method="post" action="{% url 'workbench:signal_review' signal.pk latest_run.pk %}" data-run-review-form>
+        {% csrf_token %}
+        <div class="field">
+          <label class="field__label" for="signal-review-note">审核备注（可选）</label>
+          <textarea class="field__textarea" id="signal-review-note" name="note" rows="2" maxlength="2000" placeholder="采纳/驳回的理由或纠正说明"></textarea>
+        </div>
+        <div class="signal-actions">
+          <button class="btn btn--primary" type="submit" name="decision" value="adopted" data-run-adopt>采纳判断</button>
+          <button class="btn btn--ghost" type="submit" name="decision" value="rejected" data-run-reject>驳回</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if latest_run %}
+    <section class="panel" aria-labelledby="signal-feedback-heading">
+      <h2 id="signal-feedback-heading" class="panel__title">人工反馈留痕</h2>
+      <p class="panel__text">反馈只留痕：不自动改规则、不覆盖原运行、不触发模型。</p>
+      <form class="form" method="post" action="{% url 'workbench:signal_feedback' signal.pk latest_run.pk %}" data-run-feedback-form>
+        {% csrf_token %}
+        <div class="field">
+          <label class="field__label" for="signal-feedback-text">反馈内容</label>
+          <textarea class="field__textarea" id="signal-feedback-text" name="feedback" rows="2" maxlength="4000" placeholder="如：这里应轻量核实公司主体"></textarea>
+        </div>
+        <div class="signal-actions">
+          <button class="btn btn--ghost" type="submit" data-run-feedback>记录反馈</button>
+        </div>
+      </form>
+      {% if feedbacks %}
+        <ul class="chain-list">
+          {% for fb in feedbacks %}
+            <li>
+              {{ fb.feedback_text }}
+              <span class="chain-muted">· {% if fb.reviewer %}{{ fb.reviewer.username }}{% else %}—{% endif %} · {{ fb.created_at }} · 未改规则</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if signal.lead_post %}
+    <section class="panel" aria-labelledby="signal-lead-heading">
+      <h2 id="signal-lead-heading" class="panel__title">已转线索</h2>
+      <p class="panel__text">该信号已转为线索，可在线索详情继续创建触达目标并进入 4 轮触达。</p>
+      <a class="link-action" href="{% url 'workbench:lead_detail' signal.lead_post.pk %}">打开关联线索 #{{ signal.lead_post.pk }}</a>
+    </section>
+  {% elif can_convert %}
+    <section class="panel" aria-labelledby="signal-convert-heading">
+      <h2 id="signal-convert-heading" class="panel__title">转为线索</h2>
+      <p class="panel__text">采纳后由顾问显式转线索；同一信号只转一次（重复提交返回同一线索）。标题留空时取原文首行。</p>
+      <form class="form" method="post" action="{% url 'workbench:signal_convert_lead' signal.pk latest_run.pk %}" data-convert-lead-form>
+        {% csrf_token %}
+        <div class="signal-subgrid">
+          <div class="field">
+            <label class="field__label" for="signal-lead-title">线索标题</label>
+            <input class="field__input" id="signal-lead-title" name="title" type="text" maxlength="200" placeholder="留空则取原文首行" />
+          </div>
+          <div class="field">
+            <label class="field__label" for="signal-lead-company">确认雇主（可选）</label>
+            <input class="field__input" id="signal-lead-company" name="confirmed_company" type="text" maxlength="200" value="{{ run_view.company_prefill }}" placeholder="填写后线索状态为已确认雇主" />
+          </div>
+          <div class="field">
+            <label class="field__label" for="signal-lead-priority">优先级</label>
+            <select class="field__select" id="signal-lead-priority" name="priority">
+              {% for value, label in priority_options %}
+                <option value="{{ value }}"{% if value == "medium" %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field__label" for="signal-lead-description">线索正文（可选）</label>
+          <textarea class="field__textarea" id="signal-lead-description" name="description" rows="3" maxlength="4000" placeholder="留空则使用信号原文"></textarea>
+        </div>
+        <div class="signal-actions">
+          <button class="btn btn--primary" type="submit">转为线索</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if runs %}
+    <section class="panel" aria-labelledby="signal-runs-heading">
+      <h2 id="signal-runs-heading" class="panel__title">判断历史</h2>
+      <ul class="chain-list" data-signal-runs>
+        {% for run in runs %}
+          <li>
+            v{{ run.version }} · {{ run.status_label }} · 审核 {{ run.review_status_label }} · 模型 {{ run.llm_provider|default:"—" }} · 校验错误 {{ run.checks|length }} 条 · {{ run.created_at }}
+            {% if run.review_note %}<div class="chain-muted">审核备注：{{ run.review_note }}</div>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock content %}
