@@ -4,7 +4,7 @@
 
 > **想先试用？** 见 [试用指南](docs/试用指南.md)（本地启动、演示账号、核心功能与试用反馈重点）。
 
-- **当前版本**：`v0.2.0`（tag `v0.2.0-django-rebuild`，2026-12-30）
+- **当前版本**：`v0.3.0`（tag `v0.3.0-market-lead-signal-chain`，2027-01-03）
 - **现行代码**：`django/`（Django 5.2 LTS + Python 3.14 + HTMX）
 - **重构前旧栈**：已从 `main` 移除，冻结在 tag `v0.1.0-fastapiadmin-maintenance` 与分支 `maintenance/fastapiadmin`（FastAPI + Vue，仅供对照）
 - **许可证**：专有软件，All rights reserved（见 [LICENSE](LICENSE)）
@@ -40,6 +40,7 @@
 | 2027-01-01 | 第三轮审计整改 | fail-closed 下 AI 比对/生成触达序列/公开搜索返回可读 502（不再 500）；批量导入原文写放大上限（`raw_text` 首行最多 20000 字符、`raw_payload` 单值最多 4000 字符）；可信代理 IPv4-mapped、错误文案控制字符清洗、候选上限提前截断、Fake 默认收紧、链接导入 JSON 严格来源校验；Docker 非 root/HEALTHCHECK/基础镜像与 uv 镜像 digest pin/`migrate_safe` advisory lock；CI 权限/超时/action pin/生产代理与 Docker 冒烟；临时 Nginx 前置（80/443）反代链演练：伪造 X-Forwarded-Proto/X-Forwarded-For 被拒并做反向对照；文档同步；全量 **564** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2027-01-01-remediation-round3.md`](docs/reviews/2027-01-01-remediation-round3.md) |
 | 2027-01-01 | 第四轮审计整改 | 容器健康检查按 `GUNICORN_BIND` 与 `DJANGO_ALLOWED_HOSTS` 首项探活且仅 2xx/3xx 判活（400/403/404/5xx 不健康）；`migrate_safe` 改用 `pg_try_advisory_lock` 轮询（默认等待 60s，`HRP_MIGRATE_LOCK_TIMEOUT` 可调）且解锁失败不覆盖原始异常；PDL/HTTP JSON 统一候选去重、上限提前停止与原始值长度上限；可信代理 IPv4-mapped 网段/入站规范化；`_short_value` 清洗 C1/Unicode 分隔符/bidi 并先截断再清洗；排除 `hrp/accounts/tests`；Docker CMD 去除 `HRP_SKIP_MIGRATE` 首尾空白；CI 增加 PostgreSQL `migrate_safe` 冒烟、gunicorn CIDR 白名单、容器健康等待/301/400 状态码与跳过迁移验证；全量 **615** 条测试通过 | ✅ 整改记录见 [`docs/reviews/2027-01-01-remediation-round4.md`](docs/reviews/2027-01-01-remediation-round4.md) |
 | 2027-01-02 | `market-lead-signal-chain` | 市场信号判断 → 线索 → 触达全链路：新增 `signals` 域（市场信号录入 + AI 判断「值不值得跟」待审核 / 采纳驳回 / 反馈 / 转线索）+ 工作台信号三页（`/signals/`、`/signals/new/`、`/signals/<pk>/`） → 线索详情转触达目标（自动带入信号来源事实）+ 线索「前置信号判断摘要」只进 LLM 上下文（不改关键词 / 查询 / 匹配分）+ 工作台「使用指南」6 页（总览架构图 / 信号 / 线索 / 案件 / 触达 / 组合提效）与图文版指南；全量 **746** 条测试通过，ui-design 三把审计与视觉评审通过 | ✅ `deliverable`（契约 #82） |
+| 2027-01-03 | 发布 `v0.3.0-market-lead-signal-chain` | 版本号 `0.2.0 → 0.3.0`（`django/pyproject.toml` / `django/hrp/__init__.py` / `django/uv.lock`），全量 **746** 条测试通过 | — |
 
 > 当前阶段门：`deliverable`（可交付：市场信号判断 → 线索 → 触达全链路，契约 #82，2027-01-02）。后继深化项（面试/诊断/提纲/判定/反馈的完整 UI 与真实方法论内容录入）仍在路线图上。
 
@@ -239,6 +240,7 @@ hr-p/
 - 分支：`main`（始终可运行）/ `feat/*` / `spike/*` / `fix/*`
 - 提交：[Conventional Commits](https://www.conventionalcommits.org/)
 - GitHub 已发布 tag（同时有 `maintenance/fastapiadmin` 分支保留旧栈副本）：
+  - `v0.3.0-market-lead-signal-chain`（2027-01-03）—— 市场信号判断 → 线索 → 触达全链路、线索前置信号摘要与来源链接剥离、工作台「使用指南」6 页图文指南与功能场景架构图
   - `v0.2.0-django-rebuild`（2026-12-30）—— Django 重建里程碑：Django 新栈、首轮深度沟通 5 节点链路、线索挖掘、触达与自动查找、Bocha 搜索、F1–F3 安全整改
   - `v0.1.0-fastapiadmin-maintenance`（2026-12-26）—— 旧 FastAPI 栈维护基线（重构前冻结）
   - 早期骨架 tag `v0.0.1-scaffold` / `v0.0.1-scaffold.1` 仅存在于本地仓库，未推送到 GitHub。
